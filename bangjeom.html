@@ -2750,7 +2750,7 @@ ${held.length ? held.map(v => '- ' + v).join('\n') : '(없음)'}${(() => {
   return v.length ? `\n\n다녀올게 기록 — 일하는 도중의 메모와 자리 비움 (끝낸 일의 페이지에 이미 들어간 메모는 뺐다)\n${v.join('\n')}` : '';
 })()}${(() => {
   const v = haruLines(k);
-  return v.length ? `\n\n하루 기록 — 아이폰·아이패드에서 적은 그날의 기록 (기록·메모·사람·지출·수입·식사·건강·예술)\n${v.join('\n')}` : '';
+  return v.length ? `\n\n하루 기록 — 아이폰·아이패드와 단축어로 적은 그날의 기록 (금액 앞의 -는 지출, +는 수입)\n${v.join('\n')}` : '';
 })()}`;
 }
 async function copyDiaryAsk(k){
@@ -3297,13 +3297,18 @@ async function pullHaru(force){
   if(!sb || (!force && Date.now() - haruAt < 20000)) return;
   haruAt = Date.now();
   try{
-    const { data, error } = await sb.from('bangjeom_act').select('target,text')
+    const { data, error } = await sb.from('bangjeom_act').select('id,target,text,created_at')
       .eq('list', cfg.list).eq('kind', 'log').gte('created_at', new Date(Date.now() - 40*86400000).toISOString())
       .order('created_at', {ascending:true}).limit(5000);
     if(error || !data) return;
     const by = {};
     data.forEach(r => {
       let o = null; try{ o = JSON.parse(r.text); }catch(e){}
+      if(r.target === 'sc'){   // 단축어가 넣은 줄(2026년 11월 30일): text가 글 그대로, 시각은 받은 때. 하루에서 고치면 꾸러미가 된다
+        const pack = o && typeof o === 'object' && +o.at;
+        by['sc' + r.id] = pack ? o : {at:Date.parse(r.created_at), t:r.text};
+        return;
+      }
       if(!o || !+o.at || !r.target) return;
       if(!by[r.target] || (+o.v || 0) >= (+by[r.target].v || 0)) by[r.target] = o;
     });
@@ -3319,25 +3324,42 @@ async function pullHaru(force){
     haruCache = c;
   }catch(e){ /* 끊겼으면 다음에 */ }
 }
-// 지출·수입 줄의 마지막 금액(하루 앱의 wonOf와 같은 규칙): 9000 · 9,000원 · 4천원 · 1.5만 · 3만5천원 · 만원
-function haruWon(s){
-  const re = /(\d[\d,]*(?:\.\d+)?\s*만(?:\s*\d[\d,]*\s*천?)?|\d[\d,]*(?:\.\d+)?\s*천|\d[\d,]*(?:\.\d+)?)\s*원?|(?:^|\s)(만)\s*원/g;
-  let last = null, m; while((m = re.exec(s))) last = m;
-  if(!last) return 0;
-  if(last[2]) return 10000;
-  const v = last[1].replace(/[,\s]/g, '');
+// 돈 읽기 — 하루 앱과 같은 규칙(2026년 11월 30일): 부호 붙은 금액(-9000원 · +15만)을 다 더한다. 종류가 있던 때의 지출·수입 줄은 마지막 금액 하나
+const AMT = String.raw`(\d[\d,]*(?:\.\d+)?\s*만(?:\s*\d[\d,]*\s*천?)?|\d[\d,]*(?:\.\d+)?\s*천|\d[\d,]*(?:\.\d+)?)`;
+const SIGN_RE = new RegExp(String.raw`(^|[\s(\[])([+\-−])\s?(₩?)\s?` + AMT + String.raw`(\s*원)?`, 'g');
+const MONEY_RE = /(\d[\d,]*(?:\.\d+)?\s*만(?:\s*\d[\d,]*\s*천?)?|\d[\d,]*(?:\.\d+)?\s*천|\d[\d,]*(?:\.\d+)?)\s*원?|(?:^|\s)(만)\s*원/g;
+function amt(v){
+  v = String(v).replace(/[,\s]/g,'');
   const mm = v.match(/^([\d.]+)만(?:(\d+)(천)?)?$/);
-  if(mm) return Math.round(parseFloat(mm[1]) * 10000 + (mm[2] ? +mm[2] * (mm[3] ? 1000 : 1) : 0));
+  if (mm) return Math.round(parseFloat(mm[1]) * 10000 + (mm[2] ? +mm[2] * (mm[3] ? 1000 : 1) : 0));
   const ch = v.match(/^([\d.]+)천$/);
-  if(ch) return Math.round(parseFloat(ch[1]) * 1000);
+  if (ch) return Math.round(parseFloat(ch[1]) * 1000);
   return Math.round(parseFloat(v)) || 0;
+}
+function signed(s){   // [{neg, n, a, b}] — a~b는 글에서 그 금액이 놓인 자리
+  const out = []; let m; SIGN_RE.lastIndex = 0; s = String(s || '');
+  while ((m = SIGN_RE.exec(s))){
+    const n = amt(m[4]), unit = m[3] || m[5] || /[만천]/.test(m[4]);
+    if (!n || (!unit && n < 100)) continue;
+    out.push({ neg:m[2] !== '+', n, a:m.index + m[1].length, b:m.index + m[0].length });
+  }
+  return out;
+}
+function wonOf(s){   // 옛 줄: 마지막 금액 하나
+  let last = null, m; MONEY_RE.lastIndex = 0;
+  while ((m = MONEY_RE.exec(s))) last = m;
+  return !last ? 0 : last[2] ? 10000 : amt(last[1]);
+}
+function haruMoney(e){   // {out, inn}
+  const v = signed(e.text);
+  if (v.length) return { out:v.filter(x => x.neg).reduce((a,x) => a + x.n, 0), inn:v.filter(x => !x.neg).reduce((a,x) => a + x.n, 0) };
+  return e.tag === '지출' ? { out:wonOf(e.text), inn:0 } : e.tag === '수입' ? { out:0, inn:wonOf(e.text) } : { out:0, inn:0 };
 }
 function haruLines(k){
   const v = haruCache[k] || [];
   if(!v.length) return [];
-  const out = v.map(e => `- ${hm(e.at)} [${e.tag}] ${e.text}`);
-  const sum = tag => v.filter(e => e.tag === tag).reduce((a, e) => a + haruWon(e.text), 0);
-  const o = sum('지출'), i = sum('수입');
+  const out = v.map(e => `- ${hm(e.at)} ${e.tag !== '기록' ? `[${e.tag}] ` : ''}${e.text}`);   // 11월 30일부터 하루에 종류가 없다 — 그 전 줄만 말머리
+  let o = 0, i = 0; v.forEach(e => { const m = haruMoney(e); o += m.out; i += m.inn; });
   if(o || i) out.push(`- 그날 합계: ${[o ? `지출 ${o.toLocaleString('ko-KR')}원` : '', i ? `수입 ${i.toLocaleString('ko-KR')}원` : ''].filter(Boolean).join(' · ')}`);
   return out;
 }

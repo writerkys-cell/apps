@@ -196,7 +196,7 @@ const dayName = k => { const d = new Date(dayStart(k)); return `${d.getMonth()+1
 const one = s => String(s || '').replace(/\s+/g,' ').trim();
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const OLD_TAG = { '먹은 것':'식사', '몸':'건강', '본 것':'예술' };
-const DEV_KO = { ipad:'패드', iphone:'폰', phone:'폰', mac:'맥' };
+const DEV_KO = { ipad:'패드', iphone:'폰', phone:'폰', mac:'맥', sc:'단축어' };
 
 /* ═════════ 연결 ═════════ */
 function cfg(){
@@ -229,6 +229,17 @@ function take(rows){
   const waiting = new Set(S.out.map(x => x.kind + '|' + x.target));
   for (const r of rows){
     let o = null; try{ o = JSON.parse(r.text); }catch(e){}
+    if (r.kind === 'log' && r.target === 'sc'){
+      /* 단축어가 넣은 줄(2026년 11월 30일): text가 글 그대로. 시각은 수파베이스가 받은 때, 열쇠는 'sc' + 줄의 id. 하루에서 고치면 다른 기록과 같은 꾸러미가 된다 */
+      if (!r.id) continue;
+      const k = 'sc' + r.id, pack = o && typeof o === 'object' && +o.at;
+      const cur = pack ? { at:+o.at, t:one(o.t), v:+o.v || 0, del:!!o.del } : { at:Date.parse(r.created_at), t:one(r.text), v:0, del:false };
+      if (!cur.at) continue;
+      const old = S.recs[k];
+      if (old && (+old.v || 0) > cur.v) continue;
+      S.recs[k] = { k, kind:'log', tag:'기록', dev:'sc', ...cur };
+      continue;
+    }
     if (!o || !+o.at) continue;
     if (r.kind === 'log'){
       if (!r.target) continue;
@@ -422,20 +433,38 @@ function renderSide(){
    받아 온 줄을 다시 글(t)·하던 일(task)·종류(tag)로 가려낸다. 찾는 말이 없고 종류만 골랐으면 그 종류 전부.
    결과는 날짜별로 묶어 새것부터. 날짜 줄을 누르면 그날로 가고, 기록 줄을 누르면 평소처럼 다리로 간다. 지출·수입이 있으면 합계.
    연결이 없거나 끊겼으면 기기에 있는 것(최근 90일과 이번에 읽은 것)에서만 찾고 그렇게 알린다 */
-const FIND_TAGS = ['기록','메모','사람','지출','수입','식사','건강','예술','방점'];
+const FIND_TAGS = ['기록','메모','사람','지출','수입','식사','건강','예술','방점'];   // 하루에서 종류를 없앤 뒤(11월 30일)의 줄은 모두 기록이다. 나머지는 그 전 줄과 다녀올게의 말머리를 찾는 데 쓴다
 let find = null, findSeq = 0;   // {q, tag, busy, local}
+/* 돈 읽기 — 하루 앱과 같은 규칙(2026년 11월 30일): 부호 붙은 금액(-9000원 · +15만)을 다 더한다. 종류가 있던 때의 지출·수입 줄은 마지막 금액 하나 */
+const AMT = String.raw`(\d[\d,]*(?:\.\d+)?\s*만(?:\s*\d[\d,]*\s*천?)?|\d[\d,]*(?:\.\d+)?\s*천|\d[\d,]*(?:\.\d+)?)`;
+const SIGN_RE = new RegExp(String.raw`(^|[\s(\[])([+\-−])\s?(₩?)\s?` + AMT + String.raw`(\s*원)?`, 'g');
 const MONEY_RE = /(\d[\d,]*(?:\.\d+)?\s*만(?:\s*\d[\d,]*\s*천?)?|\d[\d,]*(?:\.\d+)?\s*천|\d[\d,]*(?:\.\d+)?)\s*원?|(?:^|\s)(만)\s*원/g;
-function wonOf(s){   // 하루 앱과 같은 규칙: 줄의 마지막 금액
-  let last = null, m; MONEY_RE.lastIndex = 0;
-  while ((m = MONEY_RE.exec(s))) last = m;
-  if (!last) return 0;
-  if (last[2]) return 10000;
-  const v = last[1].replace(/[,\s]/g,'');
+function amt(v){
+  v = String(v).replace(/[,\s]/g,'');
   const mm = v.match(/^([\d.]+)만(?:(\d+)(천)?)?$/);
   if (mm) return Math.round(parseFloat(mm[1]) * 10000 + (mm[2] ? +mm[2] * (mm[3] ? 1000 : 1) : 0));
   const ch = v.match(/^([\d.]+)천$/);
   if (ch) return Math.round(parseFloat(ch[1]) * 1000);
   return Math.round(parseFloat(v)) || 0;
+}
+function signed(s){   // [{neg, n, a, b}] — a~b는 글에서 그 금액이 놓인 자리
+  const out = []; let m; SIGN_RE.lastIndex = 0; s = String(s || '');
+  while ((m = SIGN_RE.exec(s))){
+    const n = amt(m[4]), unit = m[3] || m[5] || /[만천]/.test(m[4]);
+    if (!n || (!unit && n < 100)) continue;
+    out.push({ neg:m[2] !== '+', n, a:m.index + m[1].length, b:m.index + m[0].length });
+  }
+  return out;
+}
+function wonOf(s){   // 옛 줄: 마지막 금액 하나
+  let last = null, m; MONEY_RE.lastIndex = 0;
+  while ((m = MONEY_RE.exec(s))) last = m;
+  return !last ? 0 : last[2] ? 10000 : amt(last[1]);
+}
+function moneyOf(e){   // {out, inn}
+  const v = signed(e.t);
+  if (v.length) return { out:v.filter(x => x.neg).reduce((a,x) => a + x.n, 0), inn:v.filter(x => !x.neg).reduce((a,x) => a + x.n, 0) };
+  return e.tag === '지출' ? { out:wonOf(e.t), inn:0 } : e.tag === '수입' ? { out:0, inn:wonOf(e.t) } : { out:0, inn:0 };
 }
 function findHits(){
   const q = find.q.toLowerCase();
@@ -454,7 +483,7 @@ async function search(q, tag){
   if (!c){ find.busy = false; find.local = true; render(); return; }
   try{
     const safe = q.replace(/[*%"\\]/g, ' ').trim();   // 표의 글은 JSON이라 따옴표·역빗금은 모양이 다르다. 별표·퍼센트는 무엇이든 맞는 표시
-    const pat = safe ? `*${safe.replace(/\s+/g, '*')}*` : `*"tag":"${tag}"*`;
+    const pat = safe ? `*${safe.replace(/\s+/g, '*')}*` : tag === '기록' ? '*' : `*"tag":"${tag}"*`;   // 단축어가 넣은 기록은 text가 글 그대로라 종류로 거를 수 없다
     const rows = [];
     for (let off = 0; off < 20000; off += 1000){
       const u = `${c.url}/rest/v1/bangjeom_act?select=id,kind,target,text,device,created_at&list=eq.${encodeURIComponent(c.list)}` +
@@ -490,7 +519,7 @@ function renderFind(scrollTop){
   $('dayPick').disabled = true;
   $('dayTxt').textContent = '찾기' + (find.q ? ` 「${find.q}」` : '') + (find.tag ? ` · ${find.tag}` : '');
   const nd = new Set(hits.map(r => dayKey(r.at))).size, p = hits.filter(r => picked(r.k)).length;
-  const sum = tag => hits.filter(r => r.tag === tag).reduce((a, r) => a + wonOf(r.t), 0), o = sum('지출'), i = sum('수입');
+  let o = 0, i = 0; for (const r of hits){ const m = moneyOf(r); o += m.out; i += m.inn; }
   $('sum').innerHTML = (find.busy ? '찾는 중 · ' : '') + `${hits.length}줄 · ${nd}일` + (p ? ` · 다리로 <b>${p}</b>` : '') +
                        (o ? ` · 지출 <b>${o.toLocaleString('ko-KR')}원</b>` : '') + (i ? ` · 수입 <b>${i.toLocaleString('ko-KR')}원</b>` : '');
   $('seenBtn').hidden = true; $('unseenBtn').hidden = true;
