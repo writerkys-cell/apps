@@ -52,7 +52,9 @@
   #side .d.seen{color:var(--gd)}
   #side .d.seen .mk{color:var(--gx)}
   #side .d.cur{background:rgba(57,255,122,.14);color:var(--g2)}
-  #side .mo{color:var(--gx);font-size:.8em;margin:.7em 0 .2em;letter-spacing:.1em}
+  #side .mo{display:flex;justify-content:space-between;gap:.5em;color:var(--gd);font-size:.85em;margin:.7em 0 .2em;letter-spacing:.06em;cursor:pointer;white-space:nowrap;padding:.05em .3em}
+  #side .mo .n{color:var(--gd);font-size:.9em}
+  @media (hover:hover){ #side .mo:hover,#side .d:hover{background:rgba(57,255,122,.08)} }
   @media (min-width:900px){
     .crt{grid-template-columns:clamp(190px,19vw,260px) minmax(0,1fr);column-gap:2vw;
          grid-template-areas:"head head" "setup setup" "side day" "side screen" "side foot"}
@@ -64,6 +66,18 @@
   #dayLbl{font-size:1.25em;color:var(--g2);position:relative;cursor:pointer}
   #dayLbl input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
   #dayBar .sm{font-size:.7em}
+  #find{margin-left:auto;display:flex;gap:.5em;align-items:baseline}
+  #find input,#find select{background:transparent;border:0;border-bottom:1px solid var(--gx);outline:0;font:inherit;font-size:max(16px,.85em);
+       color:var(--g2);text-shadow:inherit;caret-color:var(--g);border-radius:0;-webkit-appearance:none;appearance:none}
+  #find input{width:11em}
+  #find input:focus,#find select:focus{border-bottom-color:var(--g)}
+  #find input::placeholder{color:var(--gx)}
+  #find select{color:var(--gd);cursor:pointer;padding-right:.2em}
+  #find select option{background:#03100a;color:var(--g)}
+  .ln.dayhd{display:block;color:var(--g2);cursor:pointer;margin-top:.9em;border-bottom:1px dashed var(--gx);font-size:.9em}
+  .ln.dayhd:first-child{margin-top:0}
+  mark{background:var(--g);color:var(--bg);text-shadow:none;padding:0 .1em}
+  .ln.sent mark{background:var(--y)}
   #sum{flex-basis:100%;font-size:.75em;color:var(--gd)}
   #sum b{font-weight:normal;color:var(--y)}
 
@@ -127,6 +141,11 @@
     <span id="dayLbl"><span id="dayTxt"></span><input type="date" id="dayPick" aria-label="날짜 고르기"></span>
     <button class="nav" id="next" aria-label="다음날">›</button>
     <button class="ghost sm" id="unseenBtn" hidden>안 본 날로</button>
+    <form id="find" autocomplete="off">
+      <input id="q" type="search" placeholder="찾기  /" enterkeyhint="search" aria-label="기록에서 찾기">
+      <select id="qTag" aria-label="종류"><option value="">모든 종류</option></select>
+      <button class="ghost sm" type="button" id="findClose" hidden>닫기</button>
+    </form>
     <div id="sum"></div>
   </div>
 
@@ -150,8 +169,21 @@
 const KEY = 'nanal.v1', CFG = 'nanal.bj';
 const $ = id => document.getElementById(id);
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || null } catch { return null } };
-let S = Object.assign({ recs:{}, pick:{}, seen:{}, out:[], first:0 }, load() || {});
-const save = () => { try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} };
+let S = Object.assign({ recs:{}, pick:{}, seen:{}, out:[], first:0, idx:null }, load() || {});
+/* 기기 안 저장 줄이기(2026년 11월 30일, 작가가 정함): 브라우저 저장소는 5MB쯤이 한도라 몇 해 치를 다 두면 넘친다.
+   기기에는 최근 KEEP_DAYS일의 기록만 저장하고(메모리에는 이번에 읽은 것이 다 있다), 그 전 날은 볼 때 수파베이스에서 읽는다.
+   대신 「어느 날에 몇 줄이 있는가」(S.idx = {날짜:{n, p}})는 전 기간을 둔다 — 하루에 한 줄이라 몇 해가 쌓여도 작다. 왼쪽 날짜 칸과 「안 본 날」이 이것을 본다.
+   idx는 이 기기에서 처음 열 때 전 기간을 한 번 읽어 만들고(S.first), 그다음에는 최근 날과 이번에 통째로 읽은 날만 다시 센다.
+   표시(S.pick·S.seen)는 전 기간을 둔다 — 줄마다 몇 글자다. 기록 자체는 수파베이스에 다 남는다 */
+const KEEP_DAYS = 90;
+if (!S.idx){ S.idx = {}; S.first = 0; }   // 옛 판에서 넘어온 기기: 한 번 전 기간을 읽어 idx를 만든다
+const save = () => {
+  try{
+    const cut = Date.now() - KEEP_DAYS*86400000, recs = {};
+    for (const k in S.recs) if (S.recs[k].at >= cut) recs[k] = S.recs[k];
+    localStorage.setItem(KEY, JSON.stringify({ ...S, recs }));
+  }catch(e){}
+};
 
 const pad = n => String(n).padStart(2,'0');
 const hm  = t => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}` };
@@ -223,15 +255,15 @@ async function pull(around){
   if (!c){ net = 'none'; paint(); return; }
   if (pulling) return; pulling = true;
   try{
-    const now = Date.now();
-    const from = !S.first ? now - 200*86400000 : now - 14*86400000;
-    take(await getRows(c, 'log,memo,away', from));
-    take(await getRows(c, 'pick,seen', !S.first ? now - 400*86400000 : now - 30*86400000));
-    if (!S.first) S.first = now;
-    if (around && around < dayKey(now - 12*86400000)){
+    const now = Date.now(), first = !S.first;
+    take(await getRows(c, 'log,memo,away', first ? 0 : now - 14*86400000));     // 처음 한 번은 전 기간(날짜 목록을 만들려고)
+    take(await getRows(c, 'pick,seen', first ? 0 : now - 30*86400000));
+    if (first){ S.first = now; allIn = true; }
+    if (around && !allIn && !full[around] && around < dayKey(now - 12*86400000)){   // 지난 날을 볼 때: 그날 것을 통째로(늦게 올라온 것까지 열흘)
       take(await getRows(c, 'log,memo,away', dayStart(shift(around, -1)), dayStart(shift(around, 10))));
+      full[around] = 1;
     }
-    save(); net = 'on'; pulledAt = Date.now();
+    reindex(); save(); net = 'on'; pulledAt = Date.now();
   }catch(e){ net = 'err'; }
   pulling = false;
   render(); flush();
@@ -282,16 +314,17 @@ function fromDari(r){   // 다리가 아직 들이지 않았으면 받은편지�
   return true;
 }
 const openDari = () => window.open(new URL('dari.html', location.href).href, 'dari');
+const bump = (r, n) => { const d = dayKey(r.at); if (!whole(d) && S.idx[d]) S.idx[d].p = Math.max(0, (S.idx[d].p || 0) + n); };   // 찾기에서 누른 지난 날의 줄
 function tap(k){
   const r = S.recs[k]; if (!r || r.kind === 'away' || !r.t) return;
   if (!picked(k)){
     if (!toDari(r)){ toast('다리로 보내지 못했습니다'); return; }
-    mark('pick', k, 1); fresh = k; render();
+    mark('pick', k, 1); bump(r, 1); fresh = k; render();
     toast('다리로 보냈습니다');
   }else{
     if (!confirm('보낸 표시를 지울까요?\n다리가 이미 들인 글감은 다리에서 지웁니다.')) return;
     const out = fromDari(r);
-    mark('pick', k, 0); render();
+    mark('pick', k, 0); bump(r, -1); render();
     toast(out ? '다리로 보낸 것을 거뒀습니다' : '표시만 지웠습니다 · 다리에는 남아 있습니다');
   }
 }
@@ -299,59 +332,169 @@ function tap(k){
 /* ═════════ 그리기 ═════════ */
 let view = dayKey(), fresh = null;
 const recsOf = k => { const s = dayStart(k), e = dayStart(shift(k, 1)); return Object.values(S.recs).filter(x => !x.del && x.at >= s && x.at < e).sort((a,b) => a.at - b.at); };
-function days(){   // 기록이 있는 날: {날짜: {n, p}} — n 누를 수 있는 줄, p 다리로 보낸 줄
+/* 기록이 있는 날: S.idx = {날짜: {n, p}} — n 누를 수 있는 줄, p 다리로 보낸 줄.
+   메모리의 기록으로 다시 세되, 그날 것이 메모리에 다 있다고 믿을 수 있는 날만 고친다: 이번에 전 기간을 읽었거나(allIn), 최근 KEEP_DAYS일이거나, 이번에 통째로 읽은 날(full) */
+let allIn = false; const full = {};
+const cutKey = () => dayKey(Date.now() - KEEP_DAYS*86400000);
+const whole = d => allIn || d >= cutKey() || !!full[d];
+function reindex(){
   const m = {};
   for (const r of Object.values(S.recs)){
     if (r.del || r.kind === 'away') continue;
     const d = dayKey(r.at), x = m[d] = m[d] || { n:0, p:0 };
     x.n++; if (picked(r.k)) x.p++;
   }
-  return m;
+  for (const d in m) if (whole(d)) S.idx[d] = m[d];
+  for (const d in S.idx) if (whole(d) && !m[d]) delete S.idx[d];
+}
+const days = () => S.idx;
+/* 줄 하나. q가 있으면 찾는 말을 밝게 */
+function hl(text, q){
+  const s = String(text); if (!q) return esc(s);
+  const low = s.toLowerCase(), ql = q.toLowerCase(); let i = 0, out = '';
+  for (;;){ const j = low.indexOf(ql, i); if (j < 0) break; out += esc(s.slice(i, j)) + `<mark>${esc(s.slice(j, j + q.length))}</mark>`; i = j + q.length; }
+  return out + esc(s.slice(i));
+}
+function lineHtml(r, q){
+  const src = `<span class="src">· ${DEV_KO[r.dev] || r.dev || '폰'}</span>`;
+  if (r.kind === 'away')
+    return `<div class="ln ctx"><span class="t">${hm(r.at)}</span><span class="k">비움</span><span class="x">${r.back ? `${hm(r.at)}–${hm(r.back)} · ${Math.round((r.back - r.at)/60000)}분` : '자리 비움'}${r.t ? ` <span class="src">· ${esc(r.t)}</span>` : ''}</span></div>`;
+  const p = picked(r.k);
+  return `<div class="ln pick${p ? ' sent' : ''}${r.k === fresh ? ' new' : ''}" data-k="${esc(r.k)}"><span class="t">${hm(r.at)}</span><span class="k">${esc(r.tag)}</span>` +
+         `<span class="x">${hl(r.t, q)} ${src}${r.task ? ` <span class="src">· ${hl(r.task, q)} 하던 중</span>` : ''}${p ? '<span class="to">→ 다리</span>' : ''}</span></div>`;
 }
 function render(scrollTop){
+  reindex();
+  renderSide();
+  if (find){ renderFind(scrollTop); paint(); return; }
   const L = recsOf(view), D = days(), sc = $('screen');
   let html = '', lastH = -1;
-  if (!L.length) html = `<div class="ln note">${cfg() ? '이날은 기록이 없습니다.' : '연결이 없습니다. 위의 「연결 없음」을 눌러 방점과 같은 주소·키를 넣으세요.'}</div>`;
+  if (!L.length) html = `<div class="ln note">${!cfg() ? '연결이 없습니다. 위의 「연결 없음」을 눌러 방점과 같은 주소·키를 넣으세요.' : D[view] && !whole(view) ? '읽어 오는 중…' : '이날은 기록이 없습니다.'}</div>`;
   for (const r of L){
     const h = new Date(r.at).getHours();
     if (lastH >= 0 && h - lastH >= 3) html += `<div class="ln rule">· · ·</div>`;
     lastH = h;
-    const src = `<span class="src">· ${DEV_KO[r.dev] || r.dev || '폰'}</span>`;
-    if (r.kind === 'away'){
-      html += `<div class="ln ctx"><span class="t">${hm(r.at)}</span><span class="k">비움</span><span class="x">${r.back ? `${hm(r.at)}–${hm(r.back)} · ${Math.round((r.back - r.at)/60000)}분` : '자리 비움'}${r.t ? ` <span class="src">· ${esc(r.t)}</span>` : ''}</span></div>`;
-      continue;
-    }
-    const p = picked(r.k);
-    html += `<div class="ln pick${p ? ' sent' : ''}${r.k === fresh ? ' new' : ''}" data-k="${esc(r.k)}"><span class="t">${hm(r.at)}</span><span class="k">${esc(r.tag)}</span>` +
-            `<span class="x">${esc(r.t)} ${src}${r.task ? ` <span class="src">· ${esc(r.task)} 하던 중</span>` : ''}${p ? '<span class="to">→ 다리</span>' : ''}</span></div>`;
+    html += lineHtml(r);
   }
   sc.innerHTML = html; fresh = null;
   if (scrollTop) sc.scrollTop = 0;
   // 날짜 줄
   const today = dayKey(), d = D[view] || { n:0, p:0 };
-  $('dayTxt').textContent = dayName(view) + (view === today ? ' · 오늘' : '');
-  $('dayPick').value = view;
+  $('prev').hidden = $('next').hidden = false; $('findClose').hidden = true;
+  $('dayTxt').textContent = (view.slice(0,4) !== today.slice(0,4) ? `${+view.slice(0,4)}년 ` : '') + dayName(view) + (view === today ? ' · 오늘' : '');
+  $('dayPick').value = view; $('dayPick').disabled = false;
   $('next').disabled = view >= today; $('next').style.opacity = view >= today ? .3 : 1;
   $('sum').innerHTML = `${d.n}줄` + (d.p ? ` · 다리로 <b>${d.p}</b>` : '') + (seen(view) ? ' · 다 봄' : '');
   $('seenBtn').textContent = seen(view) ? '다 봤음 ✓' : '다 봤음';
   $('seenBtn').className = seen(view) ? '' : 'ghost';
   $('seenBtn').hidden = !d.n;
+  $('hint').textContent = '줄을 누르면 그 기록이 다리로 갑니다. 다리에서 400자로 키웁니다.';
   const un = Object.keys(D).filter(k => !seen(k) && k !== view).sort();
   $('unseenBtn').hidden = !un.length;
   $('unseenBtn').textContent = `안 본 날 ${un.length}`;
-  // 왼쪽 날짜 칸
-  const ks = Object.keys(D).sort().reverse();
-  let sh = `<div class="hd">기록이 있는 날 · 안 본 날 ${ks.filter(k => !seen(k)).length}</div>`, mo = '';
-  for (const k of ks){
-    const m = k.slice(0,7);
-    if (m !== mo){ mo = m; sh += `<div class="mo">${+k.slice(0,4)}년 ${+k.slice(5,7)}월</div>`; }
-    const dd = new Date(dayStart(k)), x = D[k];
-    sh += `<div class="d${seen(k) ? ' seen' : ''}${k === view ? ' cur' : ''}" data-d="${k}"><span class="mk">${seen(k) ? '✓' : '○'}</span>` +
-          `<span>${dd.getDate()}일 ${WD[dd.getDay()]}${k === today ? ' · 오늘' : ''}</span><span class="n">${x.n}${x.p ? ` <b>→${x.p}</b>` : ''}</span></div>`;
+  paint();
+}
+/* 왼쪽 날짜 칸 — 달마다 묶는다(2026년 11월 30일, 작가가 정함). 이번 달과 지금 보는 날의 달만 펼치고, 나머지는 한 줄로 접는다.
+   접힌 줄: ▸ 2026년 10월 · 28일 · 안 본 3. 누르면 펼치고 접는다(openMo에 기억 — 창을 닫으면 잊는다) */
+const openMo = {};
+function renderSide(){
+  const D = days(), today = dayKey(), ks = Object.keys(D).sort().reverse();
+  let sh = `<div class="hd">기록이 있는 날 · 안 본 날 ${ks.filter(k => !seen(k)).length}</div>`;
+  const months = [...new Set(ks.map(k => k.slice(0,7)))];
+  for (const m of months){
+    const mk = ks.filter(k => k.slice(0,7) === m), un = mk.filter(k => !seen(k)).length;
+    const open = m in openMo ? openMo[m] : (m === today.slice(0,7) || (!find && m === view.slice(0,7)));
+    sh += `<div class="mo" data-m="${m}"><span>${open ? '▾' : '▸'} ${+m.slice(0,4)}년 ${+m.slice(5,7)}월</span>` +
+          `<span class="n">${mk.length}일${un ? ` · 안 본 ${un}` : ''}</span></div>`;
+    if (!open) continue;
+    for (const k of mk){
+      const dd = new Date(dayStart(k)), x = D[k];
+      sh += `<div class="d${seen(k) ? ' seen' : ''}${!find && k === view ? ' cur' : ''}" data-d="${k}"><span class="mk">${seen(k) ? '✓' : '○'}</span>` +
+            `<span>${dd.getDate()}일 ${WD[dd.getDay()]}${k === today ? ' · 오늘' : ''}</span><span class="n">${x.n}${x.p ? ` <b>→${x.p}</b>` : ''}</span></div>`;
+    }
   }
   if (!ks.length) sh += `<div class="d seen"><span></span><span>아직 없음</span><span></span></div>`;
   $('side').innerHTML = sh;
-  paint();
+}
+
+/* ═════════ 찾기 (2026년 11월 30일, 작가가 정함) ═════════
+   전 기간에서 찾는다 — 기기에 있는 것만이 아니라 수파베이스의 표에서(text=ilike). 표의 text는 JSON 한 줄이라 열쇠 이름이나 시각의 숫자에도 걸리므로,
+   받아 온 줄을 다시 글(t)·하던 일(task)·종류(tag)로 가려낸다. 찾는 말이 없고 종류만 골랐으면 그 종류 전부.
+   결과는 날짜별로 묶어 새것부터. 날짜 줄을 누르면 그날로 가고, 기록 줄을 누르면 평소처럼 다리로 간다. 지출·수입이 있으면 합계.
+   연결이 없거나 끊겼으면 기기에 있는 것(최근 90일과 이번에 읽은 것)에서만 찾고 그렇게 알린다 */
+const FIND_TAGS = ['기록','메모','사람','지출','수입','식사','건강','예술','방점'];
+let find = null, findSeq = 0;   // {q, tag, busy, local}
+const MONEY_RE = /(\d[\d,]*(?:\.\d+)?\s*만(?:\s*\d[\d,]*\s*천?)?|\d[\d,]*(?:\.\d+)?\s*천|\d[\d,]*(?:\.\d+)?)\s*원?|(?:^|\s)(만)\s*원/g;
+function wonOf(s){   // 하루 앱과 같은 규칙: 줄의 마지막 금액
+  let last = null, m; MONEY_RE.lastIndex = 0;
+  while ((m = MONEY_RE.exec(s))) last = m;
+  if (!last) return 0;
+  if (last[2]) return 10000;
+  const v = last[1].replace(/[,\s]/g,'');
+  const mm = v.match(/^([\d.]+)만(?:(\d+)(천)?)?$/);
+  if (mm) return Math.round(parseFloat(mm[1]) * 10000 + (mm[2] ? +mm[2] * (mm[3] ? 1000 : 1) : 0));
+  const ch = v.match(/^([\d.]+)천$/);
+  if (ch) return Math.round(parseFloat(ch[1]) * 1000);
+  return Math.round(parseFloat(v)) || 0;
+}
+function findHits(){
+  const q = find.q.toLowerCase();
+  return Object.values(S.recs).filter(r => !r.del && r.kind !== 'away' && r.t &&
+    (!find.tag || r.tag === find.tag) &&
+    (!q || r.t.toLowerCase().includes(q) || (r.task || '').toLowerCase().includes(q) || r.tag.toLowerCase().includes(q)))
+    .sort((a,b) => b.at - a.at);
+}
+async function search(q, tag){
+  q = one(q);
+  if (!q && !tag){ closeFind(); return; }
+  const seq = ++findSeq;
+  find = { q, tag, busy:true, local:false };
+  render(true);
+  const c = cfg();
+  if (!c){ find.busy = false; find.local = true; render(); return; }
+  try{
+    const safe = q.replace(/[*%"\\]/g, ' ').trim();   // 표의 글은 JSON이라 따옴표·역빗금은 모양이 다르다. 별표·퍼센트는 무엇이든 맞는 표시
+    const pat = safe ? `*${safe.replace(/\s+/g, '*')}*` : `*"tag":"${tag}"*`;
+    const rows = [];
+    for (let off = 0; off < 20000; off += 1000){
+      const u = `${c.url}/rest/v1/bangjeom_act?select=id,kind,target,text,device,created_at&list=eq.${encodeURIComponent(c.list)}` +
+                `&kind=in.(log,memo)&text=ilike.${encodeURIComponent(pat)}&order=created_at.desc&limit=1000&offset=${off}`;
+      const r = await fetch(u, { headers:hdr(c) });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const part = await r.json(); rows.push(...part);
+      if (part.length < 1000) break;
+    }
+    if (seq !== findSeq || !find) return;
+    take(rows); find.busy = false; net = 'on';
+  }catch(e){
+    if (seq !== findSeq || !find) return;
+    find.busy = false; find.local = true;
+  }
+  render();
+}
+function closeFind(){ find = null; findSeq++; $('q').value = ''; $('qTag').value = ''; render(true); }
+function renderFind(scrollTop){
+  const hits = findHits(), sc = $('screen'), today = dayKey();
+  let html = '', day = '';
+  if (find.busy && !hits.length) html = `<div class="ln note">찾는 중…</div>`;
+  else if (!hits.length) html = `<div class="ln note">찾은 것이 없습니다.</div>`;
+  for (const r of hits){
+    const d = dayKey(r.at);
+    if (d !== day){ day = d; html += `<div class="ln dayhd" data-d="${d}">${+d.slice(0,4)}년 ${dayName(d)}${d === today ? ' · 오늘' : ''}${seen(d) ? ' <span class="src">· 다 봄</span>' : ''}</div>`; }
+    html += lineHtml(r, find.q);
+  }
+  if (find.local && !find.busy) html += `<div class="ln note">${cfg() ? '연결이 끊겨' : '연결이 없어'} 이 기기에 있는 것(최근 ${KEEP_DAYS}일)에서만 찾았습니다.</div>`;
+  sc.innerHTML = html; fresh = null;
+  if (scrollTop) sc.scrollTop = 0;
+  $('prev').hidden = $('next').hidden = true; $('findClose').hidden = false;
+  $('dayPick').disabled = true;
+  $('dayTxt').textContent = '찾기' + (find.q ? ` 「${find.q}」` : '') + (find.tag ? ` · ${find.tag}` : '');
+  const nd = new Set(hits.map(r => dayKey(r.at))).size, p = hits.filter(r => picked(r.k)).length;
+  const sum = tag => hits.filter(r => r.tag === tag).reduce((a, r) => a + wonOf(r.t), 0), o = sum('지출'), i = sum('수입');
+  $('sum').innerHTML = (find.busy ? '찾는 중 · ' : '') + `${hits.length}줄 · ${nd}일` + (p ? ` · 다리로 <b>${p}</b>` : '') +
+                       (o ? ` · 지출 <b>${o.toLocaleString('ko-KR')}원</b>` : '') + (i ? ` · 수입 <b>${i.toLocaleString('ko-KR')}원</b>` : '');
+  $('seenBtn').hidden = true; $('unseenBtn').hidden = true;
+  $('hint').textContent = '날짜를 누르면 그날로 갑니다. 줄을 누르면 다리로 갑니다. Esc로 닫습니다.';
 }
 function paint(){
   const a = $('bjLink');
@@ -364,11 +507,19 @@ function paint(){
 }
 let tt = 0;
 function toast(s){ const t = $('toast'); t.textContent = s; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 1800); }
-function go(k){ view = k > dayKey() ? dayKey() : k; render(true); pull(view); }
+function go(k){ view = k > dayKey() ? dayKey() : k; if (find){ find = null; findSeq++; $('q').value = ''; $('qTag').value = ''; } delete openMo[view.slice(0,7)]; render(true); pull(view); }
 
 /* ═════════ 손 ═════════ */
-$('screen').onclick = e => { const l = e.target.closest('.ln.pick'); if (l) tap(l.dataset.k); };
-$('side').onclick = e => { const d = e.target.closest('.d[data-d]'); if (d) go(d.dataset.d); };
+$('screen').onclick = e => { const h = e.target.closest('.ln.dayhd'); if (h){ go(h.dataset.d); return; } const l = e.target.closest('.ln.pick'); if (l) tap(l.dataset.k); };
+$('side').onclick = e => {
+  const m = e.target.closest('.mo[data-m]');
+  if (m){ const k = m.dataset.m, today = dayKey().slice(0,7), now = k in openMo ? openMo[k] : (k === today || (!find && k === view.slice(0,7))); openMo[k] = !now; renderSide(); return; }
+  const d = e.target.closest('.d[data-d]'); if (d) go(d.dataset.d);
+};
+$('find').onsubmit = e => { e.preventDefault(); search($('q').value, $('qTag').value); $('q').blur(); };
+$('qTag').onchange = () => search($('q').value, $('qTag').value);
+$('q').addEventListener('search', () => { if (!$('q').value && !$('qTag').value && find) closeFind(); });
+$('findClose').onclick = closeFind;
 $('prev').onclick = () => go(shift(view, -1));
 $('next').onclick = () => go(shift(view, 1));
 $('dayPick').onchange = e => { if (e.target.value) go(e.target.value); };
@@ -393,7 +544,10 @@ $('setup').onsubmit = e => {
   $('setup').hidden = true; S.first = 0; save(); pull(view);
 };
 document.addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT') return;
+  if (e.key === 'Escape' && find){ closeFind(); $('q').blur(); return; }
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if (e.key === '/'){ e.preventDefault(); $('q').focus(); $('q').select(); return; }
+  if (find) return;
   if (e.key === 'ArrowLeft') go(shift(view, -1));
   else if (e.key === 'ArrowRight' && view < dayKey()) go(shift(view, 1));
 });
@@ -401,6 +555,7 @@ window.addEventListener('storage', e => { if (e.key === DARI_IN) paint(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden){ paint(); if (Date.now() - pulledAt > 20000) pull(view); } });
 setInterval(() => { paint(); if (!document.hidden) pull(view); }, 60000);
 
+$('qTag').insertAdjacentHTML('beforeend', FIND_TAGS.map(t => `<option>${t}</option>`).join(''));
 render(true); pull(view);
 </script>
 </body>
