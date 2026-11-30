@@ -1952,6 +1952,7 @@ async function syncPull(){
     SY.err='';
   }catch(e){ SY.err='받아오지 못했습니다 · '+(e.message||e); }
   SY.busy--; syncMark(); syncUI();
+  try{ freeSettle(); }catch(e){}     /* 방금 끼운 빈 새 종이와 같은 제목의 종이가 내려왔는가 */
 }
 async function syncDelete(id){
   if(!SY.user) return;
@@ -2153,6 +2154,7 @@ document.addEventListener('visibilitychange',()=>{ if(!document.hidden) drFlush(
    · 끼울 때마다 오늘 날짜 줄('12월 3일')이 종이에 없으면 끝에 한 줄 넣는다. 며칠에 걸쳐 쓴 것이 어디서 갈리는지 보이게.
    · 방점에서 그 일에 작품을 걸어 두었으면 &작품id=…&작품=… 도 온다. 종이에 적어 두었다가(d.wk) 다리로 보낼 때 꼬리표로 단다.
      그러면 다리에서 400자로 자란 글이 정리를 거쳐 타이핑의 그 작품의 새 원고로 돌아간다. d.wk도 기기끼리 맞춰지지 않는다.
+   · 종이는 서버에서 먼저 받아 온 뒤에 찾는다(freeAfterPull). 아래 '받고 나서 찾기'.
    · 창이 이미 열려 있으면 방점은 주소 끝(#…)만 바꾸므로 hashchange도 듣는다. 받은 뒤에는 주소 끝을 지운다. */
 function freeDay(){ const d=new Date(); return (d.getMonth()+1)+'월 '+d.getDate()+'일'; }
 function freeCells(str){ const a=[]; for(const ch of str) a.push({c:ch,k:false,i:false,d:false,h:false,m:false}); return a; }
@@ -2171,11 +2173,43 @@ function freeStamp(){                      /* 오늘 날짜 줄이 없으면 끝
   if(n&&S.cells[n-1].c==='\n') for(const ch of INDENT) S.cells.push({c:ch,k:false,i:false,d:true,h:false,m:false});
   return !had;
 }
+const freeTn=t=>String(t||'').normalize('NFC').replace(/\s+/g,' ').trim();
+/* 받고 나서 찾기(2026년 11월 30일) — 다른 기기에서 쓴 종이가 아직 이 기기에 내려오지 않았을 때 프리를 누르면 같은 제목의 새 종이가 생겼다.
+   ① 주소로 불려 오면 서버에서 종이를 먼저 받아 온 뒤에 찾는다(로그인돼 있고 이어져 있을 때만, 3초까지).
+   ② 그래도 새 종이를 끼운 뒤에 같은 제목의 종이가 내려오면, 새 종이에 아무것도 치지 않았을 때에 한해 새 종이를 물리고 내려온 종이를 끼운다(freeSettle). */
+let FREE_NEW=null, freeSeq=0;
+async function freeAfterPull(title,tid,wk){
+  const my=++freeSeq, wait=ms=>new Promise(r=>setTimeout(r,ms));
+  if(sbReady()&&navigator.onLine!==false){
+    toast('종이를 찾고 있습니다…');
+    try{
+      await Promise.race([(async()=>{
+        if(!SY.bootP) SY.bootP=syncBoot();
+        await SY.bootP;
+        if(SY.user){ let n=0; while(SY.busy&&n++<40) await wait(50); await syncPull(); }
+      })(), wait(3000)]);
+    }catch(e){}
+  }
+  if(my!==freeSeq) return;                 /* 그사이 다른 종이를 불렀다 */
+  openFree(title,tid,wk);
+}
+function freeSettle(){
+  const f=FREE_NEW; if(!f) return;
+  if(S.id!==f.id||S.memo){ FREE_NEW=null; return; }
+  if(plain(S.cells)!==f.text){ FREE_NEW=null; return; }      /* 한 글자라도 쳤으면 건드리지 않는다 */
+  const other=DB.docs.find(x=>x.id!==f.id&&freeTn(x.title)===freeTn(f.title));
+  if(!other) return;
+  FREE_NEW=null;
+  DB.docs=DB.docs.filter(x=>x.id!==f.id); saveDB(); syncDelete(f.id);
+  S.id=null; S.cells=[]; S.cur=0; S.dirty=false;
+  openFree(f.title,f.tid,f.wk);
+  toast('다른 기기에서 쓰던 종이가 내려와 그 종이를 끼웠습니다.');
+}
 function openFree(title,tid,wk){
   if(S.memo) closeMemo();
   if(S.dirty||(!S.id&&S.cells.length)) saveDoc(false);
   const byNew=(a,b)=>(b.updated||0)-(a.updated||0);
-  let d=(tid&&DB.docs.filter(x=>x.bj===tid).sort(byNew)[0])||DB.docs.filter(x=>(x.title||'')===title).sort(byNew)[0]||null;
+  let d=(tid&&DB.docs.filter(x=>x.bj===tid).sort(byNew)[0])||DB.docs.filter(x=>freeTn(x.title)===freeTn(title)).sort(byNew)[0]||null;
   const made=!d;
   if(d){ S.id=d.id; S.cells=unpack(d); }
   else { S.id=null; S.cells=freeCells(title+'\n'); }
@@ -2192,6 +2226,7 @@ function openFree(title,tid,wk){
     const had=d.wk&&d.wk.id?d.wk.id+'|'+(d.wk.name||''):'', now=wk?wk.id+'|'+wk.name:'';
     if(had!==now){ if(wk) d.wk=wk; else delete d.wk; saveDB(); }
   }
+  FREE_NEW=made&&S.id?{id:S.id,title:title,tid:tid,wk:wk,text:plain(S.cells)}:null;
   closeAll(); render(true); ime.focus();
   const el=$('#caret'); if(el) el.scrollIntoView({block:'center'});
   toast((wk?'‘'+(wk.name||'작품')+'’ · ':'')+(made?'새 종이를 끼웠습니다 — 「'+title+'」':'쓰던 종이를 다시 끼웠습니다. 끝에서 이어 쓰면 됩니다.'));
@@ -2204,7 +2239,7 @@ function freeFromHash(){
   try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){}
   if(!title) return false;
   const wid=String(p.get('작품id')||'').trim();
-  openFree(title,tid,wid?{id:wid,name:String(p.get('작품')||'').replace(/\s+/g,' ').trim()}:null);
+  freeAfterPull(title,tid,wid?{id:wid,name:String(p.get('작품')||'').replace(/\s+/g,' ').trim()}:null);
   return true;
 }
 window.addEventListener('hashchange',freeFromHash);
@@ -2218,7 +2253,7 @@ if(last&&!(p.get('새로')||p.get('new'))){
 }
 render(true); params(); ime.focus();
 freeFromHash();
-syncBoot();
+if(!SY.bootP) SY.bootP=syncBoot();
 drFlush();
 setInterval(()=>{ if(S.dirty) saveDoc(false); },20000);
 window.addEventListener('resize',()=>render(false));
