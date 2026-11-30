@@ -106,6 +106,20 @@ a.strip:hover{background:rgba(155,59,50,.035)}
 .todo li.now .k{color:var(--seal)}
 .todo li.now .t{font-size:18px}
 .todo li.stale .t,.todo li.stale .k{color:var(--ink-faint)}
+/* 루틴(2026년 12월 1일): 방점의 오전 루틴 다섯을 보기만 한다. 위는 오늘, 아래는 최근 30일의 점 */
+.rt{margin-top:10px}
+.rt .r{display:grid;grid-template-columns:1.5em minmax(0,1fr) auto;gap:.4em;align-items:baseline;padding:2px 2px;font-size:16px;line-height:1.6}
+.rt .r .mk{font-size:14px;color:var(--ink-soft)}
+.rt .r .st{font-size:13px;color:var(--ink-soft);font-variant-numeric:tabular-nums;white-space:nowrap}
+.rt .r.done .nm{color:var(--ink-soft)}
+.rt .r.done .mk{color:var(--ink)}
+.rtdots{display:flex;flex-wrap:wrap;align-items:center;gap:5px 4px;margin-top:14px}
+.rtdots i{width:9px;height:9px;border-radius:50%;border:1px solid var(--faint);box-sizing:border-box;flex:none}
+.rtdots i.wk{margin-left:6px}
+.rtdots i.n1{background:rgba(35,32,28,.14)} .rtdots i.n2{background:rgba(35,32,28,.26)} .rtdots i.n3{background:rgba(35,32,28,.38)} .rtdots i.n4{background:rgba(35,32,28,.5)}
+.rtdots i.n5{background:var(--ink);border-color:var(--ink)}
+.rtdots i.pre{border:0;width:3px;height:3px;margin:0 3px;background:var(--line)}
+.rtdots .sum{margin-left:auto;padding-left:10px;font-size:13px;color:var(--ink-soft);font-variant-numeric:tabular-nums;white-space:nowrap}
 /* 할 일 칸 안의 방점(2026년 11월 3일): bangjeom.html#embed를 끼워 넣는다. 높이는 방점이 message로 알려 준다 */
 #bjFrame{display:block;width:100%;height:300px;border:0;margin-top:8px;background:transparent;color-scheme:light}
 .empty{font-size:14.5px;color:var(--ink-soft)}
@@ -429,6 +443,7 @@ pre.sql{background:var(--paper-2);border:1px solid var(--line);padding:12px;font
     <div class="agenda" id="agenda"></div>
     <div class="pray" id="prayHost" hidden></div>
     <div class="strip inc" id="stripJ" role="button" tabindex="0" title="프로젝트 보기" hidden></div>
+    <div class="strip" id="stripRt" hidden></div>
     <div class="strip" id="stripT"></div>
     <div class="pair" id="pairW"><button class="tri" data-pair="W" aria-controls="stripA" aria-expanded="false" aria-label="원고 펼치기"></button>
       <div class="wbox"><a class="strip main" id="stripW" target="sijak_write" rel="opener"></a><span class="wlinks"><a id="typingLink" target="sijak_typing" rel="opener">타이핑</a></span></div>
@@ -681,10 +696,67 @@ async function loadTodo(k){
   const [bj,dl]=await Promise.all([loadBangjeom(), loadDeadlines()]);
   if(bj){ bj.deadlines=dl; T=bj; }
 }
+/* ═════════ 루틴 (2026년 12월 1일, 작가가 정함) ═════════
+   방점의 오전 루틴 다섯을 할 일 위에 보인다. 다녀올게의 오른쪽 칸을 옮긴 것 — 시작에서는 누르지 않고 보기만 한다. 방점에서 「끝」을 누르면 채워진다.
+   차례표는 방점(bangjeom.html)·다녀올게(danyeo.html)의 AM과 같다. 바꾸면 셋 다 고칠 것.
+   끝냄은 반복 일이 남기는 기록 사본(echo)으로 본다: data.log의 그날 items + data.tasks의 끝낸 것. 정오와 관계없이 그날 끝냈으면 한 것.
+   읽는 곳: 이 브라우저의 방점 저장소(bangjeom.state)와 방점의 표 가운데 판(rev)이 새것. 끼워 넣은 방점이 저장소를 고치면 바로 다시 그린다(storage).
+   하루의 경계는 방점처럼 자정. RT_FROM(다섯을 정한 날)보다 앞선 날은 세지 않는다 */
+const RT_AM=[
+  {re:/^\s*프로페시아\s*복용\s*$/, name:'프로페시아 복용'},
+  {re:/^\s*모닝\s*페이지\s*작성\s*$/, name:'모닝페이지 작성'},
+  {re:/^\s*프리\s*라이팅\s*$/, name:'프리라이팅'},
+  {re:/^\s*오전\s*타이핑\s*\d*\s*$/, name:'오전 타이핑'},
+  {re:/^\s*원고\s*프린트\s*$/, name:'원고 프린트'}
+];
+const RT_FROM='2026-11-28', RT_DAYS=30;
+const RT_LOG=/^— (\d{1,2}\/\d{1,2}(?: \d{2}:\d{2})?) · (.*)$/;
+let rtRemote=null;
+function rtState(){
+  let L=null; try{ L=JSON.parse(localStorage.getItem('bangjeom.state')||'null'); }catch(e){}
+  if(!L||!Array.isArray(L.tasks)) L=null;
+  const R=rtRemote;
+  return L&&(!R||(+L.rev||0)>=(+R.rev||0))?L:R;
+}
+function rtData(){
+  const D=rtState(); if(!D) return null;
+  const mk=t=>keyOf(new Date(t)), today=mk(Date.now());
+  const by={};   /* 날짜 → 자리마다 가장 이른 끝낸 시각 */
+  const see=(text,at)=>{ const ms=Date.parse(at); if(!ms) return; const i=RT_AM.findIndex(x=>x.re.test(String(text||''))); if(i<0) return;
+    const k=mk(ms), a=by[k]||(by[k]=[0,0,0,0,0]); if(!a[i]||ms<a[i]) a[i]=ms; };
+  (D.log||[]).forEach(e=>e&&(e.items||[]).forEach(i=>{ if(i&&i.echo) see(i.text,i.at); }));
+  D.tasks.forEach(t=>{ if(t&&t.done&&t.echo&&t.doneAt) see(t.text,t.doneAt); });
+  const d0=new Date(), md0=(d0.getMonth()+1)+'/'+d0.getDate()+' ';
+  const touched=i=>D.tasks.some(t=>t&&t.rep&&!t.done&&RT_AM[i].re.test(String(t.text||''))&&String(t.note||'').split('\n').some(l=>{ const m=l.trim().match(RT_LOG); return m&&(m[1]+' ').startsWith(md0); }));
+  const ta=by[today]||[0,0,0,0,0];
+  const rows=RT_AM.map((x,i)=>({name:x.name, st:ta[i]?'done':touched(i)?'touch':'open', at:ta[i]}));
+  const days=[];
+  for(let n=RT_DAYS-1;n>=0;n--){ const d=new Date(d0.getFullYear(),d0.getMonth(),d0.getDate()-n), k=keyOf(d);
+    days.push({k, d, pre:k<RT_FROM, n:(by[k]||[]).filter(Boolean).length}); }
+  return {rows, days};
+}
+function renderRoutine(){
+  const el=$('stripRt'); if(!el) return;
+  const R=rtData(); if(!R){ el.hidden=true; return; }
+  el.hidden=false;
+  const hm=ms=>{ const t=new Date(ms); return pad(t.getHours())+':'+pad(t.getMinutes()); };
+  const MK={done:'✓', touch:'◐', open:'○'};
+  const nDone=R.rows.filter(x=>x.st==='done').length, full=R.days.filter(x=>!x.pre&&x.n>=RT_AM.length).length;
+  let h=`<div class="strip-head"><span class="strip-name">루틴</span><span class="strip-num">${nDone}<span class="of"> / ${RT_AM.length}</span></span></div><div class="rt">`;
+  h+=R.rows.map(x=>`<div class="r ${x.st}"><span class="mk">${MK[x.st]}</span><span class="nm">${esc(x.name)}</span><span class="st">${x.st==='done'?hm(x.at):x.st==='touch'?'손댐':''}</span></div>`).join('');
+  h+=`<div class="rtdots" aria-label="최근 ${RT_DAYS}일">`+R.days.map((x,i)=>{
+    const lbl=(x.d.getMonth()+1)+'월 '+x.d.getDate()+'일 ('+WD[x.d.getDay()]+')'+(x.pre?'':' · '+x.n+' / '+RT_AM.length);
+    return `<i class="${x.pre?'pre':'n'+x.n}${i&&x.d.getDay()===1?' wk':''}" title="${lbl}"></i>`; }).join('')
+    +`<span class="sum">다 한 날 ${full}</span></div></div>`;
+  el.innerHTML=h;
+}
+window.addEventListener('storage',e=>{ if(e.key==='bangjeom.state') renderRoutine(); });
+
 async function loadBangjeom(){
   try{
     const rows=await rest(bjProj(),'bangjeom?select=data,device,updated_at&id=eq.'+enc(bjList()));
     const S=(rows&&rows[0]&&rows[0].data)||null;
+    rtRemote=(S&&Array.isArray(S.tasks))?S:null;
     if(!S||!Array.isArray(S.tasks)){ Terr='방점에 아직 목록이 없습니다.'; return {empty:true, cur:null, why:'', stale:false, live:0}; }
     const tasks=S.tasks.filter(t=>t&&t.id);
     const live=tasks.filter(t=>!t.done&&t.kind!=='rest').length;
@@ -813,6 +885,8 @@ function renderToday(){
   renderPgStrip();
   renderRunStrips();
   renderPairAvgs();
+
+  renderRoutine();
 
   /* 할 일 */
   const st=$('stripT'), href=esc(linkFor('todo'));
