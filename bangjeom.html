@@ -729,6 +729,12 @@ end $$;</pre>
   </section>
 
   <section>
+    <h2>끝없는 프리라이팅</h2>
+    <p>글이 막힐 때마다 하는 <b>프리라이팅</b>을 목록에 끝나지 않는 줄로 둡니다. 글감 처리하기처럼 「계속」만 있고, 누르면 한 번 한 것으로 적히며 목록 끝으로 갑니다. 제목을 누르면 typewriter가 열립니다. 오전 루틴의 반복 일 '프리라이팅'과는 상관없습니다 — 이 줄은 방점이 권하지 않고, 단축어도 돌리지 않습니다. 막혔을 때 직접 누르는 줄입니다.</p>
+    <div class="btns"><button id="btnFree"></button></div>
+  </section>
+
+  <section>
     <h2>백업</h2>
     <p>목록 전체를 JSON으로 내려받거나 되돌립니다.</p>
     <div class="btns">
@@ -998,6 +1004,10 @@ const slotKind = k => (k === 'write' || k === 'read') ? k : '';                 
 // dari(2026년 11월 24일): 다리(dari.html)의 인박스에서 기다리는 글감 — 다리의 저장소(dari-v1)에서 아직 정리로 넘기지 않은 것 + 방점이 보냈는데 다리가 아직 받지 않은 것(dari.in). 읽기만 한다.
 // ideas: 정리의 아이디어 탭에 보이는 것(state 'new', 지우지 않은 것) + 방점이 보냈는데 정리가 아직 받지 않은 것(jeongri.in). cards: 보관하지 않은 카드. ready: 그중 제목이 있고 본문이 400자를 넘어 4baek으로 넘길 수 있는 것
 const isGam = t => !!(t && t.gam && !t.done);
+// 끝없는 「프리라이팅」(2026년 11월 30일, 작가가 정함): 글이 막힐 때마다 하는 일이라 글감 처리하기처럼 끝나지 않는 줄로 둔다(gam:true에 free:true).
+// 오전 루틴의 반복 일 '프리라이팅'(rep)과는 상관없다 — 이 줄은 추천하지 않고, 단축어도 돌리지 않고, 제목을 누르면 typewriter만 연다.
+const isFree = t => isGam(t) && !!t.free;
+const isGamLine = t => isGam(t) && !t.free;      // 「글감 처리하기」 줄만
 let gamMemo = null;
 function gamCount(){
   if(gamMemo && Date.now() - gamMemo.at < 3000) return gamMemo.v;
@@ -1018,8 +1028,8 @@ function gamCount(){
   return v;
 }
 const gamIdle = t => { const c = gamCount(); return !(c && (c.ideas > 0 || c.dari > 0)); };   // 처리할 아이디어가 없다(수를 모르는 기기에서도)
-const gamInfo = t => { if(!isGam(t)) return ''; const c = gamCount(); return c ? `<span class="repinfo">다리 ${c.dari} · 아이디어 ${c.ideas} · 카드 ${c.cards}${c.ready ? `(넘길 것 ${c.ready})` : ''}</span>` : ''; };
-const noRec = t => !!t.fresh || (!!t.gam && gamIdle(t));               // 추천이 보지 않는 일: 새 표시가 붙은 일. 글감도 2026년 11월 26일부터 오후에 추천한다(작가가 정함)
+const gamInfo = t => { if(!isGamLine(t)) return ''; const c = gamCount(); return c ? `<span class="repinfo">다리 ${c.dari} · 아이디어 ${c.ideas} · 카드 ${c.cards}${c.ready ? `(넘길 것 ${c.ready})` : ''}</span>` : ''; };
+const noRec = t => !!t.fresh || (!!t.gam && (!!t.free || gamIdle(t)));               // 추천이 보지 않는 일: 새 표시가 붙은 일. 글감도 2026년 11월 26일부터 오후에 추천한다(작가가 정함)
 const freshTag = t => t && t.fresh ? '<span class="kind fresh">새</span>' : '';
 const lsJson = k => { try{ return JSON.parse(localStorage.getItem(k) || 'null'); }catch(e){ return null; } };
 // 태그를 달 때 고를 것들. 같은 주소의 저장소를 **읽기만** 한다(taiping-v1 · seoga.v1). 절대 쓰지 않는다
@@ -1526,6 +1536,7 @@ function tpUrl(r){
 }
 function goTask(id){
   const t = byId(id); if(!goable(t)) return;
+  if(t.free){ callApp(appUrl('typewriter.html'), 'typewriter'); return; }   // 끝없는 프리라이팅: typewriter만 연다(단축어는 돌리지 않는다)
   if(t.gam){ const c = gamCount(); if(c && c.dari > 0) callApp(appUrl('dari.html'), 'dari'); else callApp(appUrl('jeongri.html'), 'jeongri'); return; }   // 글감 처리하기: 다리에 기다리는 글감이 있으면 다리를, 없으면 정리를 연다
   const ap = amApp(t);
   if(ap){   // 프리라이팅(2026년 11월 30일): 단축어(음악)를 돌리고 typewriter를 연다. 단축어 주소를 먼저 부른다 — 창 열기가 누름의 허락을 써 버리기 전에
@@ -1563,8 +1574,17 @@ function goTask(id){
 /* ══════════ 할 일 다루기 ══════════ */
 // 「글감 처리하기」 줄을 만들고 없앤다(설정). 켜져 있는지는 목록에 그 줄이 있는지로 안다 — 따로 적어 두는 값이 없어 기기끼리 어긋나지 않는다
 function setGam(on){
-  const i = S.tasks.findIndex(isGam);
+  const i = S.tasks.findIndex(isGamLine);
   if(on && i < 0) S.tasks.push({id:uid(), text:'글감 처리하기', url:'', note:'', kind:'', gam:true, done:false, doneAt:null, createdAt:now()});
+  else if(!on && i >= 0){ const id = S.tasks[i].id; S.tasks.splice(i, 1); delete S.skip[id]; }
+  else return;
+  commit();
+  if(!pickTask()) repick(true);
+}
+// 끝없는 「프리라이팅」 줄을 만들고 없앤다(설정). 글감 처리하기와 같은 법 — 켜져 있는지는 목록에 그 줄이 있는지로 안다
+function setFree(on){
+  const i = S.tasks.findIndex(isFree);
+  if(on && i < 0) S.tasks.push({id:uid(), text:'프리라이팅', url:'', note:'', kind:'', gam:true, free:true, done:false, doneAt:null, createdAt:now()});
   else if(!on && i >= 0){ const id = S.tasks[i].id; S.tasks.splice(i, 1); delete S.skip[id]; }
   else return;
   commit();
@@ -1639,7 +1659,7 @@ function reviveRow(d){
 
 function drop(taskId){
   const i = idxOf(taskId); if(i < 0) return;
-  if(S.tasks[i].gam && !S.tasks[i].done){ toast('「글감 처리하기」는 설정에서 없앱니다'); return; }
+  if(S.tasks[i].gam && !S.tasks[i].done){ toast(`「${S.tasks[i].free ? '프리라이팅' : '글감 처리하기'}」는 설정에서 없앱니다`); return; }
   const wasPick = S.pick && S.pick.id === taskId;
   S.tasks.splice(i,1);
   delete S.skip[taskId];
@@ -1837,7 +1857,8 @@ const grow = ta => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight
 function render(){
   if(rootDot()){ commit(); return; }        // 맨 위의 점이 옮겨졌으면 저장(서버에도)하고 다시 그린다. 두 번째에는 바뀔 것이 없다
   if(dropOldKeys() | fillKindUrls()) LS.set('bangjeom.state', JSON.stringify(S));
-  { const g = $('#btnGam'); if(g) g.textContent = S.tasks.some(isGam) ? '「글감 처리하기」 줄 없애기' : '「글감 처리하기」 줄 만들기'; }
+  { const g = $('#btnGam'); if(g) g.textContent = S.tasks.some(isGamLine) ? '「글감 처리하기」 줄 없애기' : '「글감 처리하기」 줄 만들기'; }
+  { const g = $('#btnFree'); if(g) g.textContent = S.tasks.some(isFree) ? '끝없는 「프리라이팅」 줄 없애기' : '끝없는 「프리라이팅」 줄 만들기'; }
   renderGoals();
   renderStage();
   renderList();
@@ -3064,8 +3085,13 @@ $('#btnSql').onclick = async () => {
   try{ await navigator.clipboard.writeText($('#sql').textContent); toast('복사했습니다'); }
   catch(e){ toast('직접 선택해 복사하세요'); }
 };
+$('#btnFree').onclick = () => {
+  const on = S.tasks.some(isFree);
+  if(on && !confirm('목록에서 끝없는 「프리라이팅」 줄을 없앱니까?\n\n그 줄의 페이지에 적은 것도 함께 없어집니다. 오전 루틴의 프리라이팅은 그대로 남습니다.')) return;
+  setFree(!on); toast(on ? '끝없는 「프리라이팅」 줄을 없앴습니다' : '목록 끝에 끝없는 「프리라이팅」을 만들었습니다');
+};
 $('#btnGam').onclick = () => {
-  const on = S.tasks.some(isGam);
+  const on = S.tasks.some(isGamLine);
   if(on && !confirm('목록에서 「글감 처리하기」 줄을 없앱니까?\n\n그 줄의 페이지에 적은 것도 함께 없어집니다.')) return;
   setGam(!on); toast(on ? '「글감 처리하기」 줄을 없앴습니다' : '목록 끝에 「글감 처리하기」를 만들었습니다');
 };
