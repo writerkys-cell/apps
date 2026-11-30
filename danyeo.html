@@ -119,6 +119,9 @@
   .ln .tag{color:var(--g2)}
   .now{color:var(--gd);font-size:.8em;margin-bottom:.4em}
   .now b{color:var(--g);font-weight:normal}
+  .gapask{color:var(--g);font-size:.8em;margin-bottom:.4em}
+  .gapask a{color:var(--g);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+  .gapask .dim{color:var(--gd)}
   .btns{display:flex;gap:.6em}
   /* 일어서는 이유 */
   #why{position:relative;display:grid;gap:.7em;border:1px dashed var(--gd);padding:1em 1.2em;margin-bottom:.4em}
@@ -166,6 +169,7 @@
   <div class="bottom">
     <footer>
       <div style="flex:1;min-width:0" id="here">
+        <div class="gapask" id="gapAsk" hidden></div>
         <div class="now" id="nowLine"></div>
         <div class="prompt">
           <span class="ps" id="modeLbl" title="Tab으로 바꾸기">메모 &gt;</span>
@@ -213,8 +217,11 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':
 const BJ_KEY = 'danyeo.bj';
 const RECENT_H = 12;
 let recent = [], pick = null, fomoNow = null, bjData = null, bjState = 'none', bjAt = 0;
+/* 하루(아이폰·아이패드 기록기, 2026년 11월 28일): bangjeom_act의 log 줄. 오늘 것만, 지운 것(del) 빼고, 같은 기록(target)은 마지막 고친 것 하나 */
+let haruLog = [];
+const HARU_DEV = { iphone:'폰', ipad:'패드', phone:'폰', mac:'맥', sc:'단축어' };
 /* 지금 하는 일: 포모가 돌고 있거나 막 끝낸 지 30분 안이면 포모의 일, 아니면 방점이 고른 일 */
-const cur = () => fomoNow ? { id:fomoNow.id, name:fomoNow.name, src:'포모' } : pick ? { ...pick, src:'방점' } : null;
+const cur = () => fomoNow ? { id:fomoNow.id, name:fomoNow.name, src:'포모' } : pick ? { ...pick, src:'방점' } : null;   // 포모 → 방점의 루틴 → 방점의 점 찍은 일
 const lastEnd = () => recent.find(e => !e.start);   // '시작' 줄을 뺀 가장 최근 기록
 function bjCfg(){
   let own = {}, b = {};
@@ -229,7 +236,7 @@ const SRC = { fomo:'포모', jumeoni:'주머니', final:'final', typing:'타이�
 
 async function pullRecent(){
   const c = bjCfg();
-  if (!c){ bjState = 'none'; recent = []; pick = null; fomoNow = null; bjData = null; paint(); return; }
+  if (!c){ bjState = 'none'; recent = []; haruLog = []; pick = null; fomoNow = null; bjData = null; paint(); return; }
   const since = new Date(Date.now() - RECENT_H*3600000).toISOString();
   try{
     const r = await fetch(`${c.url}/rest/v1/bangjeom?select=data&id=eq.${encodeURIComponent(c.list)}`, { headers:hdr(c) });
@@ -238,8 +245,14 @@ async function pullRecent(){
     bjData = data;
     const byId = id => tasks.find(t => t && String(t.id) === String(id));
     const name = id => { const t = byId(id); return t ? one(t.text) : ''; };
-    const p = data.pick && byId(data.pick.id);
-    pick = p && !p.done ? { id:String(p.id), name:one(p.text) } : null;
+    // 방점의 지금 일 = 방점 오늘 탭의 stageTask와 같은 차례(2026년 11월 27일 오후, 작가가 정함):
+    //   정오 전에 남은 오전 루틴(data.pick이 차례표의 반복 일이고 오늘 아직 안 했음) → 맨 위의 점 찍은 일(마지막에 찍은 것, 끝내지 않고 미결 아닌 것) → 옛 방점이 고른 다른 일
+    const hr = new Date().getHours(), blk = hr < 12 ? 'am' : hr < 18 ? 'pm' : 'eve';
+    const pt = data.pick && byId(data.pick.id);
+    const rt = pt && pt.rep && !pt.done && !pt.hold && pt.repLast !== dayKey() && hr < 12 && amSlot(pt) >= 0 ? pt : null;   // 2026년 11월 28일부터 방점은 정오 전의 오전 루틴 다섯만 내민다
+    const dot = tasks.filter(t => t && t.dot && !t.done && !t.hold).sort((a, b) => b.dot - a.dot)[0];
+    const p = rt || dot || (pt && !pt.rep && !pt.done ? pt : null);
+    pick = p ? { id:String(p.id), name:one(p.text), how: p === rt ? 'rep' : p === dot ? 'dot' : 'pick' } : null;
     const ev = [];
     for (const t of tasks){
       const at = t && t.done && t.doneAt ? Date.parse(t.doneAt) : 0;
@@ -259,6 +272,13 @@ async function pullRecent(){
         const killed = after.some(x => x.kind === 'done' || (x.kind === 'line' && /포모도로 무효/.test(x.text || '')));
         if (!killed) fomoNow = { ...n, focus: Date.now() < n.end && !after.some(x => x.kind === 'cont') };
       }
+      // 점 찍은 일을 포모에서 끝·계속했는데 방점이 아직 받지 않았으면(방점이 닫혀 있으면) 그 일을 건너뛴다 — 점을 찍은 뒤에 온 done·cont가 있으면
+      if (pick && pick.how === 'dot'){
+        const gone = t => acts.some(x => String(x.target) === String(t.id) && (x.kind === 'done' || x.kind === 'cont') && Date.parse(x.created_at) >= (+t.dot || 0));
+        const d2 = tasks.filter(t => t && t.dot && !t.done && !t.hold && !gone(t)).sort((a, b) => b.dot - a.dot)[0];
+        const old = pt && !pt.rep && !pt.done ? pt : null;
+        pick = d2 ? { id:String(d2.id), name:one(d2.text), how:'dot' } : old ? { id:String(old.id), name:one(old.text), how:'pick' } : null;
+      }
       for (const x of acts){
         let at = Date.parse(x.created_at), body = '';
         if (x.kind === 'now'){
@@ -275,6 +295,27 @@ async function pullRecent(){
         ev.push({ at, src: SRC[x.device] || x.device || '요청', text: task ? `${task} · ${body}` : body, task, act:true });
       }
     }catch(e){}
+    try{
+      const d0 = new Date(); d0.setHours(0,0,0,0);
+      const q = `${c.url}/rest/v1/bangjeom_act?select=id,target,text,created_at&list=eq.${encodeURIComponent(c.list)}` +
+                `&kind=eq.log&created_at=gte.${encodeURIComponent(new Date(d0.getTime() - 86400000).toISOString())}&order=created_at.asc&limit=500`;
+      const h = await fetch(q, { headers:hdr(c) });
+      if (h.ok){
+        const by = {};
+        for (const x of await h.json()){
+          let o = null; try{ o = JSON.parse(x.text); }catch(e){}
+          if (x.target === 'sc'){   // 단축어가 넣은 줄(2026년 11월 30일): text가 글 그대로, 시각은 받은 때. 하루에서 고치면 꾸러미가 된다
+            const pack = o && typeof o === 'object' && +o.at;
+            by['sc' + x.id] = pack ? { ...o, dev:'sc' } : { at:Date.parse(x.created_at), t:x.text, dev:'sc' };
+            continue;
+          }
+          if (!o || !+o.at || !x.target) continue;
+          if (!by[x.target] || (+o.v || 0) >= (+by[x.target].v || 0)) by[x.target] = o;
+        }
+        haruLog = Object.values(by).filter(o => !o.del && sameDay(+o.at, Date.now()))
+          .map(o => ({ at:+o.at, tag:one(o.tag) || '기록', text:one(o.t), dev:HARU_DEV[o.dev] || '폰' }));
+      }
+    }catch(e){}
     // 포모가 보낸 것을 방점이 받아 만든 '끝낸 사본'은 같은 분(±1)의 같은 일이면 뺀다
     const actKeys = new Set(ev.filter(e => e.act).flatMap(e => [-1,0,1].map(d => `${e.task}|${Math.round(e.at/60000)+d}`)));
     recent = ev.filter(e => e.act || !actKeys.has(`${e.task}|${Math.round(e.at/60000)}`)).sort((a,b) => b.at - a.at).slice(0, 12);
@@ -283,13 +324,14 @@ async function pullRecent(){
   paint(); render(); flush();
 }
 
-/* ═════════ 오른쪽 칸: 오늘의 오전타이핑과 루틴 ═════════
-   방점의 판정(ojCompute·rtCompute, 2026년 11월 26~27일)을 그대로 옮겼다. 방점의 규칙이 바뀌면 여기도 고친다.
-   - 오전타이핑: 제목에 '오전타이핑'이 든 반복 일 중 오늘 차례인 것. 끝낸 시각이 12시 전 am · 18시 전 pm · 그 뒤 eve,
-     안 끝냈으면 페이지에 오늘 줄이 있으면 touch, 없으면 오전엔 wait · 오후부터 open.
-   - 루틴: 반복 주기가 '매일'(rep.type 'daily')인 일(오전타이핑 빼고). done · touch · open.
+/* ═════════ 오른쪽 칸: 오늘의 오전 루틴과 매일 루틴 ═════════
+   - 오전 루틴(2026년 11월 28일, 작가가 정함): 방점의 차례표 AM과 같다. 1 프로페시아 복용 2 모닝페이지 작성 3 프리라이팅 4 오전 타이핑 5 원고 프린트(2026년 11월 30일에 차례를 바꿈).
+     제목에 그 말이 든 반복 일 중 오늘 차례인 것을 이 차례로 맨 위에 고정한다(끝내도 내려가지 않는다). done(끝낸 시각) · touch · open —
+     정오가 지나도 안 했으면 ○ 「정오 지남」. 방점의 AM을 바꾸면 여기도 고친다.
+   - 루틴: 반복 주기가 '매일'(rep.type 'daily')인 다른 일. done · touch · open. 방점은 추천하지 않지만 여기서는 전처럼 보인다.
    - 끝냄은 반복 일이 남기는 기록 사본(echo)의 끝낸 시각으로 본다(data.log의 그날 items + data.tasks의 끝낸 것). */
-const OJ_RE = /오전\s*타이핑/;
+const AM = [/^\s*프로페시아\s*복용\s*$/, /^\s*모닝\s*페이지\s*작성\s*$/, /^\s*프리\s*라이팅\s*$/, /^\s*오전\s*타이핑\s*\d*\s*$/, /^\s*원고\s*프린트\s*$/];   // 제목이 정확히 맞아야 한다(모닝페이지 리뷰는 매일)
+const amSlot = t => t && t.rep ? AM.findIndex(re => re.test(String(t.text || ''))) : -1;
 const LOG_RE = /^— (\d{1,2}\/\d{1,2}(?: \d{2}:\d{2})?) · (.*)$/;
 const keyOf = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const dayKey = t => keyOf(new Date(t == null ? Date.now() : t));          // 방점의 DAY_H = 0(자정)
@@ -306,30 +348,20 @@ function routines(){
   const born = t => !(t.createdAt && dateOf(t.createdAt) > k);
   const live = D.tasks.filter(t => t && t.rep && !t.done && born(t));
   const byName = (a,b) => normTitle(a.text).localeCompare(normTitle(b.text));
-  const oj = live.filter(t => OJ_RE.test(t.text) && (t.rep.type === 'week' ? (t.rep.days || []).includes(wd) : true)).sort(byName).map(t => {
-    const at = doneAt(t);
-    if (at){ const h = new Date(at).getHours(); return { name:t.text, st:h < 12 ? 'am' : h < 18 ? 'pm' : 'eve', at }; }
-    if (touched(t)) return { name:t.text, st:'touch' };
-    return { name:t.text, st:new Date().getHours() < 12 ? 'wait' : 'open' };
-  });
-  const rt = live.filter(t => t.rep.type === 'daily' && !OJ_RE.test(t.text)).sort(byName).map(t => {
-    const at = doneAt(t);
-    return at ? { name:t.text, st:'done', at } : touched(t) ? { name:t.text, st:'touch' } : { name:t.text, st:'open' };
-  });
-  return { oj, rt };
+  const stOf = t => { const at = doneAt(t); return at ? { name:t.text, st:'done', at } : touched(t) ? { name:t.text, st:'touch' } : { name:t.text, st:'open' }; };
+  const am = live.filter(t => amSlot(t) >= 0 && (t.rep.type === 'week' ? (t.rep.days || []).includes(wd) : true))
+    .sort((a,b) => amSlot(a) - amSlot(b) || byName(a,b)).map(stOf);
+  const rt = live.filter(t => t.rep.type === 'daily' && amSlot(t) < 0).sort(byName).map(stOf);
+  return { am, rt };
 }
 function paintSide(){
   const el = $('side'), R = routines();
-  if (!R){ el.innerHTML = `<div class="hd"><span>오늘의 루틴</span></div><div class="empty">${bjCfg() ? '방점을 읽는 중…' : '방점에 연결하면 여기 보입니다.'}</div>`; return; }
+  if (!R){ el.innerHTML = `<div class="hd"><span>오전의 루틴</span></div><div class="empty">${bjCfg() ? '방점을 읽는 중…' : '방점에 연결하면 여기 보입니다.'}</div>`; return; }
   const row = (cls, mk, name, st) => `<div class="r ${cls}"><span class="mk">${mk}</span><span class="nm">${esc(name)}</span><span class="st">${st}</span></div>`;
-  const ojName = n => { const v = one(n).replace(OJ_RE, '').trim(); return v ? `오전타이핑 ${v}` : '오전타이핑'; };
-  const OJ = {
-    am:   x => row('done', '✓', ojName(x.name), hm(x.at)),
-    pm:   x => row('done miss', '✓', ojName(x.name), `늦게 ${hm(x.at)}`),
-    eve:  x => row('done miss', '✓', ojName(x.name), `늦게 ${hm(x.at)}`),
-    touch:x => row('part', '◐', ojName(x.name), '손댐'),
-    wait: x => row('todo', '○', ojName(x.name), '아직'),
-    open: x => row('todo miss', '✕', ojName(x.name), '오전에 못 끝냄'),
+  const AMR = {
+    done: x => row('done', '✓', x.name, hm(x.at)),
+    touch:x => row('part', '◐', x.name, '손댐'),
+    open: x => new Date().getHours() < 12 ? row('todo', '○', x.name, '') : row('todo miss', '○', x.name, '정오 지남'),
   };
   const RT = {
     done: x => row('done', '✓', x.name, hm(x.at)),
@@ -339,10 +371,11 @@ function paintSide(){
   // 아직인 것을 위로, 끝낸 것을 아래로
   const order = { open:0, touch:1, done:2 };
   const rt = R.rt.slice().sort((a,b) => order[a.st] - order[b.st]);
-  const n = R.rt.filter(x => x.st === 'done').length;
-  let h = `<div class="hd"><span>오늘의 루틴</span><b>${n} / ${R.rt.length}</b></div>`;
-  if (R.oj.length) h += R.oj.map(x => OJ[x.st](x)).join('') + (R.rt.length ? '<div class="grp">매일</div>' : '');
-  h += R.rt.length ? rt.map(x => RT[x.st](x)).join('') : (R.oj.length ? '' : '<div class="empty">매일 반복하는 일이 없습니다.</div>');
+  const cnt = v => `${v.filter(x => x.st === 'done').length} / ${v.length}`;
+  // 위: 오전의 루틴 다섯(차례표 순으로 고정, 끝내도 내려가지 않는다). 아래: 매일의 루틴. 각각 센다(2026년 11월 28일)
+  let h = `<div class="hd"><span>오전의 루틴</span>${R.am.length ? `<b>${cnt(R.am)}</b>` : ''}</div>`;
+  h += R.am.length ? R.am.map(x => AMR[x.st](x)).join('') : '<div class="empty">오전의 루틴이 없습니다.</div>';
+  if (R.rt.length) h += `<div class="grp">매일의 루틴 · ${cnt(R.rt)}</div>` + rt.map(x => RT[x.st](x)).join('');
   h += `<div class="foot">방점 ${hm(bjAt)} 기준 · 1분마다 새로</div>`;
   el.innerHTML = h;
 }
@@ -376,7 +409,7 @@ function paint(){
   a.textContent = (bjState === 'on' ? `방점 ${hm(bjAt)}에 읽음` : bjState === 'err' ? '방점 못 읽음 — 연결 확인' : '방점 연결 없음')
                 + (n ? ` · 못 보낸 것 ${n}개` : '');
   const c = cur();
-  const who = !c ? '' : c.src === '포모' ? (fomoNow.focus ? `포모가 하는 일 (${hm(fomoNow.end)}까지)` : '포모로 하던 일') : '방점이 고른 일';
+  const who = !c ? '' : c.src === '포모' ? (fomoNow.focus ? `포모가 하는 일 (${hm(fomoNow.end)}까지)` : '포모로 하던 일') : c.how === 'rep' ? '방점의 루틴' : c.how === 'dot' ? '방점에 점 찍은 일' : '방점이 고른 일';
   if ($('nowLine').dataset.hint) return;
   $('nowLine').innerHTML = c ? `${who} <b>${esc(c.name)}</b>` : '지금 하는 일 모름 — 메모는 그날의 기록으로만, 생각은 적을 곳이 없습니다';
 }
@@ -454,23 +487,19 @@ function awayLines(c, now){
 }
 
 /* ═════════ 적는 화면 ═════════
-   위에서 아래로: 지난 자리 비움(어제까지) → 오늘 한 일(방점·포모·내 메모·자리 비움을 시각 순으로) → 방금 돌아왔으면 그 안내 */
+   위에서 아래로: 오늘 한 일(방점·포모·하루·내 메모·자리 비움을 시각 순으로) → 방금 돌아왔으면 그 안내 */
 function hereLines(){
   const L = [], now = Date.now();
-  const old = S.log.filter(e => !sameDay(e.left, now)).slice(0, 8).reverse();
-  if (old.length){
-    L.push({ at:null, text:'지난 자리 비움', cls:'dim' });
-    for (const e of old) L.push({ at:null, text:`${md(e.left)} ${hm(e.left)}–${hm(e.back)}  (${dur(e.back-e.left)})  ${taskOf(e)}`, cls:'dim' });
-    L.push({ at:null, text:'', cls:'gap' });
-  }
+  // 어제까지의 자리 비움은 보여 주지 않는다(2026년 11월 30일, 작가가 정함). 오늘 것만 아래 「오늘」에 시각 순으로 섞인다 — 날이 바뀌면 저절로 비워진다
   const today = [];
   for (const e of recent) if (sameDay(e.at, now)) today.push({ at:e.at, html:`<span class="src">[${esc(e.src)}]</span> ${esc(e.text)}` });
+  for (const e of haruLog) if (e.text) today.push({ at:e.at, html:`<span class="src">[${esc(e.dev)}]</span> ${e.tag !== '기록' ? `<span class="tag">[${esc(e.tag)}]</span> ` : ''}${esc(e.text)}` });   // 11월 30일부터 하루에 종류가 없다 — 그 전 줄과 방점 줄만 말머리
   for (const n of S.notes) if (sameDay(n.at, now) && n.kind === 'thought')
     today.push({ at:n.at, html:`<span class="tag" style="color:#c9ff5a">[생각]</span> ${esc(n.text)} <span class="src">· ${esc(n.task)} 페이지에만</span>` });
   for (const n of S.notes) if (sameDay(n.at, now) && n.kind === 'memo')
     today.push({ at:n.at, html:`<span class="tag">[${esc(n.tag)}]</span> ${esc(n.text)}${n.task ? ` <span class="src">· ${esc(n.task)} 하던 중</span>` : ''}` });
   for (const e of S.log) if (sameDay(e.left, now))
-    today.push({ at:e.left, html:`<span class="src">[자리 비움]</span> ${hm(e.left)}–${hm(e.back)} · ${dur(e.back-e.left)}`, dim:true });
+    today.push({ at:e.left, html:`<span class="src">[자리 비움]</span> ${hm(e.left)}–${hm(e.back)} · ${dur(e.back-e.left)}${e.gap ? ' · 마지막 입력부터 잼' : ''}`, dim:true });
   today.sort((a,b) => a.at - b.at);
   L.push({ at:null, text:`오늘 — ${new Date().getMonth()+1}월 ${new Date().getDate()}일`, cls:'dim' });
   if (!today.length) L.push({ at:null, text:'아직 없음. 메모는 Enter, 자리를 뜰 땐 ⌘Enter.', cls:'dim' });
@@ -525,7 +554,7 @@ function leave(){
   S.state = 'away';
   S.current = { text: typed || auto, task: now ? now.name : '', taskId: now ? now.id : null,
                 left: Date.now(), recent: recent.slice(0,5).map(({at,src,text}) => ({at,src,text})) };
-  S.returned = null;
+  S.returned = null; gapAnswer(null);
   $('what').value = ''; grow();
   save(); render(); $('btn').blur();
 }
@@ -544,6 +573,8 @@ $('memoBtn').onclick = write;
 document.addEventListener('keydown', e => {
   if (!$('setup').hidden) return;
   if (S.state === 'away'){ if (e.key === 'Enter'){ e.preventDefault(); back(); } return; }
+  if (gap && e.key === 'Escape'){ e.preventDefault(); gapAnswer(false); return; }
+  if (gap && e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.isComposing && !one($('what').value)){ e.preventDefault(); gapAnswer(true); return; }
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)){ e.preventDefault(); leave(); }
   else if (e.key === 'Tab' && !e.isComposing && document.activeElement === $('what')){ e.preventDefault(); setMode(writeMode === 'memo' ? 'thought' : 'memo'); }
   else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && document.activeElement === $('what')){ e.preventDefault(); write(); }
@@ -626,16 +657,52 @@ function saverTick(){
   else { placeFloat(); f.style.opacity = SAVER.DIM; floatShown = true; floatNext = Date.now() + SAVER.MOVE*1000; }
 }
 function wake(e){
-  const was = sleeping();
+  const was = sleeping(), prev = lastInput;
   lastInput = Date.now();
-  if (was){ swallowUntil = Date.now() + 600; saverTick(); }   // 이어 오는 click까지 삼킨다
+  if (was){ swallowUntil = Date.now() + 600; saverTick(); gapCheck(prev); }   // 이어 오는 click까지 삼킨다
   if (was || Date.now() < swallowUntil){
     if (e.type !== 'mousemove' && e.type !== 'wheel'){ e.preventDefault(); e.stopImmediatePropagation(); }
   }
 }
 ['keydown','mousedown','click','touchstart'].forEach(t => addEventListener(t, wake, true));
-['mousemove','wheel'].forEach(t => addEventListener(t, () => { const was = sleeping(); lastInput = Date.now(); if (was){ swallowUntil = Date.now() + 600; saverTick(); } }, { capture:true, passive:true }));
+['mousemove','wheel'].forEach(t => addEventListener(t, () => { const was = sleeping(), prev = lastInput; lastInput = Date.now(); if (was){ swallowUntil = Date.now() + 600; saverTick(); gapCheck(prev); } }, { capture:true, passive:true }));
 setInterval(saverTick, 500);
+
+/* ═════════ 화면 보호에서 깨어날 때 — 빈 시간을 자리 비움으로 남길까 (2026년 11월 27일, 작가가 정함) ═════════
+   화면 보호가 켜졌다고 자리 비움으로 적지는 않는다(다른 앱에서 일하는 중에도 켜지니까).
+   적는 화면에서 GAP_ASK분 넘게 손대지 않다가 깨면 한 줄로 묻는다: Enter(입력줄이 비었을 때) = 남김, Esc = 아님.
+   남기면 마지막으로 손댄 때 ~ 깨어난 때가 자리 비움이 되고, 하던 일은 그때의 지금 하는 일. 방점에는 away에 why '마지막 입력부터 잼'과 gap:1을 붙여 보낸다(방점은 고칠 것 없음).
+   답하지 않으면 GAP_KEEP분 뒤에 저절로 사라진다(남기지 않음). ⌘Enter로 떠나도 사라진다. */
+const GAP_ASK = 15, GAP_KEEP = 10;   // 분
+let gap = null, gapT = 0;
+function gapCheck(from){
+  if (S.state !== 'here') return;
+  const to = Date.now();
+  if (gap) from = gap.from;                                   // 답하기 전에 또 잠들었다 깼으면 하나로 잇는다
+  if (to - from < GAP_ASK*60000) return;
+  const c = cur();
+  gap = { from, to, task: c ? c.name : '', taskId: c ? c.id : null };
+  paintGap();
+  clearTimeout(gapT); gapT = setTimeout(() => gapAnswer(false), GAP_KEEP*60000);
+}
+function paintGap(){
+  const el = $('gapAsk');
+  if (!gap){ el.hidden = true; el.innerHTML = ''; return; }
+  el.hidden = false;
+  el.innerHTML = `${hm(gap.from)}부터 ${dur(gap.to - gap.from)} 비었음 — 자리 비움으로 남길까? `
+    + `<a id="gapYes">Enter = 남김</a> <span class="dim">·</span> <a id="gapNo">Esc = 아님</a>`;   // 하던 일은 바로 아래 줄에 이미 보인다
+  $('gapYes').onclick = () => { gapAnswer(true); $('what').focus(); };
+  $('gapNo').onclick = () => { gapAnswer(false); $('what').focus(); };
+}
+function gapAnswer(yes){
+  const g = gap; gap = null; clearTimeout(gapT); paintGap();
+  if (!yes || !g) return;
+  const e = { text:g.task, task:g.task, left:g.from, back:g.to, gap:true };
+  S.log.unshift(e); S.log.sort((a, b) => b.left - a.left); S.log = S.log.slice(0,200);
+  S.returned = e;
+  send('away', g.taskId, { at:g.from, back:g.to, why:'마지막 입력부터 잼', t:g.task, task:g.task, gap:1 });   // why는 옛 방점도 일지 줄에 그대로 쓴다
+  save(); render();
+}
 
 /* 화면 꺼짐 막기 — 크롬의 Wake Lock. 다녀올게 창이 보이는 동안만. 안 되면 조용히 넘어간다(맥 설정을 쓴다) */
 let wakeLock = null;
