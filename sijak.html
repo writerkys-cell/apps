@@ -106,20 +106,25 @@ a.strip:hover{background:rgba(155,59,50,.035)}
 .todo li.now .k{color:var(--seal)}
 .todo li.now .t{font-size:18px}
 .todo li.stale .t,.todo li.stale .k{color:var(--ink-faint)}
-/* 루틴(2026년 12월 1일): 방점의 오전 루틴 다섯을 보기만 한다. 위는 오늘, 아래는 최근 30일의 점 */
-.rt{margin-top:10px}
-.rt .r{display:grid;grid-template-columns:1.5em minmax(0,1fr) auto;gap:.4em;align-items:baseline;padding:2px 2px;font-size:16px;line-height:1.6}
-.rt .r .mk{font-size:14px;color:var(--ink-soft)}
-.rt .r .st{font-size:13px;color:var(--ink-soft);font-variant-numeric:tabular-nums;white-space:nowrap}
-.rt .r.done .nm{color:var(--ink-soft)}
-.rt .r.done .mk{color:var(--ink)}
-.rtdots{display:flex;flex-wrap:wrap;align-items:center;gap:5px 4px;margin-top:14px}
-.rtdots i{width:9px;height:9px;border-radius:50%;border:1px solid var(--faint);box-sizing:border-box;flex:none}
-.rtdots i.wk{margin-left:6px}
-.rtdots i.n1{background:rgba(35,32,28,.14)} .rtdots i.n2{background:rgba(35,32,28,.26)} .rtdots i.n3{background:rgba(35,32,28,.38)} .rtdots i.n4{background:rgba(35,32,28,.5)}
-.rtdots i.n5{background:var(--ink);border-color:var(--ink)}
-.rtdots i.pre{border:0;width:3px;height:3px;margin:0 3px;background:var(--line)}
-.rtdots .sum{margin-left:auto;padding-left:10px;font-size:13px;color:var(--ink-soft);font-variant-numeric:tabular-nums;white-space:nowrap}
+/* 루틴(2026년 12월 1일): 방점의 오전 루틴 다섯을 보기만 한다. 가로는 날짜(30칸), 세로는 루틴. 끝낸 날이 이어지면 원끼리 선으로 잇는다 */
+.rtg{display:grid;grid-template-columns:max-content repeat(30,minmax(0,1fr));align-items:center;margin-top:12px}
+.rtg .nm{font-size:16px;line-height:1.5;padding:5px 16px 5px 2px;white-space:nowrap}
+.rtg .nm.all{font-size:13px;color:var(--ink-soft);letter-spacing:.08em}
+.rtg .c{position:relative;align-self:stretch;display:flex;align-items:center;justify-content:center;min-width:0}
+.rtg .c i{position:relative;z-index:1;display:block;width:min(11px,74%);aspect-ratio:1;border-radius:50%;border:1px solid var(--faint);box-sizing:border-box;background:var(--paper)}
+.rtg .c.on i{background:var(--ink);border-color:var(--ink)}
+.rtg .c.tch i{border-color:var(--ink-soft);background:linear-gradient(90deg,var(--ink-soft) 50%,var(--paper) 50%)}
+.rtg .c.now i{border-color:var(--ink)}
+.rtg .c.lk::before{content:"";position:absolute;left:-50%;width:100%;top:50%;height:2px;margin-top:-1px;background:var(--ink)}
+.rtg .c.n1 i{background:#d8d2c5} .rtg .c.n2 i{background:#bfb9ad} .rtg .c.n3 i{background:#a59f94} .rtg .c.n4 i{background:#8b867c}
+.rtg .c.n1 i,.rtg .c.n2 i,.rtg .c.n3 i,.rtg .c.n4 i{border-color:transparent}
+.rtg .c.n5 i{background:var(--ink);border-color:var(--ink)}
+.rtg .sumrow{padding-top:7px;padding-bottom:7px;margin-bottom:5px;border-bottom:1px dotted var(--line)}
+.rtg .dt{position:relative;height:18px}
+.rtg .dt span{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);font-size:10.5px;line-height:1;color:var(--faint);white-space:nowrap;font-variant-numeric:tabular-nums}
+.rtg .dt.today span{color:var(--ink)}
+.rtnote{margin-top:8px;text-align:right;font-size:13px;color:var(--ink-soft);font-variant-numeric:tabular-nums}
+@media (max-width:520px){ .rtg .nm{font-size:13px;padding-right:8px} .rtg .nm.all{font-size:11.5px} }
 /* 할 일 칸 안의 방점(2026년 11월 3일): bangjeom.html#embed를 끼워 넣는다. 높이는 방점이 message로 알려 준다 */
 #bjFrame{display:block;width:100%;height:300px;border:0;margin-top:8px;background:transparent;color-scheme:light}
 .empty{font-size:14.5px;color:var(--ink-soft)}
@@ -709,7 +714,9 @@ const RT_AM=[
   {re:/^\s*오전\s*타이핑\s*\d*\s*$/, name:'오전 타이핑'},
   {re:/^\s*원고\s*프린트\s*$/, name:'원고 프린트'}
 ];
-const RT_FROM='2026-11-28', RT_DAYS=30;
+const RT_FROM='2026-11-28', RT_DAYS=30, RT_DAYS_PHONE=14;
+const rtNarrow=window.matchMedia('(max-width:520px)');   /* 아이폰 폭에서는 최근 14일만(2026년 12월 1일, 작가가 정함) */
+const rtN=()=>rtNarrow.matches?RT_DAYS_PHONE:RT_DAYS;
 const RT_LOG=/^— (\d{1,2}\/\d{1,2}(?: \d{2}:\d{2})?) · (.*)$/;
 let rtRemote=null;
 function rtState(){
@@ -728,29 +735,40 @@ function rtData(){
   D.tasks.forEach(t=>{ if(t&&t.done&&t.echo&&t.doneAt) see(t.text,t.doneAt); });
   const d0=new Date(), md0=(d0.getMonth()+1)+'/'+d0.getDate()+' ';
   const touched=i=>D.tasks.some(t=>t&&t.rep&&!t.done&&RT_AM[i].re.test(String(t.text||''))&&String(t.note||'').split('\n').some(l=>{ const m=l.trim().match(RT_LOG); return m&&(m[1]+' ').startsWith(md0); }));
-  const ta=by[today]||[0,0,0,0,0];
-  const rows=RT_AM.map((x,i)=>({name:x.name, st:ta[i]?'done':touched(i)?'touch':'open', at:ta[i]}));
-  const days=[];
-  for(let n=RT_DAYS-1;n>=0;n--){ const d=new Date(d0.getFullYear(),d0.getMonth(),d0.getDate()-n), k=keyOf(d);
-    days.push({k, d, pre:k<RT_FROM, n:(by[k]||[]).filter(Boolean).length}); }
-  return {rows, days};
+  /* 칸: RT_FROM부터 앞에서 채우고, 30칸이 차면 가장 오래된 날이 왼쪽에서 빠진다. 오늘 뒤의 칸은 비워 둔다 */
+  const t0=new Date(d0.getFullYear(),d0.getMonth(),d0.getDate()), f=parseKey(RT_FROM), N=rtN(), old=new Date(t0.getFullYear(),t0.getMonth(),t0.getDate()-(N-1));
+  const start=f>old?f:old, days=[];
+  for(let n=0;n<N;n++){ const d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+n), k=keyOf(d), at=(by[k]||[0,0,0,0,0]).slice();
+    days.push({k, d, at, fut:k>today, today:k===today, n:at.filter(Boolean).length}); }
+  return {days, touch:RT_AM.map((x,i)=>touched(i))};
 }
 function renderRoutine(){
   const el=$('stripRt'); if(!el) return;
   const R=rtData(); if(!R){ el.hidden=true; return; }
   el.hidden=false;
-  const hm=ms=>{ const t=new Date(ms); return pad(t.getHours())+':'+pad(t.getMinutes()); };
-  const MK={done:'✓', touch:'◐', open:'○'};
-  const nDone=R.rows.filter(x=>x.st==='done').length, full=R.days.filter(x=>!x.pre&&x.n>=RT_AM.length).length;
-  let h=`<div class="strip-head"><span class="strip-name">루틴</span><span class="strip-num">${nDone}<span class="of"> / ${RT_AM.length}</span></span></div><div class="rt">`;
-  h+=R.rows.map(x=>`<div class="r ${x.st}"><span class="mk">${MK[x.st]}</span><span class="nm">${esc(x.name)}</span><span class="st">${x.st==='done'?hm(x.at):x.st==='touch'?'손댐':''}</span></div>`).join('');
-  h+=`<div class="rtdots" aria-label="최근 ${RT_DAYS}일">`+R.days.map((x,i)=>{
-    const lbl=(x.d.getMonth()+1)+'월 '+x.d.getDate()+'일 ('+WD[x.d.getDay()]+')'+(x.pre?'':' · '+x.n+' / '+RT_AM.length);
-    return `<i class="${x.pre?'pre':'n'+x.n}${i&&x.d.getDay()===1?' wk':''}" title="${lbl}"></i>`; }).join('')
-    +`<span class="sum">다 한 날 ${full}</span></div></div>`;
+  const N=RT_AM.length, hm=ms=>{ const t=new Date(ms); return pad(t.getHours())+':'+pad(t.getMinutes()); };
+  const day=x=>(x.d.getMonth()+1)+'월 '+x.d.getDate()+'일 ('+WD[x.d.getDay()]+')';
+  const td=R.days.find(x=>x.today), nDone=td?td.n:0, full=R.days.filter(x=>!x.fut&&x.n>=N).length;
+  let h=`<div class="strip-head"><span class="strip-name">루틴</span><span class="strip-num">${nDone}<span class="of"> / ${N}</span></span></div><div class="rtg" style="grid-template-columns:max-content repeat(${R.days.length},minmax(0,1fr))">`;
+  /* 날짜: 첫 칸·1일·월요일·오늘에만 적는다(오늘 바로 앞 칸은 겹치므로 비운다) */
+  h+=`<span class="nm"></span>`+R.days.map((x,i)=>{
+    const nx=R.days[i+1], show=!x.fut&&(x.today||((i===0||x.d.getDate()===1||x.d.getDay()===1)&&!(nx&&nx.today)));
+    const lbl=show?((i===0||x.d.getDate()===1)?(x.d.getMonth()+1)+'/'+x.d.getDate():x.d.getDate()):'';
+    return `<span class="dt${x.today?' today':''}">${lbl!==''?`<span>${lbl}</span>`:''}</span>`; }).join('');
+  /* 종합: 다섯을 다 한 날은 꽉 찬 원, 일부는 개수만큼 옅게. 다 한 날이 이어지면 잇는다 */
+  h+=`<span class="nm all sumrow">모두</span>`+R.days.map((x,i)=>x.fut?`<span class="c sumrow"></span>`:
+    `<span class="c sumrow n${x.n}${x.today?' now':''}${i&&x.n>=N&&R.days[i-1].n>=N?' lk':''}" title="${day(x)} · ${x.n} / ${N}"><i></i></span>`).join('');
+  RT_AM.forEach((r,j)=>{
+    h+=`<span class="nm">${esc(r.name)}</span>`+R.days.map((x,i)=>{
+      if(x.fut) return `<span class="c"></span>`;
+      const on=!!x.at[j], tch=!on&&x.today&&R.touch[j];
+      return `<span class="c${on?' on':tch?' tch':''}${x.today?' now':''}${on&&i&&R.days[i-1].at[j]?' lk':''}" title="${day(x)} · ${on?hm(x.at[j]):tch?'손댐':x.today?'아직':'안 함'}"><i></i></span>`; }).join('');
+  });
+  h+=`</div><div class="rtnote">다 한 날 ${full}</div>`;
   el.innerHTML=h;
 }
 window.addEventListener('storage',e=>{ if(e.key==='bangjeom.state') renderRoutine(); });
+rtNarrow.addEventListener&&rtNarrow.addEventListener('change',()=>renderRoutine());
 
 async function loadBangjeom(){
   try{
