@@ -466,6 +466,7 @@ kbd{font-family:var(--font-type);font-size:11.5px;background:var(--desk-2);borde
   코멘트 안에서도 <kbd>⌘D</kbd>로 줄을 긋고 고쳐 쓸 수 있습니다. 색만 달라지고 서체는 그대로입니다. 코멘트는 <b>매수에도 복사에도 들어가지 않습니다.</b> 원고가 아니라 원고에 붙인 쪽지니까요. 인쇄하면 표시한 대목이 괄호로 묶이고 그 뒤에 코멘트가 작게 따라붙습니다.<br><br>
   <b>줄바꿈은 자유롭습니다.</b> 글자는 지울 수 없지만 줄은 마음대로 나누고 붙일 수 있습니다. 줄을 나눠도 붙여도 글자는 하나도 사라지지 않으니까요. 원고 한가운데서 <kbd>Enter</kbd>를 치면 그 자리에서 행이 갈립니다. 줄 맨 앞에서 <kbd>Backspace</kbd>를 치면 앞 줄 끝에 공백 하나를 두고 붙습니다. 시의 행갈이와 연 나누기를 이걸로 하시면 됩니다.<br>
   <kbd>Enter</kbd>는 어디서 치든 새 문단이라 들여쓰기가 딸리고, <kbd>⇧Enter</kbd>는 어디서 치든 들여쓰기 없이 행만 바꿉니다. 시의 행갈이는 <kbd>⇧Enter</kbd>가 손에 맞을 겁니다.<br><br>
+  <b>방점의 프리.</b> 방점에서 <b>프리</b> 태그가 붙은 할 일의 제목을 누르면 그 제목을 적은 종이가 끼워집니다. 문제 하나에 종이 하나입니다. 같은 일을 며칠 뒤에 다시 눌러도 같은 종이가 나오고, 끝에 그날 날짜가 한 줄 적힙니다. 앞서 쏟아 낸 것을 훑어본 뒤 끝에서 이어 치면 됩니다.<br><br>
   <b>쇄.</b> 인쇄할 때마다 그 원고의 쇄가 하나씩 올라가 제목 아래에 <b>3쇄</b>처럼 찍힙니다. 원고마다 따로 셉니다. 서랍에도 표시되니 어느 원고를 몇 번 뽑았는지 알 수 있습니다. 인쇄 대화상자에서 취소해도 한 쇄가 올라가니, 미리보기만 하실 때는 감안해 주세요.<br><br>
   <b>분량 눈금.</b> 왼쪽 여백의 작은 숫자는 <b>글자 수로 재는 자</b>입니다. 한 장을 공백 포함 1,333자로 잡고 반 장마다 숫자를, 한 장마다 가로줄을 놓습니다. 종이 크기나 활자, 여백과는 아무 상관이 없습니다. 인쇄물 한 장이 여기서 끊긴다는 뜻이 <b>아니라</b>, 원고 분량이 거기까지 왔다는 뜻입니다. 줄 그은 글자와 줄바꿈은 세지 않습니다.<br><br>
   <b>소리.</b> 자판을 두드릴 때마다 활자대 소리가 납니다. 한글은 자모 하나하나가 한 번의 타건이므로 한 글자에 두세 번 울립니다. 손의 움직임과 소리가 맞아떨어지도록 그렇게 두었습니다. <kbd>Backspace</kbd>는 캐리지가 한 칸 물러나는 낮고 둔한 소리가 나고, 물릴 것이 없으면 울리지 않습니다. 줄 끝이 여섯 자쯤 남으면 마진벨이 한 번 울리고, 줄이 넘어가면 캐리지 리턴이 울립니다. 손으로 <kbd>Enter</kbd>를 쳤을 때든 글이 저절로 넘어갔을 때든 같습니다. 잠금이 끝날 때도 종이 울립니다. 설정에서 모두 끌 수 있습니다.<br><br>
@@ -2128,6 +2129,60 @@ $('#bDari').addEventListener('click',sendDari);
 window.addEventListener('online',()=>{ drFlush(); });
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden) drFlush(); });
 
+/* ── 방점의 프리 ──────────────────────────────────────
+   방점에서 '프리' 태그가 붙은 할 일의 제목을 누르면 #프리=제목&id=할일id 로 이 창을 부른다.
+   문제 하나에 종이 하나 — 그 할 일의 종이가 있으면 며칠이 지나도 그 종이를 다시 끼우고, 없으면 제목을 적은 새 종이를 끼운다.
+   · 종이는 할 일 id(d.bj)로 먼저 찾고, 없으면 제목이 같은 종이를 찾는다(d.bj는 기기끼리 맞춰지지 않으므로).
+   · 끼울 때마다 오늘 날짜 줄('12월 3일')이 종이에 없으면 끝에 한 줄 넣는다. 며칠에 걸쳐 쓴 것이 어디서 갈리는지 보이게.
+   · 창이 이미 열려 있으면 방점은 주소 끝(#…)만 바꾸므로 hashchange도 듣는다. 받은 뒤에는 주소 끝을 지운다. */
+function freeDay(){ const d=new Date(); return (d.getMonth()+1)+'월 '+d.getDate()+'일'; }
+function freeCells(str){ const a=[]; for(const ch of str) a.push({c:ch,k:false,i:false,d:false,h:false,m:false}); return a; }
+function freeStamp(){                      /* 오늘 날짜 줄이 없으면 끝에 넣는다 */
+  const day=freeDay();
+  const lines=plain(S.cells).split('\n').map(x=>x.trim());
+  let had=lines.slice(1).includes(day);
+  let n=S.cells.length;
+  if(!had){
+    while(n>0&&S.cells[n-1].d) n--;                    /* 끝에 남은 빈 들여쓰기는 걷는다 */
+    S.cells.length=n;
+    if(n&&S.cells[n-1].c!=='\n') S.cells.push(...freeCells('\n'));
+    S.cells.push(...freeCells(day+'\n'));
+  }
+  n=S.cells.length;
+  if(n&&S.cells[n-1].c==='\n') for(const ch of INDENT) S.cells.push({c:ch,k:false,i:false,d:true,h:false,m:false});
+  return !had;
+}
+function openFree(title,tid){
+  if(S.memo) closeMemo();
+  if(S.dirty||(!S.id&&S.cells.length)) saveDoc(false);
+  const byNew=(a,b)=>(b.updated||0)-(a.updated||0);
+  let d=(tid&&DB.docs.filter(x=>x.bj===tid).sort(byNew)[0])||DB.docs.filter(x=>(x.title||'')===title).sort(byNew)[0]||null;
+  const made=!d;
+  if(d){ S.id=d.id; S.cells=unpack(d); }
+  else { S.id=null; S.cells=freeCells(title+'\n'); }
+  const stamped=freeStamp();
+  S.cur=S.cells.length; S.anchor=null; S.lastTyped=null; S.chain=null; S.floor=S.cur; S.insMode=false; SESS=null;
+  if(made||stamped||(d&&tid&&d.bj!==tid)){
+    S.dirty=true; saveDoc(false);
+    d=DB.docs.find(x=>x.id===S.id);
+    if(d&&tid&&d.bj!==tid){ d.bj=tid; saveDB(); }
+  }else S.dirty=false;
+  closeAll(); render(true); ime.focus();
+  const el=$('#caret'); if(el) el.scrollIntoView({block:'center'});
+  toast(made?'새 종이를 끼웠습니다 — 「'+title+'」':'쓰던 종이를 다시 끼웠습니다. 끝에서 이어 쓰면 됩니다.');
+}
+function freeFromHash(){
+  const h=location.hash.replace(/^#/,''); if(!h) return false;
+  let p; try{ p=new URLSearchParams(h); }catch(e){ return false; }
+  if(!p.has('프리')&&!p.has('free')) return false;
+  const title=String(p.get('프리')||p.get('free')||'').replace(/\s+/g,' ').trim(), tid=String(p.get('id')||'');
+  try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){}
+  if(!title) return false;
+  openFree(title,tid);
+  return true;
+}
+window.addEventListener('hashchange',freeFromHash);
+
 /* ── 켜기 ─────────────────────────────────────────── */
 loadDB(); applyCFG();
 const last=DB.docs.slice().sort((a,b)=>b.updated-a.updated)[0];
@@ -2136,6 +2191,7 @@ if(last&&!(p.get('새로')||p.get('new'))){
   S.id=last.id; S.cells=unpack(last); S.cur=S.cells.length; S.floor=S.cur;
 }
 render(true); params(); ime.focus();
+freeFromHash();
 syncBoot();
 drFlush();
 setInterval(()=>{ if(S.dirty) saveDoc(false); },20000);
