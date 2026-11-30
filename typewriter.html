@@ -129,6 +129,7 @@ button.t:focus-visible{outline:2px solid var(--insert);outline-offset:1px}
 }
 #sheet .ttl{font-family:var(--font-title);font-size:var(--size-title);line-height:1.5}
 #sheet .h{background:rgba(203,158,58,.22);box-shadow:0 1px 0 rgba(203,158,58,.5)}
+#sheet .h.s{background:rgba(63,143,95,.16);box-shadow:0 1px 0 rgba(63,143,95,.5)}   /* 다리로 보낸 표시 */
 #sheet .m{
   font-family:var(--font-ui);font-size:11px;letter-spacing:.01em;
   color:#8d8a83;text-align:left;
@@ -317,6 +318,7 @@ kbd{font-family:var(--font-type);font-size:11.5px;background:var(--desk-2);borde
     <button class="t" id="bNew">새 종이</button>
     <button class="t" id="bSave">저장</button>
     <button class="t" id="bPrint">인쇄</button>
+    <button class="t" id="bDari" title="표시한 대목을 다리의 인박스로 보냅니다">다리로</button>
     <button class="t" id="bDrawer">서랍</button>
     <button class="t sync" id="bSync">동기화</button>
     <button class="t" id="bLock">잠금</button>
@@ -436,6 +438,7 @@ kbd{font-family:var(--font-type);font-size:11.5px;background:var(--desk-2);borde
     <div><span>표시한 곳에 코멘트</span><kbd>⌘ /</kbd></div>
     <div><span>행갈이 (들여쓰기 없이)</span><kbd>⇧ Enter</kbd></div>
     <div><span>다음 표시로 건너뛰기</span><kbd>⌘ G</kbd></div>
+    <div><span>표시한 대목을 다리로</span>위쪽 줄의 <b>다리로</b></div>
     <div><span>전체 고르기</span><kbd>⌘ A</kbd></div>
     <div><span>저장</span><kbd>⌘ S</kbd></div>
     <div><span>깨끗한 글로 복사</span><kbd>⌘ ⇧ C</kbd></div>
@@ -453,6 +456,7 @@ kbd{font-family:var(--font-type);font-size:11.5px;background:var(--desk-2);borde
   <b>표시해 두었다가 나중에.</b> 지금 손대기 아까운 대목은 골라서 <kbd>⌘E</kbd>. 흐름을 끊지 않고 호박빛 자국만 남깁니다. 고를 것 없이 <kbd>⌘E</kbd>만 누르면 방금 친 어절에 표시됩니다.<br>
   나중에 <kbd>⌘G</kbd>를 누르면 표시한 곳으로 건너뛰며 그 대목이 통째로 골라집니다. 거기서 <kbd>⌘D</kbd>로 줄을 긋고 새로 쓰거나, <kbd>⌘E</kbd>로 표시만 걷으면 됩니다.<br>
   남은 표시 개수는 오른쪽 아래 매수 밑에 뜹니다.<br><br>
+  <b>건진 문장을 다리로.</b> 다 쓴 글을 다시 읽다가 건질 문장이 보이면 그 문장에 커서를 두고 <kbd>⌘E</kbd>. 이미 친 글 위에서는 <b>문장 전체</b>가 표시됩니다(한 번 더 누르면 걷힙니다). 다 고른 뒤 위쪽 줄의 <b>다리로</b>를 누르면 표시 하나가 글감 하나로 다리의 인박스에 들어갑니다. 표시 뒤에 단 코멘트도 함께 갑니다. 보낸 표시는 푸른빛으로 바뀌고, 다시 눌러도 두 번 가지 않습니다. 수첩에 로그인돼 있어야 올라가며, 로그인이 없거나 끊겨 있으면 담아 두었다가 다음에 보냅니다.<br><br>
   <b>아무 데나 끼워 넣을 수 없습니다.</b> 칠 수 있는 자리는 두 곳뿐입니다 — 원고의 맨 끝, 그리고 줄 그은 자리 바로 뒤. 그 밖의 자리에 커서를 두면 커서가 점선으로 바뀌고 자판이 먹지 않습니다. 문장 중간을 고치려면 먼저 그 부분에 줄을 그으세요.<br><br>
   <b>들여쓰기.</b> <kbd>Enter</kbd>를 치면 새 문단이 공백 네 칸으로 저절로 들어갑니다. 첫 문단이나 더 필요한 자리에는 <kbd>Tab</kbd>. 들여쓰기는 글자가 아니므로 <kbd>Backspace</kbd>로 언제든 통째로 물릴 수 있습니다.<br>
   화면과 인쇄에는 그대로 나오지만 <b>클립보드로 복사할 때는 빠집니다.</b> 편집기에서 문단 서식으로 다시 줄 테니까요. 매수에서도 빠집니다.<br><br>
@@ -588,6 +592,7 @@ function render(hold){
   const sr=selRange(), out=[]; let run=null;
   const te=titleEnd(S.cells);
   const tk=tickMap(S.cells);
+  const sx=sentIdx();
   out.push(tickHTML(1));
   const flush=()=>{ if(run){out.push('<span class="'+run.cls+'" data-s="'+run.s+'">'+esc(run.t)+'</span>'); run=null;} };
   for(let n=0;n<=S.cells.length;n++){
@@ -600,7 +605,7 @@ function render(hold){
     if(n===S.cells.length) break;
     const c=S.cells[n];
     const inS=!!(sr&&n>=sr[0]&&n<sr[1]);
-    const cls=(n<te?'ttl':'')+(c.m?' m':'')+(c.h?' h':'')+(c.k?' k':'')+(c.i?' i':'')+(inS?' sel':'');
+    const cls=(n<te?'ttl':'')+(c.m?' m':'')+(c.h?(sx&&sx.has(n)?' h s':' h'):'')+(c.k?' k':'')+(c.i?' i':'')+(inS?' sel':'');
     if(!run||run.cls!==cls){flush(); run={cls:cls,s:n,t:''};}
     run.t+=c.c;
   }
@@ -632,9 +637,11 @@ function showTitle(){
 function gauge(){
   const m=sheets(S.cells);
   let h='<b>'+m.toFixed(1)+'매</b>';
-  let runs=0;
-  for(let n=0;n<S.cells.length;n++) if(S.cells[n].h&&(n===0||!S.cells[n-1].h)) runs++;
-  if(runs) h+='<br><span class="mark">표시 '+runs+'</span>';
+  const rs=hlRuns(S.cells), runs=rs.length;
+  if(runs){
+    const sd=sentOf(S.id); let went=0; if(sd) for(const r of rs) if(sd[r.key]) went++;
+    h+='<br><span class="mark">표시 '+runs+(went?' · 다리 '+went:'')+'</span>';
+  }
   if(LOCK.on){
     const left=Math.max(0,LOCK.endAt-Date.now());
     const mm=Math.floor(left/60000), ss=Math.floor(left%60000/1000);
@@ -1030,6 +1037,12 @@ function toggleHL(){
   if(sr){ a=sr[0]; b=sr[1]; }
   else if(S.cur>0&&S.cells[S.cur-1]&&S.cells[S.cur-1].h){
     const r=hlRun(S.cur-1); if(!r) return; a=r[0]; b=r[1];
+  }else if(!canType()&&S.cells[S.cur]&&S.cells[S.cur].h){
+    const r=hlRun(S.cur); if(!r) return; a=r[0]; b=r[1];
+  }else if(!canType()){                 /* 이미 친 글 위 — 커서가 놓인 문장을 통째로 */
+    const r=sentRange(S.cur);
+    if(!r){ toast('표시할 곳을 골라 주세요'); return; }
+    a=r[0]; b=r[1];
   }else{
     let e=S.cur; while(e>0&&/\s/.test(S.cells[e-1].c)) e--;
     let s=e; while(s>0&&!/\s/.test(S.cells[s-1].c)&&!S.cells[s-1].d) s--;
@@ -1041,6 +1054,25 @@ function toggleHL(){
   for(let n=a;n<b;n++) S.cells[n].h=!all;
   S.anchor=null; S.dirty=true; render(false); autosave();
   toast(all?'표시를 걷었습니다':'표시했습니다 — ⌘G로 되찾아옵니다');
+}
+/* 커서가 놓인 문장의 범위. 마침표·물음표·느낌표·줄바꿈·코멘트에서 끊는다 */
+function sentRange(i){
+  const C=S.cells, N=C.length;
+  const stop=c=>c.c==='\n'||c.m, sp=c=>/\s/.test(c.c);
+  const isEnd=j=>{
+    while(j>=0&&/[”’"'」』)\]]/.test(C[j].c)) j--;
+    return j>=0&&/[.?!…。]/.test(C[j].c);
+  };
+  while(i<N&&!stop(C[i])&&sp(C[i])) i++;
+  if(i>=N||stop(C[i])){ i--; while(i>=0&&!stop(C[i])&&sp(C[i])) i--; }
+  if(i<0||stop(C[i])) return null;
+  let s=i;
+  while(s>0){ const p=C[s-1]; if(stop(p)) break; if(sp(p)&&s>=2&&!stop(C[s-2])&&isEnd(s-2)) break; s--; }
+  while(s<i&&sp(C[s])) s++;
+  let e=i;
+  while(e<N){ if(stop(C[e])) break; e++; if(isEnd(e-1)&&(e>=N||sp(C[e])||stop(C[e]))) break; }
+  while(e>s&&sp(C[e-1])) e--;
+  return s<e?[s,e]:null;
 }
 /* 표시한 대목 뒤에 코멘트를 연다 */
 function memoRun(i){
@@ -2003,6 +2035,99 @@ $('#fDev').addEventListener('change',e=>{
   DEV=v; localStorage.setItem('타자기.dev',v); syncUI();
 });
 
+/* ── 다리로 ───────────────────────────────────────────
+   프리라이팅에서 건진 문장을 다리(dari.html)의 인박스로 보낸다. 표시(⌘E) 하나가 글감 하나.
+   쪽 적기의 '적고 다리로'와 같은 길이다 — 수첩·정리·다리와 같은 프로젝트의 jeongri 표에
+   id 'dari-…'인 줄을 하나 넣으면 모든 기기의 다리가 받는다. 로그인은 수첩의 것(storyM.session)을 빌린다.
+   · 이미 있는 줄은 건드리지 않는다(ignore-duplicates). 다리에서 키우던 글을 덮어쓰면 안 되니까.
+   · 보낸 표시는 원고에 d.sent{표시 글의 지문: 보낸 때}로 적어 두고 푸른빛으로 바꾼다. 이 기록은 기기마다 따로다.
+   · 올릴 것은 '타자기.dari'에 담아 두고 보낸다. 로그인이 없거나 끊겨 있으면 남겨 두었다가 다음에 보낸다.
+   주소와 공개 열쇠는 다리·수첩·정리에 적힌 것과 같다(타자기 원고의 동기화와는 다른 길이다). */
+const DR_Q='타자기.dari', DR_SESS='storyM.session', DR_TABLE='jeongri', DR_PRE='dari-';
+function drLs(k){ try{ return localStorage.getItem(k)||''; }catch(e){ return ''; } }
+const DR_URL=(drLs('storyM.sbUrl')||'https://bmuslkayijcgosmgvnah.supabase.co').replace(/\/+$/,''), DR_KEY=drLs('storyM.sbKey')||'sb_publishable_sEHvPL_9_RHCZK4Fpw3zoA_VM7j9pyt';
+let drBusy=false;
+function drQ(){ try{ const a=JSON.parse(localStorage.getItem(DR_Q)); return Array.isArray(a)?a:[]; }catch(e){ return []; } }
+function drSave(q){ try{ localStorage.setItem(DR_Q,JSON.stringify(q)); }catch(e){} }
+function drHash(t){ let h=2166136261; for(let i=0;i<t.length;i++){ h^=t.charCodeAt(i); h=Math.imul(h,16777619); } return (h>>>0).toString(36); }
+/* 표시 덩어리들 — 줄 그은 글자·들여쓰기·코멘트는 빼고, 바로 뒤의 코멘트는 따로 담는다 */
+function hlRuns(cells){
+  const out=[];
+  for(let n=0;n<cells.length;n++){
+    if(!cells[n].h) continue;
+    let e=n; while(e<cells.length&&cells[e].h) e++;
+    let t=''; for(let i=n;i<e;i++){ const c=cells[i]; if(!c.k&&!c.m&&!c.d) t+=c.c; }
+    let me=e, memo=''; while(me<cells.length&&cells[me].m){ if(!cells[me].k) memo+=cells[me].c; me++; }
+    t=t.replace(/\s+/g,' ').trim(); memo=memo.replace(/\s+/g,' ').trim();
+    out.push({s:n,e:e,text:t,memo:memo,key:drHash(t)});
+    n=e-1;
+  }
+  return out;
+}
+function sentOf(id){ const d=id?DB.docs.find(x=>x.id===id):null; return d&&d.sent?d.sent:null; }
+function sentIdx(){
+  const sd=sentOf(S.id); if(!sd) return null;
+  const set=new Set();
+  for(const r of hlRuns(S.cells)) if(sd[r.key]) for(let i=r.s;i<r.e;i++) set.add(i);
+  return set.size?set:null;
+}
+const drExp=t=>{ try{ return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp*1000; }catch(e){ return 0; } };
+async function drToken(){
+  let ss=null; try{ ss=JSON.parse(localStorage.getItem(DR_SESS)); }catch(e){}
+  if(!ss||!ss.access_token||!ss.user) return null;
+  if(drExp(ss.access_token)-Date.now()<60000){
+    if(!ss.refresh_token) return null;
+    const r=await fetch(DR_URL+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:DR_KEY,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:ss.refresh_token})});
+    if(!r.ok){ if(r.status===400||r.status===401) return null; throw new Error('auth '+r.status); }
+    const j=await r.json(); ss={access_token:j.access_token,refresh_token:j.refresh_token,user:ss.user,email:ss.email};
+    try{ localStorage.setItem(DR_SESS,JSON.stringify(ss)); }catch(e){}
+  }
+  return ss;
+}
+/* 돌려주는 값: 'sent' 올림 · 'login' 로그인이 없음 · 'wait' 끊겼거나 받지 않음 · '' 올릴 것이 없음 */
+async function drFlush(){
+  if(drBusy) return 'wait';
+  const q=drQ(); if(!q.length) return '';
+  drBusy=true;
+  try{
+    const ss=await drToken(); if(!ss) return 'login';
+    const rows=q.map(x=>({id:DR_PRE+x.id,user_id:ss.user,updated_at:x.at,
+      data:{id:x.id,seed:x.text,base:x.text,baseAt:x.at,draft:'',at:x.at,origin:'typewriter',tw:{title:x.title||''}}}));
+    const r=await fetch(DR_URL+'/rest/v1/'+DR_TABLE+'?on_conflict=user_id,id',{method:'POST',
+      headers:{apikey:DR_KEY,Authorization:'Bearer '+ss.access_token,'Content-Type':'application/json',Prefer:'resolution=ignore-duplicates,return=minimal'},
+      body:JSON.stringify(rows)});
+    if(!r.ok) return 'wait';
+    const went=new Set(q.map(x=>x.id)); drSave(drQ().filter(x=>!went.has(x.id)));
+    return 'sent';
+  }catch(e){ return 'wait'; }
+  finally{ drBusy=false; }
+}
+async function sendDari(){
+  if(S.memo) closeMemo();
+  saveDoc(false);
+  const d=S.id?DB.docs.find(x=>x.id===S.id):null;
+  if(!d){ toast('아직 아무것도 치지 않았습니다.'); return; }
+  const sd=d.sent||{};
+  const fresh=hlRuns(S.cells).filter(r=>r.text&&!sd[r.key]);
+  const seen=new Set(), q=drQ(), now=Date.now(), title=docTitle(S.cells);
+  let n=0;
+  for(const r of fresh){
+    if(seen.has(r.key)) continue; seen.add(r.key);
+    q.push({id:'tw'+d.id+'-'+r.key,text:r.text+(r.memo?'\n\n— '+r.memo:''),at:now+n,title:title});
+    sd[r.key]=now; n++;
+  }
+  if(n){ d.sent=sd; drSave(q); saveDB(); render(false); }
+  const res=await drFlush();
+  if(!n&&!res){ toast('새로 보낼 표시가 없습니다 — 건질 문장에 커서를 두고 ⌘E'); return; }
+  const what=n?'글감 '+n+'개':'기다리던 글감';
+  toast(res==='sent'?what+(n?'를':'을')+' 다리에 넣었습니다'
+       :res==='login'?what+' — 수첩에 로그인하면 다리에 올라갑니다'
+       :what+' — 이어지면 다리에 올라갑니다');
+}
+$('#bDari').addEventListener('click',sendDari);
+window.addEventListener('online',()=>{ drFlush(); });
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden) drFlush(); });
+
 /* ── 켜기 ─────────────────────────────────────────── */
 loadDB(); applyCFG();
 const last=DB.docs.slice().sort((a,b)=>b.updated-a.updated)[0];
@@ -2012,6 +2137,7 @@ if(last&&!(p.get('새로')||p.get('new'))){
 }
 render(true); params(); ime.focus();
 syncBoot();
+drFlush();
 setInterval(()=>{ if(S.dirty) saveDoc(false); },20000);
 window.addEventListener('resize',()=>render(false));
 })();
