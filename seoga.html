@@ -2012,17 +2012,28 @@ function hashBook(){
   render(true);
 }
 /* 읽기 주소(2026년 11월 22일) — seoga.html#읽기=<책 id>로 오면 읽기 탭에서 그 책을 펼친다(방점의 읽기 일이 연다).
-   읽는 중이거나 읽기 대기인 책만 펼친다. 아니면 읽기 탭만 열고 알린다. 펼친 뒤에는 주소에서 지운다. */
+   읽는 중이거나 읽기 대기인 책만 펼친다. 아니면 읽기 탭만 열고 알린다. 펼친 뒤에는 주소에서 지운다.
+   2026년 11월 30일(작가가 정함): id 대신 책 제목이 와도 받는다 — 방점의 읽기 일 제목에 <제목>·〈제목〉·《제목》으로 적은 책.
+   띄어쓰기와 대소문자는 가리지 않는다. 제목이 똑같은 책을 먼저, 없으면 그 말이 든 책. 여럿이면 읽는 중 → 읽기 대기 차례로 고른다.
+   펼치면 '쪽수 적기' 칸에 커서를 둔다. */
+function readByTitle(k,ws){
+  const c=t=>String(t||'').replace(/^\s*[<〈《]\s*|\s*[>〉》]\s*$/g,'').replace(/\s+/g,'').toLowerCase(), kk=c(k);
+  if(!kk) return null;
+  const all=S.books.filter(x=>x&&c(x.title)), ex=all.filter(x=>c(x.title)===kk), inc=all.filter(x=>c(x.title).includes(kk));
+  const wait=x=>ws.some(y=>y.id===x.id);
+  return ex.find(isReading)||ex.find(wait)||inc.find(isReading)||inc.find(wait)||ex[0]||inc[0]||null;
+}
 function hashRead(){
   let k=''; try{ const m=/^#읽기=(.+)$/.exec(decodeURIComponent(location.hash)); if(m) k=m[1].trim(); }catch(e){}
   if(!k) return;
   try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){}
   if(SOLO) leaveSolo();
-  const b=book(k), ws=waitBooks(), ok=b&&(isReading(b)||ws.some(x=>x.id===b.id));
+  const ws=waitBooks(), b=book(k)||readByTitle(k,ws), ok=b&&(isReading(b)||ws.some(x=>x.id===b.id));
   readScan=null; readQuote=false; go('read');
-  if(!ok){ toast(b?'‘'+b.title+'’은 읽는 중인 책이 아닙니다':'서가에서 그 책을 찾지 못했습니다'); return; }
+  if(!ok){ toast(b?'‘'+b.title+'’은 읽는 중인 책이 아닙니다':/^b?[a-z0-9]{6,}$/i.test(k)?'서가에서 그 책을 찾지 못했습니다':'서가에서 ‘'+k+'’을 찾지 못했습니다'); return; }
   const i=ws.findIndex(x=>x.id===b.id); if(i>=waitShown) waitShown=i+1;   /* 읽기 대기의 뒤쪽 책이면 거기까지 보이게 */
   readOpen=b.id; render(true);
+  setTimeout(()=>{ const i=document.getElementById('rp-page'); if(i){ try{ i.scrollIntoView({block:'center'}); i.focus(); i.select(); }catch(e){} } },60);
 }
 hashBook();
 hashRead();
