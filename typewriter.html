@@ -457,7 +457,7 @@ kbd{font-family:var(--font-type);font-size:11.5px;background:var(--desk-2);borde
   나중에 <kbd>⌘G</kbd>를 누르면 표시한 곳으로 건너뛰며 그 대목이 통째로 골라집니다. 거기서 <kbd>⌘D</kbd>로 줄을 긋고 새로 쓰거나, <kbd>⌘E</kbd>로 표시만 걷으면 됩니다.<br>
   남은 표시 개수는 오른쪽 아래 매수 밑에 뜹니다.<br><br>
   <b>아이폰·아이패드에서.</b> 스페이스 바를 잇달아 두 번 누르면 앞의 빈칸이 마침표로 바뀌고 한 칸 띄웁니다.<br><br>
-  <b>건진 문장을 다리로.</b> 다 쓴 글을 다시 읽다가 건질 문장이 보이면 그 문장에 커서를 두고 <kbd>⌘E</kbd>. 이미 친 글 위에서는 <b>문장 전체</b>가 표시됩니다(한 번 더 누르면 걷힙니다). 다 고른 뒤 위쪽 줄의 <b>다리로</b>를 누르면 표시 하나가 글감 하나로 다리의 인박스에 들어갑니다. 표시 뒤에 단 코멘트도 함께 갑니다. 보낸 표시는 푸른빛으로 바뀌고, 다시 눌러도 두 번 가지 않습니다. 수첩에 로그인돼 있어야 올라가며, 로그인이 없거나 끊겨 있으면 담아 두었다가 다음에 보냅니다.<br><br>
+  <b>건진 문장을 다리로.</b> 다 쓴 글을 다시 읽다가 건질 문장이 보이면 그 문장에 커서를 두고 <kbd>⌘E</kbd>. 이미 친 글 위에서는 <b>문장 전체</b>가 표시됩니다(한 번 더 누르면 걷힙니다). 다 고른 뒤 위쪽 줄의 <b>다리로</b>를 누르면 표시 하나가 글감 하나로 다리의 인박스에 들어갑니다. 방점에서 그 일에 작품을 걸어 두었으면(눈금 아래에 <b>→ 작품 이름</b>이 보입니다) 글감에 작품 꼬리표가 달려, 다리와 정리를 거친 뒤 타이핑의 그 작품의 새 원고로 돌아옵니다. 표시 뒤에 단 코멘트도 함께 갑니다. 보낸 표시는 푸른빛으로 바뀌고, 다시 눌러도 두 번 가지 않습니다. 수첩에 로그인돼 있어야 올라가며, 로그인이 없거나 끊겨 있으면 담아 두었다가 다음에 보냅니다.<br><br>
   <b>아무 데나 끼워 넣을 수 없습니다.</b> 칠 수 있는 자리는 두 곳뿐입니다 — 원고의 맨 끝, 그리고 줄 그은 자리 바로 뒤. 그 밖의 자리에 커서를 두면 커서가 점선으로 바뀌고 자판이 먹지 않습니다. 문장 중간을 고치려면 먼저 그 부분에 줄을 그으세요.<br><br>
   <b>들여쓰기.</b> <kbd>Enter</kbd>를 치면 새 문단이 공백 네 칸으로 저절로 들어갑니다. 첫 문단이나 더 필요한 자리에는 <kbd>Tab</kbd>. 들여쓰기는 글자가 아니므로 <kbd>Backspace</kbd>로 언제든 통째로 물릴 수 있습니다.<br>
   화면과 인쇄에는 그대로 나오지만 <b>클립보드로 복사할 때는 빠집니다.</b> 편집기에서 문단 서식으로 다시 줄 테니까요. 매수에서도 빠집니다.<br><br>
@@ -644,6 +644,7 @@ function gauge(){
     const sd=sentOf(S.id); let went=0; if(sd) for(const r of rs) if(sd[r.key]) went++;
     h+='<br><span class="mark">표시 '+runs+(went?' · 다리 '+went:'')+'</span>';
   }
+  const gw=wkOf(S.id); if(gw) h+='<br><span class="mark" title="다리로 보내는 문장은 이 작품의 새 원고로 돌아옵니다">→ '+esc(gw.name||'작품')+'</span>';
   if(LOCK.on){
     const left=Math.max(0,LOCK.endAt-Date.now());
     const mm=Math.floor(left/60000), ss=Math.floor(left%60000/1000);
@@ -2078,6 +2079,7 @@ function hlRuns(cells){
   }
   return out;
 }
+function wkOf(id){ const d=id?DB.docs.find(x=>x.id===id):null; return d&&d.wk&&d.wk.id?d.wk:null; }   /* 이 종이에 걸린 작품(방점에서 건 것) */
 function sentOf(id){ const d=id?DB.docs.find(x=>x.id===id):null; return d&&d.sent?d.sent:null; }
 function sentIdx(){
   const sd=sentOf(S.id); if(!sd) return null;
@@ -2106,7 +2108,8 @@ async function drFlush(){
   try{
     const ss=await drToken(); if(!ss) return 'login';
     const rows=q.map(x=>({id:DR_PRE+x.id,user_id:ss.user,updated_at:x.at,
-      data:{id:x.id,seed:x.text,base:x.text,baseAt:x.at,draft:'',at:x.at,origin:'typewriter',tw:{title:x.title||''}}}));
+      data:Object.assign({id:x.id,seed:x.text,base:x.text,baseAt:x.at,draft:'',at:x.at,origin:'typewriter',tw:{title:x.title||''}},
+        x.work&&x.work.id?{work:{id:String(x.work.id),name:String(x.work.name||'')}}:{})}));   /* work — 타이핑의 「새 글감」과 같은 작품 꼬리표. 다리·정리가 그대로 싣고 가서 그 작품의 새 원고가 된다 */
     const r=await fetch(DR_URL+'/rest/v1/'+DR_TABLE+'?on_conflict=user_id,id',{method:'POST',
       headers:{apikey:DR_KEY,Authorization:'Bearer '+ss.access_token,'Content-Type':'application/json',Prefer:'resolution=ignore-duplicates,return=minimal'},
       body:JSON.stringify(rows)});
@@ -2123,20 +2126,21 @@ async function sendDari(){
   if(!d){ toast('아직 아무것도 치지 않았습니다.'); return; }
   const sd=d.sent||{};
   const fresh=hlRuns(S.cells).filter(r=>r.text&&!sd[r.key]);
-  const seen=new Set(), q=drQ(), now=Date.now(), title=docTitle(S.cells);
+  const seen=new Set(), q=drQ(), now=Date.now(), title=docTitle(S.cells), wk=d.wk&&d.wk.id?d.wk:null;
   let n=0;
   for(const r of fresh){
     if(seen.has(r.key)) continue; seen.add(r.key);
-    q.push({id:'tw'+d.id+'-'+r.key,text:r.text+(r.memo?'\n\n— '+r.memo:''),at:now+n,title:title});
+    q.push({id:'tw'+d.id+'-'+r.key,text:r.text+(r.memo?'\n\n— '+r.memo:''),at:now+n,title:title,work:wk});
     sd[r.key]=now; n++;
   }
   if(n){ d.sent=sd; drSave(q); saveDB(); render(false); }
   const res=await drFlush();
   if(!n&&!res){ toast('새로 보낼 표시가 없습니다 — 건질 문장에 커서를 두고 ⌘E'); return; }
   const what=n?'글감 '+n+'개':'기다리던 글감';
-  toast(res==='sent'?what+(n?'를':'을')+' 다리에 넣었습니다'
+  const back=n&&wk?' · ‘'+(wk.name||'작품')+'’의 새 원고로 돌아옵니다':'';
+  toast((res==='sent'?what+(n?'를':'을')+' 다리에 넣었습니다'
        :res==='login'?what+' — 수첩에 로그인하면 다리에 올라갑니다'
-       :what+' — 이어지면 다리에 올라갑니다');
+       :what+' — 이어지면 다리에 올라갑니다')+back);
 }
 $('#bDari').addEventListener('click',sendDari);
 window.addEventListener('online',()=>{ drFlush(); });
@@ -2147,6 +2151,8 @@ document.addEventListener('visibilitychange',()=>{ if(!document.hidden) drFlush(
    문제 하나에 종이 하나 — 그 할 일의 종이가 있으면 며칠이 지나도 그 종이를 다시 끼우고, 없으면 제목을 적은 새 종이를 끼운다.
    · 종이는 할 일 id(d.bj)로 먼저 찾고, 없으면 제목이 같은 종이를 찾는다(d.bj는 기기끼리 맞춰지지 않으므로).
    · 끼울 때마다 오늘 날짜 줄('12월 3일')이 종이에 없으면 끝에 한 줄 넣는다. 며칠에 걸쳐 쓴 것이 어디서 갈리는지 보이게.
+   · 방점에서 그 일에 작품을 걸어 두었으면 &작품id=…&작품=… 도 온다. 종이에 적어 두었다가(d.wk) 다리로 보낼 때 꼬리표로 단다.
+     그러면 다리에서 400자로 자란 글이 정리를 거쳐 타이핑의 그 작품의 새 원고로 돌아간다. d.wk도 기기끼리 맞춰지지 않는다.
    · 창이 이미 열려 있으면 방점은 주소 끝(#…)만 바꾸므로 hashchange도 듣는다. 받은 뒤에는 주소 끝을 지운다. */
 function freeDay(){ const d=new Date(); return (d.getMonth()+1)+'월 '+d.getDate()+'일'; }
 function freeCells(str){ const a=[]; for(const ch of str) a.push({c:ch,k:false,i:false,d:false,h:false,m:false}); return a; }
@@ -2165,7 +2171,7 @@ function freeStamp(){                      /* 오늘 날짜 줄이 없으면 끝
   if(n&&S.cells[n-1].c==='\n') for(const ch of INDENT) S.cells.push({c:ch,k:false,i:false,d:true,h:false,m:false});
   return !had;
 }
-function openFree(title,tid){
+function openFree(title,tid,wk){
   if(S.memo) closeMemo();
   if(S.dirty||(!S.id&&S.cells.length)) saveDoc(false);
   const byNew=(a,b)=>(b.updated||0)-(a.updated||0);
@@ -2180,9 +2186,15 @@ function openFree(title,tid){
     d=DB.docs.find(x=>x.id===S.id);
     if(d&&tid&&d.bj!==tid){ d.bj=tid; saveDB(); }
   }else S.dirty=false;
+  /* 작품 꼬리표 — 방점·책상이 넘긴 그대로 종이에 적는다. 넘기지 않았으면(작품을 걸지 않았거나 뗐다) 지운다 */
+  d=DB.docs.find(x=>x.id===S.id);
+  if(d){
+    const had=d.wk&&d.wk.id?d.wk.id+'|'+(d.wk.name||''):'', now=wk?wk.id+'|'+wk.name:'';
+    if(had!==now){ if(wk) d.wk=wk; else delete d.wk; saveDB(); }
+  }
   closeAll(); render(true); ime.focus();
   const el=$('#caret'); if(el) el.scrollIntoView({block:'center'});
-  toast(made?'새 종이를 끼웠습니다 — 「'+title+'」':'쓰던 종이를 다시 끼웠습니다. 끝에서 이어 쓰면 됩니다.');
+  toast((wk?'‘'+(wk.name||'작품')+'’ · ':'')+(made?'새 종이를 끼웠습니다 — 「'+title+'」':'쓰던 종이를 다시 끼웠습니다. 끝에서 이어 쓰면 됩니다.'));
 }
 function freeFromHash(){
   const h=location.hash.replace(/^#/,''); if(!h) return false;
@@ -2191,7 +2203,8 @@ function freeFromHash(){
   const title=String(p.get('프리')||p.get('free')||'').replace(/\s+/g,' ').trim(), tid=String(p.get('id')||'');
   try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){}
   if(!title) return false;
-  openFree(title,tid);
+  const wid=String(p.get('작품id')||'').trim();
+  openFree(title,tid,wid?{id:wid,name:String(p.get('작품')||'').replace(/\s+/g,' ').trim()}:null);
   return true;
 }
 window.addEventListener('hashchange',freeFromHash);
