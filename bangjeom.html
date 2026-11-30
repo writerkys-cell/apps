@@ -3229,16 +3229,23 @@ function drainLocalIn(){
   let arr = []; try{ arr = JSON.parse(localStorage.getItem(LOCAL_IN)) || []; }catch(e){}
   if(!Array.isArray(arr) || !arr.length) return 0;
   try{ localStorage.removeItem(LOCAL_IN); }catch(e){}
-  let n = 0;
+  let n = 0, nf = 0;
   arr.forEach(x => {
     if(!x) return;
     const v = String(x.text || '').replace(/\s+/g, ' ').trim(); if(!v) return;
     const id = 'ln' + (x.id || uid()); if(byId(id)) return;
     const q = splitLink(v);
+    // 타이핑의 「새 프리」(2026년 11월 30일, 작가가 정함): kind 'free'로 온 줄은 새 표시 없이 프리 태그를 달고, 작품(ref)이 있으면 건 채로 넣는다
+    if(x.kind === 'free'){
+      const t = {id, text:v, url:'', note:'', kind:'free', done:false, doneAt:null, createdAt:new Date(+x.created_at || Date.now()).toISOString()};
+      if(x.ref && x.ref.id) t.ref = {id:String(x.ref.id), name:String(x.ref.name || '')};
+      S.tasks.push(t); n++; nf++;
+      return;
+    }
     S.tasks.push({id, text:q.text || v, url:q.url || '', note:'', kind:'', fresh:true, done:false, doneAt:null, createdAt:new Date(+x.created_at || Date.now()).toISOString()});
     n++;
   });
-  if(n){ commit(); toast(`수첩에서 ${n}개를 받았습니다`); }
+  if(n){ commit(); toast(nf === n ? `타이핑에서 프리 ${nf}개를 받았습니다` : `수첩에서 ${n}개를 받았습니다`); }
   return n;
 }
 window.addEventListener('storage', e => { if(e.key === LOCAL_IN && e.newValue) drainLocalIn(); });
