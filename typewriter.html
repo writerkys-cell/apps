@@ -456,6 +456,7 @@ kbd{font-family:var(--font-type);font-size:11.5px;background:var(--desk-2);borde
   <b>표시해 두었다가 나중에.</b> 지금 손대기 아까운 대목은 골라서 <kbd>⌘E</kbd>. 흐름을 끊지 않고 호박빛 자국만 남깁니다. 고를 것 없이 <kbd>⌘E</kbd>만 누르면 방금 친 어절에 표시됩니다.<br>
   나중에 <kbd>⌘G</kbd>를 누르면 표시한 곳으로 건너뛰며 그 대목이 통째로 골라집니다. 거기서 <kbd>⌘D</kbd>로 줄을 긋고 새로 쓰거나, <kbd>⌘E</kbd>로 표시만 걷으면 됩니다.<br>
   남은 표시 개수는 오른쪽 아래 매수 밑에 뜹니다.<br><br>
+  <b>아이폰·아이패드에서.</b> 스페이스 바를 잇달아 두 번 누르면 앞의 빈칸이 마침표로 바뀌고 한 칸 띄웁니다.<br><br>
   <b>건진 문장을 다리로.</b> 다 쓴 글을 다시 읽다가 건질 문장이 보이면 그 문장에 커서를 두고 <kbd>⌘E</kbd>. 이미 친 글 위에서는 <b>문장 전체</b>가 표시됩니다(한 번 더 누르면 걷힙니다). 다 고른 뒤 위쪽 줄의 <b>다리로</b>를 누르면 표시 하나가 글감 하나로 다리의 인박스에 들어갑니다. 표시 뒤에 단 코멘트도 함께 갑니다. 보낸 표시는 푸른빛으로 바뀌고, 다시 눌러도 두 번 가지 않습니다. 수첩에 로그인돼 있어야 올라가며, 로그인이 없거나 끊겨 있으면 담아 두었다가 다음에 보냅니다.<br><br>
   <b>아무 데나 끼워 넣을 수 없습니다.</b> 칠 수 있는 자리는 두 곳뿐입니다 — 원고의 맨 끝, 그리고 줄 그은 자리 바로 뒤. 그 밖의 자리에 커서를 두면 커서가 점선으로 바뀌고 자판이 먹지 않습니다. 문장 중간을 고치려면 먼저 그 부분에 줄을 그으세요.<br><br>
   <b>들여쓰기.</b> <kbd>Enter</kbd>를 치면 새 문단이 공백 네 칸으로 저절로 들어갑니다. 첫 문단이나 더 필요한 자리에는 <kbd>Tab</kbd>. 들여쓰기는 글자가 아니므로 <kbd>Backspace</kbd>로 언제든 통째로 물릴 수 있습니다.<br>
@@ -883,6 +884,8 @@ function curl(str){
   }
   return out;
 }
+const TOUCH=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+const SP2={c:null,t:0};   /* 방금 친 빈칸 — 두 번 눌렀는지 본다 */
 function insertText(str,fromIME){
   if(!str) return;
   if(!canType()){ if(!composing) ime.value=''; S.comp=''; render(false); refuse(); return; }
@@ -893,6 +896,15 @@ function insertText(str,fromIME){
   const mem=S.memo||!!(prevC&&prevC.m);
   S.insMode=mem?!!(prevC&&(prevC.k||prevC.i)):(S.cur<S.cells.length);
   const mark=S.insMode;
+
+  /* 아이폰·아이패드 — 스페이스 바를 잇달아 두 번 누르면 앞의 빈칸이 마침표가 된다 */
+  const oneSp=TOUCH&&str===' ';
+  if(oneSp){
+    const sp=S.cells[S.cur-1], bf=S.cells[S.cur-2];
+    if(sp&&sp===SP2.c&&Date.now()-SP2.t<600&&sp.c===' '&&!sp.d&&!sp.k
+       &&bf&&!bf.d&&!bf.k&&!/[\s.,!?…·:;\-—–]/.test(bf.c)) sp.c='.';
+    SP2.c=null;
+  }
 
   /* IME가 완성해 보낸 글자가 아니고, 낱자 하나가 홀로 왔다면 — 직접 조립한다 */
   if(!fromIME&&str.length===1&&isJamo(str)){
@@ -924,6 +936,7 @@ function insertText(str,fromIME){
   noteWord(at,S.cur);
   S.lastTyped=S.cur-1;
   mergeBack();
+  if(oneSp&&S.cells[S.cur-2]&&S.cells[S.cur-2].c!=='.'){ SP2.c=S.cells[S.cur-1]; SP2.t=Date.now(); }
   S.anchor=null; S.dirty=true;
   wrapSound=true; render(true); autosave(); markTyping();
 }
