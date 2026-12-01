@@ -682,7 +682,7 @@ body.embed .sheet.editing #shTa{min-height:12rem;flex:none}
 
   <section>
     <h2>글쓰기 분량 · 독서 쪽수</h2>
-    <p>오늘 쓴 초고 매수와 고친 쪽수는 보태기 프로젝트에서 읽습니다(4baek과 타이핑이 올린 날짜별 분량과 개정 쪽 기록. 시작의 글쓰기 칸과 같은 기준). 독서는 서가 표(<b>seoga_reads</b>)에서 오늘 읽은 쪽수만 읽습니다. 읽기만 합니다. 글쓰기 시간과 목표는 2026년 11월 20일부터 보지 않습니다. 보태기 칸을 비우면 이 브라우저의 타이핑이나 시작에 적힌 연결을 빌려 읽고, 서가 칸을 비우면 위 동기화의 주소와 키로 읽습니다. 하루는 시작·서가와 같이 자정에 바뀝니다.</p>
+    <p>오늘 쓴 본고 매수와 재료(초고) 매수, 고친 쪽수는 보태기 프로젝트에서 읽습니다(타이핑이 올린 날짜별 분량과 개정 쪽 기록. 시작의 글쓰기 칸과 같은 기준). 오늘 쓴 매수는 본고만 세고, 초고는 글감을 다듬는 일이라 재료로 옆에 따로 보입니다. 독서는 서가 표(<b>seoga_reads</b>)에서 오늘 읽은 쪽수만 읽습니다. 읽기만 합니다. 글쓰기 시간과 목표는 2026년 11월 20일부터 보지 않습니다. 보태기 칸을 비우면 이 브라우저의 타이핑이나 시작에 적힌 연결을 빌려 읽고, 서가 칸을 비우면 위 동기화의 주소와 키로 읽습니다. 하루는 시작·서가와 같이 자정에 바뀝니다.</p>
     <label for="sBtUrl">보태기 프로젝트 URL</label>
     <input type="text" id="sBtUrl" placeholder="https://xxxx.supabase.co" autocapitalize="off" autocorrect="off" spellcheck="false">
     <label for="sBtKey">보태기 anon 키</label>
@@ -1305,7 +1305,12 @@ async function loadWriteGoal(){
     const get = id => ((kv || []).find(x => x.id === id) || {}).data || null;
     const days = get('days'), works = get('works'), sb = get('sabaek');
     G.fomo = get('fomo');
-    const chars = (+(days && days.adv && days.adv[key]) || 0) + (+(sb && sb.adv && sb.adv[key]) || 0);
+    const all = (+(days && days.adv && days.adv[key]) || 0) + (+(sb && sb.adv && sb.adv[key]) || 0);
+    /* 2026년 12월 2일(작가가 정함) — 오늘 쓴 매수는 본고만 세고, 초고(글감 다듬기)는 재료로 옆에 따로 보인다.
+       타이핑이 days 줄에 올리는 bon(날짜 → 본고에서 늘어난 글자)과 bonSince(따로 적기 시작한 날)를 읽는다. 오늘이 bonSince부터면 chars = 본고, mat = 그 밖(초고 + 4baek).
+       bonSince가 아직 없으면(타이핑의 옛 판) 전처럼 chars에 모두 담고 mat은 null — 화면도 전처럼 "초고 N매" */
+    const bs = days && days.bonSince, split = !!bs && key >= bs, bon = split ? (+(days.bon && days.bon[key]) || 0) : 0;
+    const chars = split ? bon : all, mat = split ? all - bon : null;
     let pages = 0, rev = false;
     (Array.isArray(works) ? works : []).forEach(w => {
       if(!w || !Array.isArray(w.rev_log)) return;
@@ -1314,7 +1319,7 @@ async function loadWriteGoal(){
       w.rev_log.filter(x => x && x.t != null && x.p != null).sort((a, b) => a.t - b.t).forEach(x => { const kk = dayKey(x.t); if(kk < key) before = +x.p; else if(kk === key) upto = +x.p; });
       if(upto != null) pages += Math.max(0, upto - before);
     });
-    G.write = {chars, pages, rev}; G.err.write = '';
+    G.write = {chars, mat, pages, rev}; G.err.write = '';
   }catch(er){ G.write = null; G.err.write = '글쓰기 분량을 읽지 못함'; }
 }
 // 서가의 seoga_reads에서 오늘 날짜인 줄만 받는다. 옛 줄(kind 'read')은 toPage - fromPage(0보다 작으면 0),
@@ -1338,7 +1343,7 @@ async function loadReadGoal(){
   }catch(er){ G.read = null; G.err.read = '서가를 읽지 못함'; }
 }
 const GOAL_NAME = {write:'글쓰기', read:'독서'};
-const goalStat = k => G[k] ? (k === 'read' ? `${GOAL_NAME[k]} ${G[k].pages}쪽` : `${GOAL_NAME[k]} 초고 ${(G[k].chars/200).toFixed(1)}매${G[k].rev || G[k].pages ? ' · 개정 ' + G[k].pages + '쪽' : ''}`) : `${GOAL_NAME[k]} · ${G.err[k] || '아직 안 읽음'}`;
+const goalStat = k => G[k] ? (k === 'read' ? `${GOAL_NAME[k]} ${G[k].pages}쪽` : `${GOAL_NAME[k]} ${G[k].mat != null ? '본고' : '초고'} ${(G[k].chars/200).toFixed(1)}매${G[k].mat != null ? ' · 재료 ' + (G[k].mat/200).toFixed(1) + '매' : ''}${G[k].rev || G[k].pages ? ' · 개정 ' + G[k].pages + '쪽' : ''}`) : `${GOAL_NAME[k]} · ${G.err[k] || '아직 안 읽음'}`;
 let goalP = null;
 // 5분 안에 읽은 것은 다시 읽지 않는다. force면 새로 읽는다. 읽는 중에 또 부르면 그 읽기를 같이 기다린다
 async function refreshGoals(force){
@@ -2084,7 +2089,7 @@ function renderGoals(){
     if(!g) return `<span class="err">${esc(GOAL_NAME[k])} · ${esc(G.err[k] || '아직 안 읽음')}</span>`;
     const name = EMBED && k === 'write' ? GOAL_NAME[k] : `<a href="${esc(GOAL_URL[k])}" target="_blank" rel="noopener">${GOAL_NAME[k]}</a>`;   // 시작 안에서는 시작으로 가는 링크가 필요 없다
     if(k === 'read') return `<span>${name} <b>${g.pages}쪽</b></span>`;   // 독서는 오늘 읽은 쪽수만. 목표가 없다
-    return `<span>${name} 초고 <b>${(g.chars/200).toFixed(1)}매</b>${g.rev || g.pages ? ` · 개정 <b>${g.pages}쪽</b>` : ''}</span>`;   // 글쓰기도 오늘의 분량만(2026년 11월 20일). 시간·목표·진행 중이 없다
+    return `<span>${name} ${g.mat != null ? '본고' : '초고'} <b>${(g.chars/200).toFixed(1)}매</b>${g.mat != null ? ` · 재료 ${(g.mat/200).toFixed(1)}매` : ''}${g.rev || g.pages ? ` · 개정 <b>${g.pages}쪽</b>` : ''}</span>`;   // 글쓰기도 오늘의 분량만(2026년 11월 20일). 시간·목표·진행 중이 없다
   });
   // fomo의 오늘(2026년 11월 22일, 작가가 정함): '○○:○○에 고름 · 다음 ○○:○○' 자리에 '포모도로 한 수 / 하기로 한 수 · 무효'를 보인다. 시작에 끼운 방점에서도 그대로 보인다.
   // 30분마다 다시 고르는 것(SLOT)은 그대로 돈다. 보이는 글자만 바꿨다. fomo를 쓰지 않은 날(셋 다 0)에는 전처럼 고른 때를 보인다
