@@ -52,6 +52,7 @@ select{width:100%;margin-top:.7rem;font-size:.9rem;color:var(--meok);background:
 #wkActs button.armed{color:var(--inju);border-bottom-color:var(--inju)}
 /* 개정 — 책을 몇 쪽까지 고쳤나 */
 .pgRow{display:flex;gap:.5rem;align-items:center}
+.pgRow[hidden]{display:none}   /* display:flex가 hidden을 이기지 않도록 */
 .pgRow input{flex:1;min-width:0;font-family:inherit;font-size:.95rem;padding:.4rem .5rem;border:1px solid var(--seon);border-radius:2px;background:var(--jongi);color:var(--meok);font-variant-numeric:tabular-nums}
 .pgRow input:focus{outline:none;border-color:var(--inju)}
 .pgRow span{font-size:.8rem;color:var(--meok-3)}
@@ -94,6 +95,10 @@ select{width:100%;margin-top:.7rem;font-size:.9rem;color:var(--meok);background:
 .btns button.main{border-color:var(--inju);color:var(--inju)}
 .btns button:disabled{opacity:.35;cursor:default}
 .btns button:hover:enabled{border-color:var(--inju);color:var(--inju)}
+/* 400자·떠들기·타자기 — 밖의 앱으로 가는 길. 새 탭으로 연다 */
+#links{margin-top:1.4rem;padding-top:1rem;border-top:1px solid var(--seon);font-size:.8rem;display:flex;flex-wrap:wrap;gap:1.2rem}
+#links a{color:var(--meok-2);text-decoration:none;border-bottom:1px solid var(--seon)}
+#links a:hover{color:var(--inju);border-color:var(--inju)}
 /* 스크리브너에서 쓴 원고 보내기 */
 #sendBox{margin-top:1.4rem;padding-top:1rem;border-top:1px solid var(--seon)}
 #sendBox .lab{margin:0 0 .4rem;font-size:.8rem;color:var(--meok-2)}
@@ -177,6 +182,8 @@ select{width:100%;margin-top:.7rem;font-size:.9rem;color:var(--meok);background:
   </div>
 
   <div id="today"></div>
+
+  <div id="links"><a href="https://writerkys-cell.github.io/apps/sabaek" target="_blank" rel="noopener">400자</a><a href="https://writerkys-cell.github.io/apps/tteodeulgi.html" target="_blank" rel="noopener">떠들기</a><a href="https://writerkys-cell.github.io/apps/typewriter.html" target="_blank" rel="noopener">타자기</a></div>
 
   <div id="sendBox">
     <p class="lab">스크리브너에서 쓴 원고 보내기</p>
@@ -308,7 +315,8 @@ var OLDCOL = false;      /* 원고 표에 work_id 칸이 아직 없다 */
 /* 몰입 시간 — 고르지 않으면 보태기 설정의 기본 시간. 고른 시간은 그 몰입 한 번에만 쓰고,
    시작하면 다시 기본으로 돌아간다. 설정을 다시 읽어도 고른 값은 덮어쓰지 않는다 */
 var PICK = null;
-var MINS_SET = [5,10,15,25,50];
+var MINS_SET = [5,10,15,25,50,120,180];   /* 2시간·3시간은 2026-11-03에 더함 — 긴 몰입을 시간별로 돌릴 때 */
+function minLabel(n){ return n >= 60 && n % 60 === 0 ? (n / 60) + "시간" : n + "분"; }
 function defMin(){ var n = parseInt(CONF.focusMin, 10); return n >= 1 && n <= 180 ? n : 15; }
 var minsSig = "";
 function drawMins(){
@@ -318,9 +326,9 @@ function drawMins(){
   var sig = d + "|" + extra;
   if(sig !== minsSig){
     minsSig = sig; sel.innerHTML = "";
-    var list = [[ "", d + "분 · 기본" ]];
-    MINS_SET.forEach(function(n){ if(n !== d) list.push([ String(n), n + "분" ]); });
-    if(extra) list.push([ String(extra), extra + "분" ]);
+    var list = [[ "", minLabel(d) + " · 기본" ]];
+    MINS_SET.forEach(function(n){ if(n !== d) list.push([ String(n), minLabel(n) ]); });
+    if(extra) list.push([ String(extra), minLabel(extra) ]);
     list.forEach(function(x){ var o = document.createElement("option"); o.value = x[0]; o.textContent = x[1]; sel.appendChild(o); });
   }
   sel.value = run ? (run === d ? "" : String(run)) : (PICK ? String(PICK) : "");
@@ -359,6 +367,12 @@ function isBook(u){ return !!u && u.book; }
 /* 책 고치기 — 장(원고)이 없는 개정 작품, 곧 쪽수만 적는 작품에만 둔다. 장이 있으면 시간은 개정 원고에 실린다 */
 function bookOn(w){ return !!(w && w.kind === "개정" && !w.legacy && !((w.chapters || []).length)); }
 /* 개정 작품의 원고 — 보태기가 올린 개정 원고 목록(합친 장 원고 포함). 곁에서 막 만든 원고는 만들 때 고른 것 */
+/* 2026년 12월 1일(작가가 정함) — 초고는 타이핑에서 쓰고, 곁은 스크리브너에서 쓰는 본고와 개정만 맡는다.
+   타이핑의 초고 작품과 글상자는 작품 목록에서 뺀다. 초고로 완성한 작품이라도 개정 회차가 열려 있으면 남긴다(프린트해서 고치는 중) */
+function isDraftW(w){ return !!w && (!!w.box || (w.kind === "초고" && !(w.done && w.rev_no))); }
+/* 본고 작품 — 원고를 번호로만 구분한다(1, 2, 3…). 2,667자 조각으로 세는 것은 그대로 */
+function isRewriteW(w){ return !!(w && w.kind === "본고" && !w.legacy); }
+function rewriteNo(rows){ return rows.reduce(function(a, u){ var k = /^\s*(\d+)\s*$/.exec(String(u.title || "")); return Math.max(a, k ? parseInt(k[1], 10) : 0); }, 0) + 1; }
 function isRevW(w){ return !!(w && w.kind === "개정" && !w.legacy); }
 /* 개정 회차가 열린 작품 — 보태기가 rev_no·pages_total·pages_from·pages_now를 올린다. 완성한 작품의 개정도 여기 든다 */
 function hasRev(w){ return !!(w && !w.legacy && w.rev_no); }
@@ -395,7 +409,7 @@ function renderNotes(u){
   var ns = notesOf(u), box = $("noteBox");
   box.hidden = !ns.length;
   if(!ns.length) return;
-  $("noteHead").textContent = "아이폰에서 온 의견 " + ns.length + "개 · 스크리브너에서 고친 뒤 보태기 교열 탭에서 마침";
+  $("noteHead").textContent = "아이폰에서 온 의견 " + ns.length + "개 · 보태기의 '의견 창'을 왼쪽에 두고 보며 고치세요 · 고친 문단의 의견은 보내면 보태기가 마칩니다";
   $("noteToggle").textContent = noteOpen ? "접기" : "펼치기";
   box.dataset.open = noteOpen ? "1" : "0";
   var ul = $("noteList"); ul.innerHTML = "";
@@ -427,7 +441,7 @@ function loadAll(){
     kv.forEach(function(row){
       if(row.id === "conf" && row.data) Object.keys(row.data).forEach(function(k){ CONF[k] = row.data[k]; });
       if(row.id === "now") NOW = row.data || null;
-      if(row.id === "works" && Array.isArray(row.data)){ WORKS = row.data; gotWorks = true; }
+      if(row.id === "works" && Array.isArray(row.data)){ WORKS = row.data.filter(function(w){ return !isDraftW(w); }); gotWorks = true; }   /* 초고 작품은 곁에 없다(2026년 12월 1일) */
     });
     /* 보태기가 아직 작품 목록을 올리지 않았으면 — 원고의 작품 이름으로 목록을 만든다 */
     var pre = gotWorks ? Promise.resolve() :
@@ -549,7 +563,7 @@ function startFocus(){
           ends_at: now + mins*60000, rest_ends: now + mins*60000 + (CONF.restMin||15)*60000, mins:mins };
   putNow();
   runShortcut(CONF.focus1Cut, mins);   /* 집중 모드와 캘린더 */
-  toast("몰입 " + mins + "분 · " + hhmm(now));
+  toast("몰입 " + minLabel(mins) + " · " + hhmm(now));
   render();
 }
 function stopFocus(){
@@ -732,7 +746,7 @@ function render(){
   /* 다음 원고 — 장이 있으면 고른 원고의 장(합치지 않은 장)에, 합친 단편에는 없다 */
   var nb = $("nextBtn"), cu = cs ? chOf(w, u) : null;
   if(cs){ nb.hidden = !chOpen(cu); nb.textContent = cu ? "다음 원고 · " + cu.no + "장에" : "다음 원고"; }
-  else { nb.hidden = !!(w && w.draft_mid); nb.textContent = "다음 원고"; }
+  else { nb.hidden = !!(w && w.draft_mid); nb.textContent = isRewriteW(w) ? "새 원고 · " + rewriteNo(UNITS.filter(function(x){ return !isBook(x); })) + "번" : "다음 원고"; }
   $("actBtn").textContent = actArmed ? "한 번 더 누르면 " + openAct(w) + "막 완성" : "막 완성";
   $("actBtn").classList.toggle("armed", !!actArmed);
   /* 개정의 책 고치기 — 원고 보내기 대신 쪽수 */
@@ -1250,7 +1264,7 @@ function nextUnit(){
   var at = new Date().toISOString();
   var rev = isRevW(w) ? (isRevU(w, curUnit()) ? "개정" : "새 글") : null;
   if(rev === "개정") piece = null;   /* 개정 원고는 목표가 없다 */
-  var title = c ? c.name + " · " + (chRows(w, c).length + 1) : w.title + " · " + n;
+  var title = c ? c.name + " · " + (chRows(w, c).length + 1) : isRewriteW(w) ? String(rewriteNo(rows)) : w.title + " · " + n;   /* 본고는 번호만 — 타이핑이 그 이름 그대로 받는다 */
   var row = { id: uid(), title: title, text: "", piece: piece, updated_at: at,
               work_id: w.id, work_title: w.title, work_kind: w.kind || null, ord: n, unit_done: false,
               act: c ? c.no : w.kind === "장편" ? openAct(w) : null };
