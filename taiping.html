@@ -282,6 +282,11 @@ main{height:calc(100% - 3.6rem);overflow:hidden}
 #jmenu button:hover{background:rgba(0,0,0,.05)}
 /* 원고의 자료 — 주소 여러 개를 열고, 더하고, 빼는 작은 창 */
 #refPop{position:fixed;z-index:70;width:22rem;max-width:92vw;max-height:70vh;overflow-y:auto;background:var(--sheet);border:1px solid var(--seon);box-shadow:0 6px 24px rgba(0,0,0,.12);padding:.6rem .8rem .7rem;font-family:var(--ui);font-size:.8rem;color:var(--meok)}
+#refPop.wide{width:34rem}
+#refPop .rp-n{border-bottom:1px solid var(--seon);padding:.3rem 0}
+#refPop .rp-n summary{cursor:pointer;color:var(--meok-2)}
+#refPop .rp-t{white-space:pre-wrap;word-break:break-word;line-height:1.7;font-size:.85rem;margin:.4rem 0 .3rem;color:var(--meok)}
+#refPop .rp-t a{color:var(--inju)}
 #refPop .rp-h{margin:0 0 .4rem;color:var(--meok-3);font-size:.75rem}
 #refPop .rp-e{margin:.2rem 0 .5rem;color:var(--meok-3)}
 #refPop .rp-r{display:flex;gap:.4rem;align-items:baseline;border-bottom:1px solid var(--seon);padding:.3rem 0}
@@ -3785,13 +3790,16 @@ function jrMs(m){ return !!m && (m.storyLink ? isJrLink(m.storyLink) : (!!m.jrCa
    카드로 돌아가는 링크는 두지 않는다(2026년 11월 19일 저녁, 작가가 정함) — 정리의 카드는 원고가 생기면 보관으로 넘어가고, 원고에는 자료만 남는다.
    어느 카드에서 왔는지는 원고의 jrCard에 적어 둔다. 정리가 그것을 보고 원고가 생긴 것을 알아 카드를 보관한다(링크가 아니라 표다) */
 function jrCardData(id){
-  var out = { text:"", refs:[] };
+  var out = { text:"", refs:[], note:"", leads:[] };
   try{
     var d = JSON.parse(localStorage.getItem("jeongri.v1"));
     var c = d && Array.isArray(d.cards) ? d.cards.filter(function(x){ return x && x.id === id; })[0] : null;
     if(c){
       out.text = String(c.text || "").replace(/\r/g, "").trim();
-      if(String(c.note || "").trim()) out.refs.push({ u:JEONGRI_URL + "#카드=" + encodeURIComponent(id), n:"정리의 조사 글" });   /* 조사해 정리한 글은 정리의 카드(보관)에 남는다 — 자료 맨 앞에서 연다 */
+      /* 2026년 12월 1일(작가가 정함) — 조사해 정리한 글("조사 정리 글" 칸, c.note)과 가져온 답(c.leads)을 글째 가져온다.
+         그 전에는 카드로 가는 주소 한 줄("정리의 조사 글")만 자료 맨 앞에 넣었다. 예전 원고에 남은 그 줄은 그대로 열린다 */
+      out.note = String(c.note || "").replace(/\r/g, "").trim();
+      (c.leads || []).forEach(function(x){ var t = x ? String(x.text || "").replace(/\r/g, "").trim() : ""; if(t) out.leads.push({ title:String(x.title || "답"), at:x.at || 0, text:t }); });
       (c.srcs || []).forEach(function(x){ var u = x ? String(x.u || "").trim() : ""; if(u) out.refs.push({ u:u, n:String(x.n || "").trim() }); });
     }
   }catch(e){}
@@ -3800,6 +3808,29 @@ function jrCardData(id){
 /* ---------- 원고의 자료 (2026년 11월 19일) — 데본씽크 항목 주소나 웹 주소 여러 개(m.refs: [{u, n}]).
    정리에서 넘어올 때 카드의 자료 칸에서 가져오고, 여기서도 더하고 뺄 수 있다. 400자 탭 윗줄의 "자료"와 원고 탭의 "자료"가 같은 목록 창을 연다.
    카드 링크처럼 이 저장소에만 두고 수파베이스에는 올리지 않는다 ---------- */
+/* ---------- 원고의 조사 글 (2026년 12월 1일, 작가가 정함) — m.research: { note, leads:[{title, at, text}], at }.
+   정리의 카드에서 원고를 만들 때 카드의 "조사 정리 글"과 가져온 답을 글째 베껴 둔다(tpHashNew). 자료 창(openRefs)의 링크 목록 위에서 읽는다.
+   본문이 아니므로 글자 수·순증에 세지 않는다. m.refs처럼 이 저장소에만 두고 수파베이스에는 올리지 않는다.
+   그 전에 만든 원고(jrCard는 있고 research가 없는 것)는 자료 창을 처음 열 때 정리의 저장소에서 한 번 읽어 채운다(researchFill).
+   베낀 뒤에는 정리의 카드를 고쳐도 따라 바뀌지 않는다 */
+function hasResearch(m){ var r = m && m.research; return !!(r && (String(r.note || "").trim() || (Array.isArray(r.leads) && r.leads.length))); }
+function researchFill(m){
+  if(!m || m.research !== undefined || !m.jrCard) return false;
+  var jd = jrCardData(m.jrCard);
+  if(!jd.note && !jd.leads.length) return false;   /* 카드를 읽지 못했거나 비어 있으면 적지 않는다 — 다음에 다시 본다 */
+  m.research = { note:jd.note, leads:jd.leads, at:Date.now() };
+  return true;
+}
+var REF_URL = /https?:\/\/[^\s<)\]]+/g;
+function researchText(el, t){   /* 글 속의 주소만 누를 수 있게 — 나머지는 글자 그대로 */
+  var last = 0, mm; REF_URL.lastIndex = 0; t = String(t || "");
+  while((mm = REF_URL.exec(t))){
+    if(mm.index > last) el.appendChild(document.createTextNode(t.slice(last, mm.index)));
+    var a = document.createElement("a"); a.href = mm[0]; a.target = "_blank"; a.rel = "noopener"; a.textContent = mm[0]; el.appendChild(a);
+    last = mm.index + mm[0].length;
+  }
+  if(last < t.length) el.appendChild(document.createTextNode(t.slice(last)));
+}
 function refsOf(m){ return m && Array.isArray(m.refs) ? m.refs.filter(function(x){ return x && String(x.u || "").trim(); }) : []; }
 function refName(x, i){
   var n = String(x.n || "").trim(), u = String(x.u || "").trim();
@@ -3809,7 +3840,7 @@ function refName(x, i){
   if(n) return n;
   return /^https?:/i.test(u) ? u.replace(/^https?:\/\//i, "").slice(0, 44) : "자료 " + (i + 1);
 }
-function refLabel(m){ var n = refsOf(m).length; return n ? "자료 " + n : "자료 넣기"; }
+function refLabel(m){ var n = refsOf(m).length; return (n ? "자료 " + n : (hasResearch(m) ? "자료" : "자료 넣기")) + (hasResearch(m) ? " · 조사 글" : ""); }
 function openRef(u){
   var a = document.createElement("a"); a.href = u;
   if(/^https?:/i.test(u)){ a.target = "_blank"; a.rel = "noopener"; }   /* 데본씽크 주소는 앱으로 넘어가므로 그대로 연다 */
@@ -3831,10 +3862,25 @@ function openRefs(m, at){
   closeRefs();
   if(!m) return;
   var box = document.createElement("div"); box.id = "refPop";
+  if(researchFill(m)){ save(); refsChanged(); }   /* 12월 1일 전에 만든 원고 — 정리의 카드에서 한 번 읽어 온다 */
+  if(hasResearch(m)) box.className = "wide";
   function draw(){
     box.innerHTML = "";
     var rs = refsOf(m);
     var h = document.createElement("p"); h.className = "rp-h"; h.textContent = "'" + m.title + "'의 자료"; box.appendChild(h);
+    if(hasResearch(m)){
+      var R = m.research, nt = String(R.note || "").trim();
+      if(nt){
+        var dn = document.createElement("details"); dn.className = "rp-n"; dn.open = true;
+        var sn = document.createElement("summary"); sn.textContent = "조사 글 · " + len(nt) + "자"; dn.appendChild(sn);
+        var bn = document.createElement("div"); bn.className = "rp-t"; researchText(bn, nt); dn.appendChild(bn); box.appendChild(dn);
+      }
+      (R.leads || []).forEach(function(x){
+        var dl = document.createElement("details"); dl.className = "rp-n"; dl.open = !nt && R.leads.length === 1;
+        var sl = document.createElement("summary"); sl.textContent = "가져온 답 · " + (x.title || "답") + " (확인 전)"; dl.appendChild(sl);
+        var bl = document.createElement("div"); bl.className = "rp-t"; researchText(bl, x.text); dl.appendChild(bl); box.appendChild(dl);
+      });
+    }
     if(!rs.length){ var e0 = document.createElement("p"); e0.className = "rp-e"; e0.textContent = "아직 자료가 없습니다."; box.appendChild(e0); }
     rs.forEach(function(x, i){
       var row = document.createElement("div"); row.className = "rp-r";
@@ -7085,7 +7131,7 @@ function tpHashNew(q, loud){
     try{ history.replaceState(null, "", location.href.replace(/#.*$/, "") + "#원고=" + encodeURIComponent(m.id)); }catch(e){}
     unumPick(m.id);   /* 이미 있던 원고를 열 때도 머리줄이 그 작품을 따른다(2026년 11월 30일) */
     tpOpen(m.id);
-    if(made) toast("'" + m.title + "' 원고를 만들었습니다 · " + (jrCard ? "정리의 글" + (refsOf(m).length ? "과 자료 " + refsOf(m).length + "개" : "") + "를 가져왔습니다" : ""), 4000);
+    if(made) toast("'" + m.title + "' 원고를 만들었습니다 · " + (jrCard ? "정리의 글" + (refsOf(m).length ? "과 자료 " + refsOf(m).length + "개" : "") + (hasResearch(m) ? ", 조사 글" : "") + "을 가져왔습니다" : ""), 4000);
     else if(jrCard && m.jrCard !== jrCard) toast("'" + m.title + "'이라는 원고가 이미 있어 그것을 열었습니다 · 정리의 글은 넣지 않았습니다", 5000);
   };
   /* 정리의 그 카드에 이미 이어진 원고가 있으면(카드 제목을 바꿨어도) 그것을 연다 */
@@ -7121,6 +7167,7 @@ function tpHashNew(q, loud){
     m.jrCard = jrCard;   /* 어느 카드에서 왔는지 — 정리가 이것을 보고 카드를 보관한다 */
     if(seed){ m.text = seed; m.editedAt = Date.now(); m.seedChars = len(seed); }
     if(jd.refs.length) m.refs = jd.refs;   /* 카드의 자료 칸에 있던 주소들 — 원고를 쓰는 내내 "자료"로 연다 */
+    if(jd.note || jd.leads.length) m.research = { note:jd.note, leads:jd.leads, at:Date.now() };   /* 조사 글과 가져온 답 — 자료 창에서 글째 읽는다(2026년 12월 1일) */
   }
   if(link) m.storyLink = link;
   clockIn(); S.current = m.id; S.sel = null;
@@ -7241,7 +7288,7 @@ function tpLeftText(){ var u = tpUnit(); if(u.fix) return u.fixText || ""; var x
 function tpRenderStrip(){
   var m = tpMs(), u = tpUnit(m), v = u.versions, g = tpGoal(u);
   var jr = jrMs(m);
-  var rb = document.getElementById("tpRefs"); if(rb){ var rn = refsOf(m).length; rb.hidden = !(rn || jr); rb.textContent = rn ? "자료 " + rn : "자료 넣기"; }
+  var rb = document.getElementById("tpRefs"); if(rb){ var rn = refsOf(m).length; rb.hidden = !(rn || jr || hasResearch(m)); rb.textContent = refLabel(m); }
   var fb = document.getElementById("tpFixes"); if(fb){ var fw = workOf(m), fn = fixOpen(fw).length; fb.hidden = !fw; fb.textContent = fn ? "의견 " + fn : "의견"; }
   var old = tpEl.strip.querySelector(".mark, .fixn");
   while(old){ tpEl.strip.removeChild(old); old = tpEl.strip.querySelector(".mark, .fixn"); }
