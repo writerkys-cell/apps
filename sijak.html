@@ -123,6 +123,10 @@ a.strip:hover{background:rgba(155,59,50,.035)}
 .rtg .dt{position:relative;height:18px}
 .rtg .dt span{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);font-size:10.5px;line-height:1;color:var(--faint);white-space:nowrap;font-variant-numeric:tabular-nums}
 .rtg .dt.today span{color:var(--ink)}
+.rtg.fold .rr{display:none}
+.rtg.fold .sumrow{border-bottom:0;margin-bottom:0}
+.rtg .nm.all.tg{cursor:pointer}
+.rtg .nm.all.tg:hover{color:var(--ink)}
 .rtnote{margin-top:8px;text-align:right;font-size:13px;color:var(--ink-soft);font-variant-numeric:tabular-nums}
 @media (max-width:520px){ .rtg .nm{font-size:13px;padding-right:8px} .rtg .nm.all{font-size:11.5px} }
 /* 할 일 칸 안의 방점(2026년 11월 3일): bangjeom.html#embed를 끼워 넣는다. 높이는 방점이 message로 알려 준다 */
@@ -719,6 +723,7 @@ const rtNarrow=window.matchMedia('(max-width:520px)');   /* 아이폰 폭에서�
 const rtN=()=>rtNarrow.matches?RT_DAYS_PHONE:RT_DAYS;
 const RT_LOG=/^— (\d{1,2}\/\d{1,2}(?: \d{2}:\d{2})?) · (.*)$/;
 let rtRemote=null;
+let rtOpen=null;   /* 오늘 다섯을 다 했을 때 접힌 다섯 줄을 펼쳤는가(이 창에서만, 날이 바뀌면 다시 접힌다) */
 function rtState(){
   let L=null; try{ L=JSON.parse(localStorage.getItem('bangjeom.state')||'null'); }catch(e){}
   if(!L||!Array.isArray(L.tasks)) L=null;
@@ -749,23 +754,28 @@ function renderRoutine(){
   const N=RT_AM.length, hm=ms=>{ const t=new Date(ms); return pad(t.getHours())+':'+pad(t.getMinutes()); };
   const day=x=>(x.d.getMonth()+1)+'월 '+x.d.getDate()+'일 ('+WD[x.d.getDay()]+')';
   const td=R.days.find(x=>x.today), nDone=td?td.n:0, full=R.days.filter(x=>!x.fut&&x.n>=N).length;
-  let h=`<div class="strip-head"><span class="strip-name">루틴</span><span class="strip-num">${nDone}<span class="of"> / ${N}</span></span></div><div class="rtg" style="grid-template-columns:max-content repeat(${R.days.length},minmax(0,1fr))">`;
+  /* 오늘 다섯을 다 했으면 「모두」 한 줄만 보이고 다섯 줄은 접는다(2026년 12월 1일, 작가가 정함). 「모두」를 누르면 펼치고 접는다 */
+  const allDone=nDone>=N, tdk=td?td.k:'';
+  if(rtOpen&&rtOpen!==tdk) rtOpen=null;
+  const fold=allDone&&!rtOpen;
+  let h=`<div class="strip-head"><span class="strip-name">루틴</span><span class="strip-num">${nDone}<span class="of"> / ${N}</span></span></div><div class="rtg${fold?' fold':''}" style="grid-template-columns:max-content repeat(${R.days.length},minmax(0,1fr))">`;
   /* 날짜: 첫 칸·1일·월요일·오늘에만 적는다(오늘 바로 앞 칸은 겹치므로 비운다) */
   h+=`<span class="nm"></span>`+R.days.map((x,i)=>{
     const nx=R.days[i+1], show=!x.fut&&(x.today||((i===0||x.d.getDate()===1||x.d.getDay()===1)&&!(nx&&nx.today)));
     const lbl=show?((i===0||x.d.getDate()===1)?(x.d.getMonth()+1)+'/'+x.d.getDate():x.d.getDate()):'';
     return `<span class="dt${x.today?' today':''}">${lbl!==''?`<span>${lbl}</span>`:''}</span>`; }).join('');
   /* 종합: 다섯을 다 한 날은 꽉 찬 원, 일부는 개수만큼 옅게. 다 한 날이 이어지면 잇는다 */
-  h+=`<span class="nm all sumrow">모두</span>`+R.days.map((x,i)=>x.fut?`<span class="c sumrow"></span>`:
+  h+=`<span class="nm all sumrow${allDone?' tg':''}"${allDone?` id="rtTg" title="${fold?'루틴 다섯 줄 펼치기':'접기'}"`:''}>모두${allDone?(fold?' ▸':' ▾'):''}</span>`+R.days.map((x,i)=>x.fut?`<span class="c sumrow"></span>`:
     `<span class="c sumrow n${x.n}${x.today?' now':''}${i&&x.n>=N&&R.days[i-1].n>=N?' lk':''}" title="${day(x)} · ${x.n} / ${N}"><i></i></span>`).join('');
   RT_AM.forEach((r,j)=>{
-    h+=`<span class="nm">${esc(r.name)}</span>`+R.days.map((x,i)=>{
-      if(x.fut) return `<span class="c"></span>`;
+    h+=`<span class="nm rr">${esc(r.name)}</span>`+R.days.map((x,i)=>{
+      if(x.fut) return `<span class="c rr"></span>`;
       const on=!!x.at[j], tch=!on&&x.today&&R.touch[j];
-      return `<span class="c${on?' on':tch?' tch':''}${x.today?' now':''}${on&&i&&R.days[i-1].at[j]?' lk':''}" title="${day(x)} · ${on?hm(x.at[j]):tch?'손댐':x.today?'아직':'안 함'}"><i></i></span>`; }).join('');
+      return `<span class="c rr${on?' on':tch?' tch':''}${x.today?' now':''}${on&&i&&R.days[i-1].at[j]?' lk':''}" title="${day(x)} · ${on?hm(x.at[j]):tch?'손댐':x.today?'아직':'안 함'}"><i></i></span>`; }).join('');
   });
   h+=`</div><div class="rtnote">다 한 날 ${full}</div>`;
   el.innerHTML=h;
+  const tg=$('rtTg'); if(tg) tg.onclick=()=>{ rtOpen=fold?tdk:null; renderRoutine(); };
 }
 window.addEventListener('storage',e=>{ if(e.key==='bangjeom.state') renderRoutine(); });
 rtNarrow.addEventListener&&rtNarrow.addEventListener('change',()=>renderRoutine());
