@@ -400,6 +400,8 @@ function render(){
         <button data-act="sqlCopy">표 SQL 복사</button>
         <div class="muted small" style="margin-top:6px">복사한 것을 수파베이스 대시보드의 SQL Editor에 붙여 실행합니다. 두 번 실행해도 됩니다. 표가 생기면 수첩에 적은 것이 들어오고, 카드가 수파베이스에도 올라갑니다.</div>
         <div class="sep"></div>
+        <div id="dtgBox">${dtGroupsHtml()}</div>
+        <div class="sep"></div>
         <label>메모함 서버 주소<input data-conf="mbBase" value="${esc(conf.mbBase)}"></label>
         <label>4baek 앱 주소<input data-conf="sbBase" value="${esc(conf.sbBase)}"></label>
         <label>타이핑 앱 주소<input data-conf="tpBase" value="${esc(conf.tpBase)}"></label>
@@ -470,6 +472,7 @@ function startHtml(c){const n=bodyLen(c);const m=msFor(c);
     if(IS_TOUCH_APPLE)return `<span><b>${fmtN(n)}자</b> · 400자를 채웠습니다. 더 써도 됩니다.</span><span class="muted">타이핑으로 넘기는 것은 맥에서 합니다.</span>${from}${off}`;
     return `<span><b>${fmtN(n)}자</b> · 400자를 채웠습니다. 더 써도 됩니다.</span>
       <a class="go" href="${esc(tpNewUrl(c))}" target="taiping" data-win="taiping" title="타이핑의 '${wn}'에 이 제목으로 새 원고를 만듭니다. 본문이 첫 판본으로, 자료 칸의 주소가 원고의 자료로 들어갑니다. '조사 정리 글' 칸의 글과 가져온 답도 원고에 함께 실려, 타이핑의 자료 창에서 바로 읽습니다. 원고가 생기면 이 카드는 보관으로 넘어갑니다">타이핑에서 쓰기 시작 ↗</a>
+      ${dtBtnHtml(c)}
       ${from}${off}
       ${norm(c.note)?'':`<span class="muted">"조사 정리 글" 칸이 비어 있습니다. 이대로 넘기면 조사 글 없이 원고가 만들어집니다${(c.leads||[]).length?'(가져온 답은 함께 갑니다)':''}.</span>`}
       ${norm(c.title).indexOf('.')>-1?'<span class="err">제목에 마침표가 있습니다. 오전타이핑 단축어가 이 원고를 찾지 못하니 마침표를 빼 주세요.</span>':''}`;
@@ -484,6 +487,56 @@ function startHtml(c){const n=bodyLen(c);const m=msFor(c);
     ${c.src?`<span class="muted">서가에서 온 ${c.src.kind==='quote'?'밑줄':'코멘트'}${srcLabel(c.src)?' · '+esc(srcLabel(c.src)):''} — 메모함의 출처 줄에 적히고, ${c.src.kind==='quote'?'밑줄 문장이':'"…을 읽고" 한 줄이'} 내용의 맨 앞에 들어갑니다.</span>`:''}
     ${norm(c.note)||c.src?'':'<span class="muted">"메모함의 내용" 칸이 비어 있습니다. 이대로 보내면 내용 없이 코멘트만 들어갑니다.</span>'}
     ${err?`<span class="err">${esc(err)}</span>`:''}`;}
+/* ---------- 데본씽크에 조사 글 저장 (2026년 12월 1일, 작가가 정함 — 2단계) ----------
+   작품 꼬리표(c.work)가 있는 카드만. 문서 하나에 카드 제목·내가 쓴 글감(본문)·조사 정리 글·자료 주소를 담아
+   x-devonthink://createMarkdown 으로 만든다. 작품마다 짝지은 그룹(conf.dtGroups[작품 id]={g: 그룹의 항목 링크나 UUID, n: 작품 이름})이 있으면
+   destination=<UUID>로 그 그룹에, 없으면 인박스에 들어간다. 태그는 작품 이름과 "조사". 짝은 이 맥의 설정(jeongri.conf)에만 둔다.
+   데본씽크는 만든 문서의 항목 링크를 돌려주지 않으므로(x-callback이 아니다) 제목으로 찾는 검색 링크를 자료 칸에 붙인다 —
+   타이핑으로 넘기면 원고의 자료가 된다. 저장한 것은 c.dtDoc={title, at, g}에 적는다. 11월 24일에 뺀 dtSave(답마다 저장)와는 다른 것이다 */
+const DT_UUID=/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/;
+const dtUuid=v=>{const m=String(v||'').match(DT_UUID);return m?m[0].toUpperCase():'';};
+const dtGroupSet=w=>!!(w&&conf.dtGroups&&Object.prototype.hasOwnProperty.call(conf.dtGroups,w.id));
+const dtGroupOf=w=>dtGroupSet(w)?dtUuid(conf.dtGroups[w.id].g):'';
+function dtGroupPut(id,name,v){conf.dtGroups=conf.dtGroups||{};conf.dtGroups[id]={g:String(v||'').trim(),n:name||(conf.dtGroups[id]||{}).n||''};try{localStorage.setItem(CONF_KEY,JSON.stringify(conf));}catch(x){}}
+/* 설정에 보일 작품 — 카드에 꼬리표로 붙어 있는 작품과 이미 짝지은 작품 */
+function dtWorks(){const o={};Object.keys(conf.dtGroups||{}).forEach(id=>{o[id]=(conf.dtGroups[id]||{}).n||'작품';});
+  db.cards.forEach(c=>{const w=c.work||c.workWas;if(w&&w.id)o[w.id]=w.name||o[w.id]||'작품';});return Object.keys(o).map(id=>({id,name:o[id]}));}
+function dtGroupsHtml(){const ws=dtWorks();
+  return `<div class="small">데본씽크 그룹 — 작품마다 조사 글이 들어갈 곳</div>
+    ${ws.map(w=>`<label>${esc(w.name)}<input data-dtg="${esc(w.id)}" data-n="${esc(w.name)}" value="${esc(((conf.dtGroups||{})[w.id]||{}).g||'')}" placeholder="그룹의 항목 링크 (x-devonthink-item://…)"></label>`).join('')||'<div class="muted small">작품 꼬리표가 있는 카드가 생기면 여기에 작품이 보입니다.</div>'}
+    <div class="muted small" style="margin-top:6px">데본씽크에서 그룹을 고르고 "항목 링크 복사"(⌃⌥⌘C)한 것을 붙여 넣습니다. 비워 두면 인박스에 작품 이름 태그를 달고 들어갑니다. 이 맥에만 저장됩니다.</div>`;}
+/* 제목은 검색어로 쓰이므로 문장부호를 뺀다 — "카드 제목 조사 글 월일 시분" */
+function dtDocTitle(c,at){const d=new Date(at);const z=n=>String(n).padStart(2,'0');
+  const base=(norm(c.title)||'제목 없음').replace(/["'“”‘’:;()\[\]{}<>~\-–—.,!?]/g,' ').replace(/\s+/g,' ').trim();
+  return `${base} 조사 글 ${z(d.getMonth()+1)}${z(d.getDate())} ${z(d.getHours())}${z(d.getMinutes())}`;}
+function dtDocText(c,at){const note=String(c.note||'').trim(),body=String(c.text||'').trim();
+  const leads=(c.leads||[]).filter(x=>String(x.text||'').trim());
+  const links=(c.srcs||[]).filter(x=>(x.u||'').trim()&&!/^x-devonthink:\/\/search/i.test(x.u.trim())&&!note.includes(x.u.trim())).map(x=>`- ${norm(x.n)?norm(x.n)+' ':''}${x.u.trim()}`);
+  const out=[`# ${norm(c.title)||'제목 없음'}`,`작품: ${c.work&&c.work.name||''} · ${dayTxt(at)} · 정리에서 저장`];
+  if(body)out.push('## 내가 쓴 글감',body);
+  if(note)out.push('## 조사 정리 글',note);
+  else leads.forEach(x=>out.push(`## 가져온 답 — ${x.title||'답'} (확인 전)`,String(x.text).trim()));   /* 정리한 글이 없을 때만 답을 그대로 싣는다 */
+  if(links.length)out.push('## 자료',links.join('\n'));
+  return out.join('\n\n')+'\n';}
+function dtSaveCard(c){
+  if(!c||!c.work||!c.work.id)return;
+  if(IS_TOUCH_APPLE){toast('데본씽크에 저장하는 것은 맥에서 합니다.');return;}
+  if(!norm(c.note)&&!(c.leads||[]).some(x=>String(x.text||'').trim())&&!confirm('조사 정리 글과 가져온 답이 없습니다.\n글감만 데본씽크에 저장할까요?'))return;
+  if(c.dtDoc&&!confirm(`${dayTxt(c.dtDoc.at)}에 이미 저장했습니다.\n다시 저장하면 데본씽크에 문서가 하나 더 생깁니다(앞의 문서는 그대로 남습니다).`))return;
+  if(!dtGroupSet(c.work)){   /* 이 작품을 처음 저장할 때 한 번 묻는다. 비워 두면 다음부터 묻지 않고 인박스로 */
+    const v=prompt(`'${c.work.name||'작품'}'의 조사 글이 들어갈 데본씽크 그룹의 항목 링크를 붙여 넣으세요.\n(데본씽크에서 그룹을 고르고 ⌃⌥⌘C)\n\n비워 두면 인박스에 '${c.work.name||'작품'}' 태그를 달고 들어갑니다. 설정에서 바꿀 수 있습니다.`,'');
+    if(v===null)return;
+    if(v.trim()&&!dtUuid(v)){toast('그룹의 항목 링크가 아닙니다. x-devonthink-item://으로 시작하는 주소를 붙여 넣으세요.');return;}
+    dtGroupPut(c.work.id,c.work.name,v);const box=document.getElementById('dtgBox');if(box)box.innerHTML=dtGroupsHtml();}
+  const at=Date.now(),title=dtDocTitle(c,at),g=dtGroupOf(c.work);
+  const tags=[c.work.name,'조사'].map(t=>String(t||'').replace(/,/g,' ').trim()).filter(Boolean).join(',');
+  const a=document.createElement('a');
+  a.href='x-devonthink://createMarkdown?title='+encodeURIComponent(title)+'&text='+encodeURIComponent(dtDocText(c,at))+'&tags='+encodeURIComponent(tags)+(g?'&destination='+encodeURIComponent(g):'')+'&noselector=1';
+  document.body.appendChild(a);a.click();a.remove();
+  if(c.dtDoc)c.srcs=(c.srcs||[]).filter(x=>(x.u||'').trim()!=='x-devonthink://search?query='+encodeURIComponent(c.dtDoc.title));   /* 앞 문서의 검색 링크는 새것으로 바꾼다 */
+  c.dtDoc={title,at,g:!!g};addSrc(c,'x-devonthink://search?query='+encodeURIComponent(title),'데본씽크의 조사 글');c.editedAt=at;saveCards(true);renderDetail();
+  toast(g?`데본씽크의 '${c.work.name||'작품'}' 그룹에 저장했습니다. 자료 칸에 그 문서를 찾는 링크를 붙였습니다.`:'데본씽크의 인박스에 저장했습니다. 자료 칸에 그 문서를 찾는 링크를 붙였습니다.');}
+const dtBtnHtml=c=>`<button type="button" data-act="dtDoc" data-id="${c.id}" title="카드 제목·내가 쓴 글감·조사 정리 글·자료 주소를 데본씽크의 문서 하나로 저장합니다. ${dtGroupOf(c.work)?`'${esc(c.work.name||'작품')}' 그룹에`:'인박스에'} 들어가고, 그 문서를 찾는 링크가 자료 칸에 붙어 타이핑의 원고까지 따라갑니다">${c.dtDoc?'데본씽크에 다시 저장':'데본씽크에 저장'}</button>${c.dtDoc?`<span class="muted" title="데본씽크에 만든 문서의 제목: ${esc(c.dtDoc.title)}">${dayTxt(c.dtDoc.at)}에 데본씽크에 저장함</span>`:''}`;
 /* 조사 글 칸의 이름(2026년 12월 1일) — 저장소의 칸은 같은 c.note다. 작품 꼬리표가 있는 카드는 타이핑으로 가므로 "조사 정리 글",
    없는 카드는 전처럼 "메모함의 내용". 꼬리표를 떼면(workOff) paintStart가 이름도 다시 그린다 */
 function noteHdHtml(c){const w=!!(c.work&&c.work.id);
@@ -523,7 +576,7 @@ function dropPaneHtml(){const cs=dropCards().slice().sort((a,b)=>(b.dropAt||0)-(
   const one=c=>{const m=msFor(c);const sent=!!c.sentAt;const n=bodyLen(c);const ss=(c.srcs||[]).filter(x=>(x.u||'').trim());
     return `<div class="idea"><div><b style="font-weight:500">${esc(norm(c.title))||'제목 없음'}</b><span class="kd ${tagKey(c.tag)?'':'box'}">${esc(tagName(c.tag))}</span></div>
       <details style="margin-top:4px"><summary class="small muted" style="cursor:pointer">${esc(oneLine(c.text).slice(0,70))}${oneLine(c.text).length>70?'…':''} (${fmtN(n)}자)</summary><div style="white-space:pre-wrap;color:var(--ink2);margin-top:6px">${esc(c.text)}</div>${norm(c.note)?`<div class="small muted" style="margin-top:10px">${c.work||c.workWas||c.tp?'조사 정리 글':'메모함의 내용'}</div><div style="white-space:pre-wrap;word-break:break-word;color:var(--ink2);margin-top:4px;font-size:13px">${linkify(c.note)}</div>`:''}</details>
-      <div class="im"><span>${c.dropAt?dayTxt(c.dropAt)+' ':''}${sent?(c.mb&&!m?'메모함으로 넘김':(m?!isOld(m):!!c.sb||!c.tp)?'4baek으로 넘김':'타이핑으로 넘김'):'보관'}</span>${m?`<span>원고 ${fmtN(msChars(m))}자 · ${msState(m)}</span>${goLink(m).replace(' class="go"','')}`:c.mb?`<span title="writerKYS 인박스에 생긴 파일">${esc(c.mb.file||'')}${c.mb.tag?' · '+esc(c.mb.tag):''}</span>`:sent?'<span>넘긴 원고를 찾지 못했습니다</span>':''}${ss.map((x,k)=>`<a href="${esc(x.u.trim())}"${tgt(x.u)} title="${openTip(x.u)}">자료${ss.length>1?' '+(k+1):''} ↗</a>`).join('')}<span class="sp"></span><button class="sm" data-act="undrop" data-id="${c.id}" title="카드로 되돌립니다">되살리기</button><button class="sm danger" data-act="dropDel" data-id="${c.id}">아주 지우기</button></div></div>`;};
+      <div class="im"><span>${c.dropAt?dayTxt(c.dropAt)+' ':''}${sent?(c.mb&&!m?'메모함으로 넘김':(m?!isOld(m):!!c.sb||!c.tp)?'4baek으로 넘김':'타이핑으로 넘김'):'보관'}</span>${m?`<span>원고 ${fmtN(msChars(m))}자 · ${msState(m)}</span>${goLink(m).replace(' class="go"','')}`:c.mb?`<span title="writerKYS 인박스에 생긴 파일">${esc(c.mb.file||'')}${c.mb.tag?' · '+esc(c.mb.tag):''}</span>`:sent?'<span>넘긴 원고를 찾지 못했습니다</span>':''}${ss.map((x,k)=>`<a href="${esc(x.u.trim())}"${tgt(x.u)} title="${openTip(x.u)}">자료${ss.length>1?' '+(k+1):''} ↗</a>`).join('')}<span class="sp"></span>${c.work&&c.work.id&&!IS_TOUCH_APPLE?`<button class="sm" data-act="dtDoc" data-id="${c.id}" title="${c.dtDoc?esc(dayTxt(c.dtDoc.at)+'에 저장함 · '+c.dtDoc.title):'이 카드의 글감·조사 정리 글·자료 주소를 데본씽크의 문서 하나로 저장합니다. 이미 만든 타이핑 원고의 자료에는 저절로 붙지 않습니다'}">${c.dtDoc?'데본씽크에 다시 저장':'데본씽크에 저장'}</button>`:''}<button class="sm" data-act="undrop" data-id="${c.id}" title="카드로 되돌립니다">되살리기</button><button class="sm danger" data-act="dropDel" data-id="${c.id}">아주 지우기</button></div></div>`;};
   return `<div class="ghead"><div class="ttl">보관 <span class="muted small" style="font-weight:400">${cs.length||''}</span></div></div>
     <p class="muted small" style="margin:0 0 12px">메모함으로(예전에는 4baek·타이핑으로) 넘긴 카드와 직접 보관한 카드입니다. 지우지 않았고, 되살리면 카드로 돌아옵니다. 메모함에 들어간 메모와 넘긴 원고는 건드리지 않습니다.</p>
     ${cs.map(one).join('')||'<div class="empty">보관한 카드가 없습니다.</div>'}`;}
@@ -592,6 +645,7 @@ app.addEventListener('click',e=>{
     case 'order':db.order=b.dataset.o;saveCards();renderDetail();break;
     case 'srcAdd':{const c=cardById(id);if(!c)break;if(!c.srcs.length)c.srcs.push({u:'',n:''});c.srcs.push({u:'',n:''});saveCards();renderDetail();const all=document.querySelectorAll(`[data-sf="u"][data-id="${id}"]`);if(all.length)all[all.length-1].focus();break;}
     case 'srcDel':{const c=cardById(id);if(!c)break;c.srcs.splice(+b.dataset.i,1);srcSync(c);saveCards();renderDetail();break;}
+    case 'dtDoc':{const c=cardById(id);if(c)dtSaveCard(c);break;}
     case 'dtFind':{const c=cardById(id);if(c)dtFind(c);break;}
     case 'tpShow':ui.tpShow=ui.tpShow===id?null:id;renderDetail();break;
     case 'addr':{const c=cardById(id);if(c)copyText(cardAddr(c)).then(ok=>toast(ok?'카드 주소를 복사했습니다.':'복사하지 못했습니다.'));break;}
@@ -613,6 +667,7 @@ app.addEventListener('click',e=>{
 app.addEventListener('input',e=>{const el=e.target;
   if(el.id==='newIdea'){ui.draft=el.value;autogrow(el);return;}
   if(el.id==='find'){ui.find=el.value;if(ui.pane==='find')document.getElementById('detail').innerHTML=findPaneHtml();return;}
+  if(el.dataset.dtg){dtGroupPut(el.dataset.dtg,el.dataset.n,el.value);return;}
   if(el.dataset.conf){conf[el.dataset.conf]=el.value.trim()||CONF_DEF[el.dataset.conf]||'';try{localStorage.setItem(CONF_KEY,JSON.stringify(conf));}catch(x){}return;}
   if(el.dataset.if){const i=ideaById(el.dataset.id);if(!i)return;const k=el.dataset.if;
     if(k==='text'){i.text=el.value;autogrow(el);const t=document.querySelector(`input[data-if="title"][data-id="${i.id}"]`);if(t)t.placeholder=defTitle(i.text)||'제목';touchIdea(i);}
