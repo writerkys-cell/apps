@@ -3473,11 +3473,17 @@ function drainLocalIn(){
   let arr = []; try{ arr = JSON.parse(localStorage.getItem(LOCAL_IN)) || []; }catch(e){}
   if(!Array.isArray(arr) || !arr.length) return 0;
   try{ localStorage.removeItem(LOCAL_IN); }catch(e){}
-  let n = 0, nf = 0, nc = 0, na = 0, nd = 0;   // nc: 책상의 「새 프리」로 온 것(2026년 12월 2일) · na·nd: 책상이 끝내고 지워 달라고 한 프리
+  let n = 0, nf = 0, nc = 0, na = 0, nd = 0, nl = 0;   // nc: 책상의 「새 프리」로 온 것(2026년 12월 2일) · na·nd: 책상이 끝내고 지워 달라고 한 프리
   arr.forEach(x => {
     if(!x) return;
     /* 책상의 끝·지움(2026년 12월 2일, 작가가 정함) — {act:'done'|'del', target:<프리 일의 id>}. 책상은 방점의 목록을 고치지 않고 이렇게 부탁만 한다.
        끝은 finish(쓰기 일의 페이지에 한 줄 적힌다 — noteFreeDone), 지움은 drop. **프리 일에만** 듣는다. 줄의 차례대로 하므로 '새 프리 → 끝'이 한 번에 와도 된다 */
+    /* {act:'log', target:<쓰기 일의 id>, text} — 그 쓰기 일의 페이지에 기록 줄 하나(책상의 「이 글의 종이」를 끝낼 때. 2026년 12월 2일 넷째). 끝내지 않은 쓰기 일에만 듣는다 */
+    if(x.act === 'log'){
+      const w0 = byId(String(x.target || '')), lv = nmS(x.text);
+      if(w0 && !w0.done && w0.kind === 'write' && lv && addLog(w0, lv)) nl++;
+      return;
+    }
     if(x.act){
       const t0 = byId(String(x.target || ''));
       if(t0 && !t0.done && t0.kind === 'free'){ if(x.act === 'done'){ finish(t0.id, null, true); na++; } else if(x.act === 'del'){ drop(t0.id); nd++; } }
@@ -3497,6 +3503,8 @@ function drainLocalIn(){
     S.tasks.push({id, text:q.text || v, url:q.url || '', note:'', kind:'', fresh:true, done:false, doneAt:null, createdAt:new Date(+x.created_at || Date.now()).toISOString()});
     n++;
   });
+  if(nl && !n) commit();   // 페이지에 적은 줄을 저장한다(새 일이 함께 왔으면 아래에서 저장한다)
+  if(nl && !na && !nd) toast('책상에서 온 기록을 쓰기 일의 페이지에 적었습니다');
   if(na || nd) toast('책상에서 프리 ' + [na ? na + '개를 끝냈습니다' : '', nd ? nd + '개를 지웠습니다' : ''].filter(Boolean).join(' · '));
   if(n){ commit(); toast(nf === n ? `${nc === nf ? '책상' : nc ? '책상과 타이핑' : '타이핑'}에서 프리 ${nf}개를 받았습니다` : `수첩에서 ${n}개를 받았습니다`); }
   return n;
