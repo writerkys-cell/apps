@@ -4535,6 +4535,11 @@ function dialog(title, fields, onOk){
     }else{
       el = document.createElement("input"); el.type = f.type || "text";
       if(f.placeholder) el.placeholder = f.placeholder;
+      if(f.list && f.list.length){   /* 고를 수 있는 값 — 칸을 누르거나 치기 시작하면 목록이 뜬다. 목록에 없는 값도 적을 수 있다(2026년 12월 1일) */
+        var dl = document.createElement("datalist"); dl.id = "dlg-list-" + f.id;
+        f.list.forEach(function(v){ var o = document.createElement("option"); o.value = v; dl.appendChild(o); });
+        el.setAttribute("list", dl.id); el.autocomplete = "off"; row.appendChild(dl);
+      }
     }
     if(f.value != null) el.value = f.value;
     row.appendChild(el); card.appendChild(row);
@@ -4570,6 +4575,18 @@ function dialog(title, fields, onOk){
   setTimeout(function(){ if(firstIn) firstIn.focus(); }, 30);
 }
 var NEW_KINDS = [["산문","산문"],["장편","장편"],["중편","중편"],["단편","단편"]];
+/* 새 작품의 이름을 고를 목록(2026년 12월 1일, 작가가 정함) — 같은 글의 초고·본고·개정 작품은 이름이 똑같아야 책상이 한 줄로 묶고,
+   글감이 그 글의 초고 작품을 찾는다. 손으로 치다 띄어쓰기 하나가 어긋나지 않게, 이미 있는 작품의 이름(끝낸 작품도)을 목록으로 보인다 */
+function workNames(){
+  var seen = {}, out = [];
+  S.works.forEach(function(w){ if(!w || isBox(w)) return; var t = String(w.title || "").replace(/\s+/g, " ").trim(); if(t && t !== "이름 없는 작품" && !seen[t]){ seen[t] = 1; out.push(t); } });
+  return out;
+}
+/* 같은 이름·같은 종류의 작품이 이미 열려 있으면 또 만들지 않는다 — 단계마다 작품은 하나다 */
+function sameStageWork(title, kind){
+  var t = String(title || "").replace(/\s+/g, " ").trim();
+  return S.works.filter(function(w){ return w && !isBox(w) && workActive(w) && normKind(w.kind) === normKind(kind) && String(w.title || "").replace(/\s+/g, " ").trim() === t; })[0] || null;
+}
 function kindOpts(){ return KINDS.map(function(k){ return [k, k === "초고" ? "초고 · 타이핑에서, 400자씩(언제든 보냄)" : k === "본고" ? "본고 · 스크리브너에서, 번호 원고(2,667자)" : "개정 · 부·장, 400자씩"]; }); }
 function maeNum(v){ var n = parseFloat(String(v).replace(/[^0-9.]/g, "")); return n > 0 ? n : null; }
 
@@ -4595,7 +4612,7 @@ function newMsFlow(after){
   var curW = workOf(cur());
   dialog("새 원고", [
     { id:"work", label:"작품", type:"select", options:opts, value: curW && !workDone(curW) ? curW.id : "__new" },
-    { id:"title", label:"새 작품 이름", type:"text", when:["work","__new"], placeholder:"작품 이름" },
+    { id:"title", label:"새 작품 이름", type:"text", when:["work","__new"], placeholder:"이미 있는 글의 다음 단계면 목록에서 고릅니다", list:workNames() },
     { id:"kind", label:"종류", type:"select", options:kindOpts(), value:"초고", when:["work","__new"] },
     { id:"target", label:"목표 분량(매)", type:"number", when:[["work","__new"],["kind","개정",true]], placeholder:"비워도 됩니다" },
     { id:"draft", label:"스크리브너 폴더 링크 (그 종류의 폴더)", type:"text", when:["work","__new"], placeholder:"초고·본고·개정 폴더 — x-scrivener-item://… (꼭 넣습니다)" },
@@ -4609,6 +4626,7 @@ function newMsFlow(after){
     var w, dl = "";
     if(v.work === "__new"){
       if(!v.title.trim()){ toast("작품 이름을 적어주세요"); return false; }
+      if(sameStageWork(v.title, v.kind)){ toast("'" + v.title.trim() + "'의 " + normKind(v.kind) + " 작품이 이미 있습니다 — 작품 칸에서 그 작품을 고르세요", 5000); return false; }
       dl = draftLinkCheck(v.draft, true); if(dl === null) return false;   /* 어느 종류든 그 폴더의 링크가 있어야 만든다 */
       w = newWork(v.title.trim(), v.kind, v.kind === "개정" ? null : maeNum(v.target));
       if(dl) w.draftLink = dl;
@@ -4700,7 +4718,7 @@ function moveUnit(m){
   opts.push(["__new", "새 작품 만들기"]);
   dialog("'" + m.title + "'을 다른 작품으로 옮기기", [
     { id:"work", label:"작품", type:"select", options:opts },
-    { id:"title", label:"새 작품 이름", type:"text", when:["work","__new"] },
+    { id:"title", label:"새 작품 이름", type:"text", when:["work","__new"], placeholder:"이미 있는 글의 다음 단계면 목록에서 고릅니다", list:workNames() },
     { id:"kind", label:"종류", type:"select", options:kindOpts(), when:["work","__new"] },
     { id:"chName", label:"첫 장 이름", type:"text", when:[["work","__new"],["kind","개정"]], placeholder:"이름을 적어 주세요" },
     { id:"draft", label:"스크리브너 폴더 링크 (그 종류의 폴더)", type:"text", when:["work","__new"], placeholder:"초고·본고·개정 폴더 — x-scrivener-item://… (꼭 넣습니다)" },
@@ -4710,6 +4728,7 @@ function moveUnit(m){
     if(v.work === "__new"){
       if(!v.title.trim()){ toast("작품 이름을 적어주세요"); return false; }
       if(v.kind === "개정" && !v.chName.trim()){ toast("첫 장의 이름을 적어주세요"); return false; }
+      if(sameStageWork(v.title, v.kind)){ toast("'" + v.title.trim() + "'의 " + normKind(v.kind) + " 작품이 이미 있습니다 — 작품 칸에서 그 작품을 고르세요", 5000); return false; }
       dl = draftLinkCheck(v.draft, true); if(dl === null) return false;
       w = newWork(v.title.trim(), v.kind, null);
       if(dl) w.draftLink = dl;
