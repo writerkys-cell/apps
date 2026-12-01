@@ -1381,7 +1381,7 @@ setInterval(() => { if(!document.hidden) refreshLine(false); }, 60*1000);
 setInterval(() => { if(!document.hidden) isLeader(); }, 20*1000);
 
 /* ══════════ 점 · 미결 · 계속 (2026년 11월 22일, final FV 4.0의 방식) ══════════ */
-// 점: 목록을 훑으며 하고 싶은 일에 찍는다. 마지막에 찍은 것부터 오늘 탭의 추천 자리에 뜬다. 시작(#embed) 안에서는 점을 보지 않고 추천만 보인다
+// 점: 목록을 훑으며 하고 싶은 일에 찍는다. 마지막에 찍은 것부터 오늘 탭의 추천 자리에 뜬다. 시작(#embed) 안에서도 지금 할 일 하나는 뜬다(2026년 12월 1일, 작가가 정함). 다음 점 찍은 일·점 풀기는 시작에 없다
 const dotted = () => S.tasks.filter(t => t.dot && !t.done && !t.hold).sort((a, b) => b.dot - a.dot);
 /* 맨 위의 일에는 늘 점(2026년 11월 27일, 작가가 정함 — Final Version의 첫 표시). 목록에서 루틴·미결·새 표시·글감이 아닌 첫 일에
    dot = 1(가장 먼저 찍은 점이라 차례의 맨 끝)과 rootDot 표시를 저장한다. 포모·다녀올게는 따로 규칙을 몰라도 점 찍은 일로 본다.
@@ -1395,7 +1395,8 @@ function rootDot(){
   if(root && !root.dot){ root.dot = 1; root.rootDot = true; ch = true; }
   return ch;
 }
-const stageTask = () => pickTask() || (!EMBED && dotted()[0]) || null;   // 루틴이 남아 있으면 루틴, 다 했으면 점 찍은 일(2026년 11월 27일. 전에는 점 찍은 일이 먼저)
+const stageTask = () => pickTask() || dotted()[0] || (EMBED && S.tasks.find(rootOk)) || null;   // 시작은 맨 위의 점을 찍지 않으니(rootDot) 맨 위의 일을 보이기만 한다
+//    // 루틴이 남아 있으면 루틴, 다 했으면 점 찍은 일(2026년 11월 27일. 전에는 점 찍은 일이 먼저). 시작(EMBED) 안에서도 같다(12월 1일)
 function toggleDot(id){
   const t = byId(id); if(!t || t.done || t.hold) return;
   if(t.dot) delete t.dot; else t.dot = Date.now();
@@ -2035,7 +2036,7 @@ function renderStage(){
   }
 
   // 2026년 11월 27일부터: 이 시간대의 루틴이 남아 있으면 루틴(추천), 다 했으면 점 찍은 일(마지막에 찍은 것부터), 둘 다 없으면 점을 찍으라는 안내
-  const ds = EMBED ? [] : dotted();
+  const ds = dotted();
   const a = stageTask(), dotMode = !!a && !pickTask();
   if(cont && cont.at === 'stage' && !(a && a.id === cont.id)) cont = null;
   if(!a){
@@ -2076,12 +2077,12 @@ function renderStage(){
     <div class="now">
       <span class="lab">지금 할 일${freshTag(a)}${urgTag(a)}${kindTag(a.kind, a)}${repTag(a)}</span>
       <div>${title}</div>
-      <div class="why">${dotMode ? `${a.rootDot ? '목록의 맨 위' : '점 찍은 일'}${ds.length > 1 ? ` · 점 ${ds.length}개 가운데 마지막에 찍은 것` : ''}` : esc(S.pick.why || '') + (ds.length ? ` · 루틴을 마치면 점 찍은 일 ${ds.length}개` : '')}</div>
+      <div class="why">${dotMode ? `${a.rootDot || !a.dot ? '목록의 맨 위' : '점 찍은 일'}${ds.length > 1 ? ` · 점 ${ds.length}개 가운데 마지막에 찍은 것` : ''}` : esc(S.pick.why || '') + (ds.length ? ` · 루틴을 마치면 점 찍은 일 ${ds.length}개` : '')}</div>
       ${!dotMode && S.pick.kind === 'due' ? '' : dueLine(a)}
       ${a.gam && gamInfo(a) ? `<div class="dueline">${gamInfo(a).replace(/<\/?span[^>]*>/g, '')}</div>` : ''}
       ${lastLine(a)}
       ${memo}
-      ${dotMode ? '<div class="fvq">이것보다 더 하고 싶은 일이 있으면 목록에서 점을 찍으세요</div>' : ''}
+      ${dotMode ? `<div class="fvq">이것보다 더 하고 싶은 일이 있으면 ${EMBED ? '방점의 ' : ''}목록에서 점을 찍으세요</div>` : ''}
     </div>` + (cont && cont.at === 'stage' ? contHtml(a, true) : fix === a.id ? fixHtml(a) : ask && ask.id === a.id ? askHtml(ask.how) : `
     <div class="acts">
       ${amOf(a) && amOf(a).sc && !isTouchApple ? `<a class="btn sc" id="actSc"${amOf(a).pick ? ' data-pick="1"' : ''} href="${esc(scUrl(amOf(a).sc))}">단축어 실행 · ${esc(amOf(a).sc)}</a>` : ''}
@@ -2092,9 +2093,9 @@ function renderStage(){
       ${a.gam ? '' : '<button class="page" id="actEdit">수정</button>'}
     </div>
     <div class="skiprow">${dotMode
-      ? (ds.some(t => !t.rootDot) ? '<button class="skip" id="unDots">점 풀기</button>' : '')   // 맨 위의 점뿐이면 풀어도 다시 찍히니 숨긴다
+      ? (!EMBED && ds.some(t => !t.rootDot) ? '<button class="skip" id="unDots">점 풀기</button>' : '')   // 시작 안에서는 점을 풀지 않는다   // 맨 위의 점뿐이면 풀어도 다시 찍히니 숨긴다
       : '<button class="skip" id="skipPick">다른 것</button><button class="skip" id="rePick">지금 다시 고르기</button>'}
-    </div>` + nextsHtml(dotMode ? ds.slice(1) : nextPicks(3), dotMode));
+    </div>` + nextsHtml(dotMode ? (EMBED ? [] : ds.slice(1)) : nextPicks(3), dotMode));   // 시작 안에서는 다음 점 찍은 일을 늘어놓지 않는다
   const me = $('#memoEdit');
   if(me) me.onclick = () => openSheet(a.id);
   // 「끝」은 먼저 한 줄을 묻고 페이지에 남긴 뒤 넘긴다. 「계속」은 제목과 한 줄을 묻는 창(contHtml)을 연다(2026년 11월 22일에 「조금 했다」에서 바뀜)
