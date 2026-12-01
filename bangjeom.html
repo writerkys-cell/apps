@@ -170,6 +170,9 @@ nav button.sel{color:var(--ink);border-bottom-color:var(--seal)}
 /* ── 일 페이지 ── */
 .sheet{position:fixed;inset:0;z-index:50;background:rgba(40,30,20,.35);display:flex;align-items:flex-end;justify-content:center}
 .sheet[hidden]{display:none}
+.sheet .tpk{display:flex;justify-content:space-between;gap:1rem;width:100%;text-align:left;font:inherit;font-size:1.05rem;color:var(--ink);padding:.55rem .2rem;border-bottom:1px solid var(--paper-3);cursor:pointer}
+.sheet .tpk:hover,.sheet .tpk:focus{color:var(--seal);outline:none}
+.sheet .tpk span{color:var(--ink-faint);font-size:.8rem;flex:none}
 .sheet .card{
   width:100%;max-width:var(--w);max-height:92vh;max-height:92dvh;display:flex;flex-direction:column;
   background:var(--paper);border-radius:10px 10px 0 0;box-shadow:0 -6px 30px rgba(0,0,0,.15);
@@ -1284,12 +1287,13 @@ const AM = [
   {re:/^\s*프로페시아\s*복용\s*$/,   name:'프로페시아 복용'},
   {re:/^\s*모닝\s*페이지\s*작성\s*$/, name:'모닝페이지 작성'},
   {re:/^\s*프리\s*라이팅\s*$/,  name:'프리라이팅', sc:'프리라이팅', min:69, app:'typewriter.html', win:'typewriter'},
-  {re:/^\s*오전\s*타이핑\s*\d*\s*$/, name:'오전 타이핑', sc:'오전타이핑', min:54},
+  {re:/^\s*오전\s*타이핑\s*\d*\s*$/, name:'오전 타이핑', sc:'오전타이핑', min:54, pick:true},   // pick: 방점에서 원고를 고르고 타이핑을 직접 연다(tpPickOpen, 2026년 12월 1일)
   {re:/^\s*원고\s*프린트\s*$/,    name:'원고 프린트'}
 ];
 const amSlot = t => t && t.rep ? AM.findIndex(x => x.re.test(String(t.text || ''))) : -1;
 const amOf = t => AM[amSlot(t)] || null;
 const amApp = t => { const a = amOf(t); return a && a.app ? a : null; };
+const amPick = t => { const a = amOf(t); return a && a.pick && !isTouchApple ? a : null; };   // 맥에서만 — 단축어가 맥에 있다
 const minText = m => m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ' ' + (m % 60) + '분' : ''}` : `${m}분`;
 const scUrl = name => 'shortcuts://run-shortcut?name=' + encodeURIComponent(name);
 // 정오 전에 오늘 차례인데 아직 안 한 오전 루틴, 차례표 순. ex·skip한 것은 뺀다
@@ -1518,7 +1522,7 @@ const isTagKind = k => !!KINDS[k] && k !== 'ask';   // 요구는 제목을 눌�
    타이핑은 쓰던 글을 맥의 브라우저에만 둔다. 꼬리표를 달고 고치는 것은 어디서나 된다. 읽기·강연·글감은 어디서나 눌린다 */
 const MAC_ONLY = {write:1};
 const macOnly = t => isTouchApple && !!t && !t.gam && !!MAC_ONLY[t.kind];
-const goable = t => !!t && !t.done && !macOnly(t) && (isTagKind(t.kind) || !!t.url || !!t.gam || !!amApp(t));
+const goable = t => !!t && !t.done && !macOnly(t) && (isTagKind(t.kind) || !!t.url || !!t.gam || !!amApp(t) || !!amPick(t));
 /* 타이핑에서 열 주소(2026년 11월 25일, 작가가 정함: 쓰기도 타이핑에서 한다 — 밖에서 보태기로 원고를 보려면 글이 타이핑에 있어야 한다).
    taiping-v1은 읽기만 한다. Writer KYS의 '이어 쓸 곳'과 같은 법: 건 작품의 접지 않은 원고 중 마지막으로 손본 것의 400자 탭, 없으면 타이핑 그대로.
    전에 4baek 작품을 걸어 둔 쓰기 일은 id가 타이핑에 없으니, 이름이 같은 타이핑 작품을 찾는다. 없으면 타이핑만 연다 */
@@ -1536,6 +1540,67 @@ function tpUrl(r){
 }
 // 읽기 일의 제목에 적은 책(2026년 11월 30일, 작가가 정함): <제목>·〈제목〉·《제목》. 걸어 둔 책이 없으면 이 제목을 서가에 넘겨 읽기 탭에서 그 책을 펼친다(찾는 것은 서가가 한다)
 const bookInTitle = s => { const m = /[<〈《]\s*([^<>〈〉《》]+?)\s*[>〉》]/.exec(String(s || '')); return m ? m[1].replace(/\s+/g, ' ').trim() : ''; };
+/* ══════════ 오전 타이핑 — 방점에서 원고를 고른다 (2026년 12월 1일, 작가가 정함) ══════════
+   전에는 단축어 「오전타이핑」이 목록을 띄우고 'URL 열기'로 타이핑을 열었다. 'URL 열기'는 주소를 macOS에 넘길 뿐이라
+   독의 웹 앱 가운데 아무 데서나(시작이 아니라 '본문 수정' 같은 다른 웹 앱에서) 타이핑이 열렸고, 웹 앱마다 저장소가 달라 다른 타이핑이 되었다.
+   이제 방점이 타이핑의 저장소(taiping-v1, 읽기만)에서 같은 목록을 만들어 띄운다. 고르면
+   ① 단축어를 그 이름을 입력으로 돌리고(shortcuts://run-shortcut?name=…&input=text&text=<이름> — 캘린더에 적을 제목)
+   ② 타이핑의 그 원고 400자 탭을 callApp으로 연다(방점과 같은 창 묶음 안에서. 이미 떠 있으면 앞으로 꺼낸다).
+   단축어 주소를 먼저 부른다 — 창 열기가 누름의 허락을 써 버리기 전에(프리라이팅과 같다).
+   목록은 타이핑의 menuObj·menuPick·menuName과 같은 법이다: 끝나지 않은 작품마다(글상자 빼고) 접지 않았고 완성하지 않은 원고 가운데
+   마지막으로 손본 것, 손본 것이 없으면 차례상 첫 원고. 이름은 "작품 › 원고". **타이핑의 그 셋을 고치면 여기도 고친다.**
+   단축어 쪽에서는 '목록에서 선택'과 'URL 열기'를 지워야 한다(Story/taiping/단축어_고치기_2026-12-01.md) */
+function tpMenu(){
+  const T = lsJson('taiping-v1'); if(!T) return [];
+  const nm = (v, d) => String(v || d).replace(/\s+/g, ' ').trim();
+  const open = w => !w.finishedAt || ((w.revs || []).length && !w.revs[w.revs.length - 1].doneAt);
+  const ord = (a, b) => (a.order || 0) - (b.order || 0);
+  const out = [], seen = {};
+  (T.works || []).forEach(w => {
+    if(!w || w.box || !open(w)) return;
+    let us = (T.mss || []).filter(m => m && m.workId === w.id && !m.folded);
+    if(w.kind === '개정'){ const ix = {}; (w.chapters || []).slice().sort(ord).forEach((c, i) => { ix[c.id] = i; });
+      us.sort((a, b) => ((a.chId in ix ? ix[a.chId] : 1e6) - (b.chId in ix ? ix[b.chId] : 1e6)) || ord(a, b)); }
+    else us.sort(ord);
+    us = us.filter(m => !m.finishedAt);
+    let b = null; us.forEach(m => { if(m.editedAt && (!b || m.editedAt > b.editedAt)) b = m; });
+    const m = b || us[0]; if(!m) return;
+    const mt = nm(m.title, '원고'), wt = nm(w.title, '작품'), base = mt.indexOf(wt) === 0 ? mt : wt + ' › ' + mt;
+    let name = base, n = 2; while(seen[name]) name = base + ' (' + (n++) + ')';
+    seen[name] = 1; out.push({name, id:m.id, kind:w.kind === '개정' ? '개정' : '초고', at:m.editedAt || 0});
+  });
+  return out;
+}
+function tpPickClose(){ const el = document.getElementById('tpPick'); if(el) el.remove(); document.removeEventListener('keydown', tpPickKey, true); }
+function tpPickKey(e){ if(e.key === 'Escape'){ e.preventDefault(); tpPickClose(); } }
+function tpPickGo(am, it){
+  tpPickClose();
+  const a = document.createElement('a');
+  a.href = scUrl(am.sc) + (it ? '&input=text&text=' + enc(it.name) : '');
+  document.body.appendChild(a); a.click(); a.remove();
+  callApp(appUrl('taiping.html') + (it ? '#' + enc('원고') + '=' + enc(it.id) : ''), 'taiping');
+}
+function tpPickOpen(am){
+  tpPickClose();
+  const items = tpMenu();
+  if(!items.length){   // 이 창 묶음에서 타이핑을 아직 연 적이 없거나 이어 쓸 원고가 없다 — 타이핑만 연다
+    toast('타이핑에서 이어 쓸 원고를 찾지 못했습니다 · 타이핑을 엽니다');
+    tpPickGo(am, null); return;
+  }
+  const el = document.createElement('div'); el.className = 'sheet'; el.id = 'tpPick';
+  el.innerHTML = `<div class="card"><div class="head"><div class="ttl">${esc(am.name)} — 어느 원고를 쓸까요</div><button class="x" data-x="1">닫기</button></div>
+    <div class="body">${items.map((it, i) => `<button type="button" class="tpk" data-i="${i}">${esc(it.name)}<span>${it.kind === '개정' ? '개정' : ''}</span></button>`).join('')}</div>
+    <div class="foot"><div class="stat" style="margin:.6rem 0 0">고르면 단축어 「${esc(am.sc)}」에 이 이름을 넘기고, 타이핑의 그 원고를 엽니다.</div></div></div>`;
+  el.addEventListener('click', e => {
+    if(e.target === el || e.target.closest('[data-x]')){ tpPickClose(); return; }
+    const b = e.target.closest('.tpk'); if(b) tpPickGo(am, items[+b.dataset.i]);
+  });
+  document.body.appendChild(el);
+  document.addEventListener('keydown', tpPickKey, true);
+  const f = el.querySelector('.tpk'); if(f) f.focus();
+}
+// 카드의 「단축어 실행 · 오전타이핑」 — 단축어를 바로 돌리지 않고 고르는 창을 먼저 띄운다
+document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('#actSc[data-pick]'); if(!a) return; e.preventDefault(); const am = AM.find(x => x.pick); if(am) tpPickOpen(am); });
 function goTask(id){
   const t = byId(id); if(!goable(t)) return;
   if(t.gam){ const c = gamCount(); if(c && c.dari > 0) callApp(appUrl('dari.html'), 'dari'); else callApp(appUrl('jeongri.html'), 'jeongri'); return; }   // 글감 처리하기: 다리에 기다리는 글감이 있으면 다리를, 없으면 정리를 연다
@@ -1545,6 +1610,7 @@ function goTask(id){
     callApp(appUrl(ap.app), ap.win);
     return;
   }
+  if(amPick(t)){ tpPickOpen(amPick(t)); return; }   // 오전 타이핑(2026년 12월 1일): 원고를 고르면 단축어에 그 이름을 넘기고 타이핑을 이 창 묶음 안에서 연다
   const k = t.kind || '', ref = t.ref && t.ref.id;
   if(k === 'write'){ callApp(tpUrl(t.ref), 'taiping'); return; }   // 쓰기도 타이핑에서(2026년 11월 25일)
   if(k === 'free'){ callApp(appUrl('typewriter.html') + '#' + enc('프리') + '=' + enc(String(t.text || '').replace(/\s+/g, ' ').trim()) + '&id=' + enc(t.id) + (t.ref && t.ref.id ? '&' + enc('작품id') + '=' + enc(t.ref.id) + '&' + enc('작품') + '=' + enc(t.ref.name || '') : ''), 'typewriter'); return; }   // 작품을 걸었으면 함께 넘긴다 — typewriter가 다리로 보낼 때 꼬리표로 단다. 프리(2026년 11월 30일): typewriter에 이 제목의 종이를 끼운다. 같은 일이면 며칠 뒤에도 같은 종이
@@ -1982,7 +2048,7 @@ function renderStage(){
       ${dotMode ? '<div class="fvq">이것보다 더 하고 싶은 일이 있으면 목록에서 점을 찍으세요</div>' : ''}
     </div>` + (cont && cont.at === 'stage' ? contHtml(a, true) : fix === a.id ? fixHtml(a) : ask && ask.id === a.id ? askHtml(ask.how) : `
     <div class="acts">
-      ${amOf(a) && amOf(a).sc && !isTouchApple ? `<a class="btn sc" id="actSc" href="${esc(scUrl(amOf(a).sc))}">단축어 실행 · ${esc(amOf(a).sc)}</a>` : ''}
+      ${amOf(a) && amOf(a).sc && !isTouchApple ? `<a class="btn sc" id="actSc"${amOf(a).pick ? ' data-pick="1"' : ''} href="${esc(scUrl(amOf(a).sc))}">단축어 실행 · ${esc(amOf(a).sc)}</a>` : ''}
       <button id="actPart">계속</button>
       ${a.gam ? '' : `<button class="done" id="actDone">${isAsk(a) ? '결정' : '끝'}</button>`}
       ${a.rep || a.gam ? '' : '<button class="drop" id="actHold" title="당분간 할 수 없는 일입니다. 추천하지 않고, 매듭 때 미결함에 넣어 두었다가 나중에 다시 검토합니다">미결</button>'}
