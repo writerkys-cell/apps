@@ -1567,7 +1567,9 @@ function tpMenu(){
     const m = b || us[0]; if(!m) return;
     const mt = nm(m.title, '원고'), wt = nm(w.title, '작품'), base = mt.indexOf(wt) === 0 ? mt : wt + ' › ' + mt;
     let name = base, n = 2; while(seen[name]) name = base + ' (' + (n++) + ')';
-    seen[name] = 1; out.push({name, id:m.id, kind:w.kind === '개정' ? '개정' : '초고', at:m.editedAt || 0});
+    // kind: 초고는 타이핑에서, 리라이팅·개정은 스크리브너에서 쓴다. link는 그 원고의 스크리브너 문서, folder는 작품의 폴더 링크(타이핑의 w.draftLink)
+    seen[name] = 1; out.push({name, id:m.id, kind:w.kind === '개정' || w.kind === '리라이팅' ? w.kind : '초고', at:m.editedAt || 0,
+      link:String(m.scrivLink || '').trim(), folder:String(w.draftLink || '').trim()});
   });
   return out;
 }
@@ -1578,6 +1580,18 @@ function tpPickGo(am, it){
   const a = document.createElement('a');
   a.href = scUrl(am.sc) + (it ? '&input=text&text=' + enc(it.name) : '');
   document.body.appendChild(a); a.click(); a.remove();
+  /* 리라이팅·개정(2026년 12월 1일, 작가가 정함) — 스크리브너에서 하는 일이라 타이핑 대신 그 원고의 스크리브너 문서를 연다.
+     원고에 링크가 없으면 작품의 폴더를, 그것도 없으면 타이핑을 연다(거기서 링크를 넣는다).
+     단축어 주소를 부른 바로 뒤라 조금 띄워 부른다 — 한 번의 누름에 앱 주소 둘을 잇달아 부르면 브라우저가 뒤의 것을 버릴 수 있다 */
+  if(it && it.kind !== '초고'){
+    const sv = /^(x-scrivener-item|scrivener):/i, u = sv.test(it.link) ? it.link : sv.test(it.folder) ? it.folder : '';
+    if(u){
+      setTimeout(() => { const b = document.createElement('a'); b.href = u; document.body.appendChild(b); b.click(); b.remove(); }, 600);
+      toast(u === it.link ? `스크리브너에서 '${it.name}'을 엽니다` : `원고에 링크가 없어 스크리브너의 ${it.kind} 폴더를 엽니다`);
+      return;
+    }
+    toast(`'${it.name}'에 스크리브너 링크가 없어 타이핑을 엽니다 · 원고 탭에서 링크를 넣어 주세요`);
+  }
   callApp(appUrl('taiping.html') + (it ? '#' + enc('원고') + '=' + enc(it.id) : ''), 'taiping');
 }
 function tpPickOpen(am){
@@ -1589,8 +1603,8 @@ function tpPickOpen(am){
   }
   const el = document.createElement('div'); el.className = 'sheet'; el.id = 'tpPick';
   el.innerHTML = `<div class="card"><div class="head"><div class="ttl">${esc(am.name)} — 어느 원고를 쓸까요</div><button class="x" data-x="1">닫기</button></div>
-    <div class="body">${items.map((it, i) => `<button type="button" class="tpk" data-i="${i}">${esc(it.name)}<span>${it.kind === '개정' ? '개정' : ''}</span></button>`).join('')}</div>
-    <div class="foot"><div class="stat" style="margin:.6rem 0 0">고르면 단축어 「${esc(am.sc)}」에 이 이름을 넘기고, 타이핑의 그 원고를 엽니다.</div></div></div>`;
+    <div class="body">${items.map((it, i) => `<button type="button" class="tpk" data-i="${i}">${esc(it.name)}<span>${it.kind === '초고' ? '타이핑' : it.kind + ' · 스크리브너'}</span></button>`).join('')}</div>
+    <div class="foot"><div class="stat" style="margin:.6rem 0 0">고르면 단축어 「${esc(am.sc)}」에 이 이름을 넘기고, 초고는 타이핑의 그 원고를, 리라이팅·개정은 스크리브너의 그 문서를 엽니다.</div></div></div>`;
   el.addEventListener('click', e => {
     if(e.target === el || e.target.closest('[data-x]')){ tpPickClose(); return; }
     const b = e.target.closest('.tpk'); if(b) tpPickGo(am, items[+b.dataset.i]);
