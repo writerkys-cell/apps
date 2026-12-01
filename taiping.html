@@ -528,6 +528,7 @@ h2:first-child{margin-top:0}
 #dlg .dacts .ok{color:var(--inju);border-bottom-color:var(--inju)}
 /* 원고 탭 — 작품별 */
 .wk{border-top:1px solid var(--meok-3);padding:1.2rem 0 .4rem;margin-top:.6rem}
+.wk.sib{border-top:1px dashed var(--seon);margin-top:0;padding-top:.9rem}   /* 같은 글의 초고 — 위의 본고에 바짝 붙인다 */
 .wk-head{display:flex;align-items:baseline;gap:.7rem}
 .wk-t{font-size:1.02rem;color:var(--meok)}
 .wk-k{font-size:.75rem;color:var(--meok-2);border:1px solid var(--seon);padding:0 .35rem;border-radius:1px}
@@ -1164,6 +1165,10 @@ function newMs(title, workId, order){
    한 단계가 끝나면 그 작품을 완성해 목록에서 내리고 다음 단계의 작품을 만든다. 작품마다 스크리브너의 그 단계 폴더 링크(w.draftLink — 초고 폴더·본고 폴더·개정 폴더)를 단다.
    초고 — 타이핑에서 쓴다(다리·정리에서 온 글감이 원고가 된다). 본고 — 초고를 보며 스크리브너에서 다시 쓰고 보태기 곁에서 보낸다. 원고는 번호로만 구분하고(1, 2, 3…)
    2,667자 조각으로 센다. 그 밖에는 초고와 같다(장·부 없음, 글쓰기 분량으로 센다). 개정 — 예전 그대로 */
+/* 2026년 12월 2일(작가가 정함) — 글 한 편을 하나로. 초고는 단계가 아니라 글감 다듬기(프리 → 글감 → 초고)이고, 본고가 실제로 쓰는 글이다.
+   둘은 차례가 아니라 나란히 간다: 「새 글」 한 번에 초고 작품과 본고 작품을 함께 만들고(같은 글 표 w.pid), 본고를 완성하면 초고도 함께 닫힌다.
+   본고가 열려 있는 글의 초고에는 「초고 완성」이 없다. 개정은 끝난 글에서 필요할 때만 「개정 시작」으로 연다(회차 — 전부터 있던 것).
+   속의 작품 기록과 구름에 올리는 줄은 그대로다(작품 줄에 pid 칸만 더했다). 오늘 쓴 본고의 글자는 S.advBon에 따로 적는다(S.adv에는 전처럼 초고와 본고가 함께 든다) */
 var KINDS = ["초고","본고","개정"];
 function normKind(k){ return k === "개정" ? "개정" : k === "본고" || k === "리라이팅" ? "본고" : "초고"; }   /* 가운데 단계의 이름은 같은 날 '리라이팅'에서 '본고'로 바꿨다(작가가 정함) — 옛 이름으로 저장된 작품도 본고로 읽는다 */
 function isRewrite(w){ return !!w && w.kind === "본고"; }
@@ -1215,6 +1220,21 @@ function boxWork(make){
 }
 /* 작품을 고르는 목록에 보이는 이름 — "이름 · 종류". 글상자는 이름만 */
 function workLabel(w){ return isBox(w) ? (w.title || BOX_TITLE) : w.title + (w.kind ? " · " + w.kind : ""); }
+/* ---------- 글 (2026년 12월 2일) — 같은 글의 초고·본고 작품을 묶는 표 w.pid. 표가 없는 작품은 이름이 같은 것끼리 묶는다(전부터 있던 작품, 구름에서 받은 작품).
+   한 번 묶이면 이름이 달라져도 풀리지 않는다. 글상자와 '이름 없는 작품'은 묶지 않는다 ---------- */
+function nmT(v){ return String(v || "").replace(/\s+/g, " ").trim(); }
+function bindPieces(ws){
+  var by = {};
+  (ws || []).forEach(function(w){ if(!w || w.box || !w.pid) return; var t = nmT(w.title); if(t && !by[t]) by[t] = w.pid; });
+  (ws || []).forEach(function(w){ if(!w || w.box || w.pid) return; var t = nmT(w.title); if(!t || t === "이름 없는 작품") return; w.pid = by[t] || (by[t] = "g" + uid()); });
+}
+/* 같은 글의 다른 작품 — kind는 "초고"·"본고". open이면 끝내지 않은 것만 */
+function sibOf(w, kind, open){
+  if(!w || isBox(w)) return null;
+  bindPieces(S.works);
+  if(!w.pid) return null;
+  return S.works.filter(function(x){ return x !== w && !x.box && x.pid === w.pid && normKind(x.kind) === kind && (!open || !workDone(x)); })[0] || null;
+}
 /* ---------- 개정 회차 — 프린트 한 번이 한 회차. 전체 쪽수·시작 쪽(이미 고쳐 둔 쪽수)·쪽수 기록·시작한 때·마친 때·시작할 때 분량.
    회차는 어떤 작품에든 붙는다(완성한 작품의 개정, 책을 타이핑으로 들여오는 '개정' 작품의 1차). 지금 회차는 마치지 않은 마지막 회차 ---------- */
 function revsOf(w){ return (w && w.revs) || []; }
@@ -1391,6 +1411,8 @@ function fresh(){
     net:{},      /* 날마다 원고 전체가 늘고 준 글자 수 */
     adv:{},      /* 날마다의 나아감 — 완성 전 원고에서 늘어난 글자 수 */
     advSince:null,   /* 나아감을 따로 세기 시작한 날(그 전의 날은 원고 전체로만) */
+    advBon:{},   /* 날마다 본고에서 늘어난 글자 수 — adv 가운데 본고의 몫(2026년 12월 2일부터). 초고의 몫은 adv − advBon */
+    bonSince:null,   /* 본고를 따로 적기 시작한 날 */
     hit:{},      /* 하루 분량을 채운 날 — 글자(五) */
     hitRev:{},   /* 하루 쪽수를 채운 날 — 개정(改) */
     revNet:{},   /* 날마다 개정 원고가 늘고 준 글자 수(2026년 11월 28일부터). 초고의 순증·나아감과 따로 센다 */
@@ -1450,6 +1472,7 @@ function load(){
     w.revs.forEach(function(r, i){ if(!r.no) r.no = i + 1; if(!Array.isArray(r.log)) r.log = []; if(r.from == null) r.from = 0; if(!r.startedAt) r.startedAt = w.createdAt || Date.now(); });
     if(!w.newKind) w.newKind = "산문";
   });
+  bindPieces(d.works);   /* 2026년 12월 2일 — 이름이 같은 작품끼리 한 글로 묶는다 */
   /* 장편·중편 — 예전의 막을 장으로 옮긴다(막마다 'n장'). 장이 없는 원고는 열린 마지막 장으로 */
   d.works.forEach(function(w){
     if(!hasChapters(w)) return;
@@ -1476,7 +1499,7 @@ function load(){
     var w0 = newWork("이름 없는 작품", "", null); d.works.push(w0);
     d.mss.push(newMs("이름 없는 작품 · 1", w0.id, 1));
   }
-  ["days","net","hit","adv"].forEach(function(k){ if(!d[k] || typeof d[k] !== "object") d[k] = {}; });
+  ["days","net","hit","adv","advBon"].forEach(function(k){ if(!d[k] || typeof d[k] !== "object") d[k] = {}; });   /* advBon — 날마다 본고에서 늘어난 글자(2026년 12월 2일) */
   if(!(d.piece > 0)) d.piece = 2667;
   if(!d.fold || typeof d.fold !== "object") d.fold = {};
   if(!d.fold.w || typeof d.fold.w !== "object") d.fold.w = {};
@@ -1527,6 +1550,8 @@ if(!S.advSince){
   S.advSince = dayKey(Date.now());
   if((S.net[S.advSince] || 0) > 0 && !S.adv[S.advSince]) S.adv[S.advSince] = S.net[S.advSince];
 }
+/* 본고의 나아감을 따로 적기 시작한 날(2026년 12월 2일) — 이날 앞서 본고에서 늘어난 글자는 advBon에 없다. 그 전의 날은 초고와 본고를 가를 수 없다 */
+if(!S.bonSince) S.bonSince = dayKey(Date.now());
 /* 2026년 12월 1일 — 정리에서 온 글이 첫 판본 그대로 있는 원고(seedChars가 남아 있다 = 아직 한 번도 고치지 않았다)는
    스크리브너에 없는 글이다. 그 전에 들어온 원고에 한 번만 표시를 켠다. 이미 손으로 옮긴 원고에도 뜨지만 '원고 복사'를 한 번 누르면 꺼진다 */
 if(!S.jrSeedMarked){
@@ -2574,6 +2599,8 @@ function bump(d, m, ed){
   }
   S.net[k] = (S.net[k] || 0) + d;
   if(m && !finished(m) && !m.folded) S.adv[k] = (S.adv[k] || 0) + d;
+  /* 본고에서 늘어난 글자는 따로도 적는다(2026년 12월 2일) — adv는 전처럼 초고와 본고를 함께 센다. 초고의 몫은 adv − advBon */
+  if(m && !finished(m) && !m.folded && isRewrite(workOf(m))){ if(!S.advBon) S.advBon = {}; S.advBon[k] = (S.advBon[k] || 0) + d; }
   if(S.daily && !S.hit[k] && (S.adv[k] || 0) >= S.daily){
     S.hit[k] = true;
     stamp("五", "오늘 " + fmt(S.daily) + "자를 보탰습니다", "다섯 매. 더 써도 됩니다.");
@@ -2742,7 +2769,10 @@ function daysObj(){
   Object.keys(S.revEd || {}).concat(Object.keys(S.revNet || {})).forEach(function(k){
     var n = revNetOf(k), e = revEdOf(k); if(n || e) rv[k] = { net:n, ed:e };
   });
-  return { dayStart:S.dayStart, since:S.advSince, first:first, adv:o, rev:rv };
+  /* 본고의 날마다 나아감(2026년 12월 2일) — adv 가운데 본고의 몫. bonSince부터만 있다. 0이 아닌 날만 */
+  var bon = {};
+  Object.keys(S.advBon || {}).forEach(function(k){ if(/^\d{4}-\d{2}-\d{2}$/.test(k) && S.advBon[k]) bon[k] = S.advBon[k]; });
+  return { dayStart:S.dayStart, since:S.advSince, first:first, adv:o, rev:rv, bon:bon, bonSince:S.bonSince || null };
 }
 function shareDays(){
   if(!cloudOn() || virgin()) return;   /* 자리표뿐인 저장소는 공유 값을 올리지 않는다 */
@@ -3191,7 +3221,7 @@ var worksSent = "";
 function worksObj(){
   return S.works.filter(workActive).map(function(w){
     var rv = curRev(w);
-    return { id:w.id, title:w.title, kind:w.kind || "", box:w.box ? 1 : null, target_mae:w.targetMae || null, due:w.due || "",
+    return { id:w.id, title:w.title, kind:w.kind || "", pid:w.pid || null, box:w.box ? 1 : null, target_mae:w.targetMae || null, due:w.due || "",
              act_mae:w.actMae || null, acts:[], open_act: hasChapters(w) ? 1 : null,
              /* 개정 회차 — 지금 회차의 번호·전체 쪽수·시작 쪽·지금 쪽. 회차가 없으면 모두 null */
              rev_no: rv ? rv.no : null, pages_total: rv ? (rv.total || null) : null, pages_from: rv ? (rv.from || 0) : null,
@@ -4608,41 +4638,34 @@ function newMsFlow(after){
   var open = S.works.filter(function(w){ return !workDone(w); });
   var opts = open.map(function(w){ return [w.id, workLabel(w)]; });
   if(!boxWork()) opts.push(["__box", BOX_TITLE]);
-  opts.push(["__new", "새 작품 만들기"]);
+  opts.push(["__new", "새 글 만들기 (초고와 본고)"]);
   var curW = workOf(cur());
   dialog("새 원고", [
     { id:"work", label:"작품", type:"select", options:opts, value: curW && !workDone(curW) ? curW.id : "__new" },
-    { id:"title", label:"새 작품 이름", type:"text", when:["work","__new"], placeholder:"이미 있는 글의 다음 단계면 목록에서 고릅니다", list:workNames() },
-    { id:"kind", label:"종류", type:"select", options:kindOpts(), value:"초고", when:["work","__new"] },
-    { id:"target", label:"목표 분량(매)", type:"number", when:[["work","__new"],["kind","개정",true]], placeholder:"비워도 됩니다" },
-    { id:"draft", label:"스크리브너 폴더 링크 (그 종류의 폴더)", type:"text", when:["work","__new"], placeholder:"초고·본고·개정 폴더 — x-scrivener-item://… (꼭 넣습니다)" },
+    /* 2026년 12월 2일 — 글을 한 번에 만든다: 이름 하나에 초고 작품과 본고 작품. 종류를 고르지 않는다(개정은 끝난 글의 '개정 시작') */
+    { id:"title", label:"새 글 이름", type:"text", when:["work","__new"], placeholder:"처음 지은 이름을 끝까지 씁니다(가제여도 됩니다)" },
+    { id:"draft", label:"스크리브너 초고 폴더 링크", type:"text", when:["work","__new"], placeholder:"x-scrivener-item://… (꼭 넣습니다)" },
+    { id:"draftBon", label:"스크리브너 본고 폴더 링크", type:"text", when:["work","__new"], placeholder:"x-scrivener-item://… (비워 두었다가 본고의 '폴더 링크 넣기'로 넣어도 됩니다)" },
+    { id:"target", label:"본고의 목표 분량(매)", type:"number", when:["work","__new"], placeholder:"비워도 됩니다" },
     { id:"draftBox", label:"글상자의 스크리브너 초고 폴더 링크", type:"text", when:["work","__box"], placeholder:"x-scrivener-item://… (꼭 넣습니다)" },
-    { id:"revCh", label:"첫 장 이름 (비우면 원고 없이 쪽수만)", type:"text", when:[["work","__new"],["kind","개정"]], placeholder:"예: 소설가의 일" },
-    { id:"rev", label:"첫 원고", type:"select", options:REV_OPTS, value:"개정", when:[["work","__new"],["kind","개정"]] },
-    { id:"pages", label:"전체 쪽수", type:"number", when:[["work","__new"],["kind","개정"]], placeholder:"책이나 프린트한 원고" },
     { id:"due", label:"마감일(넘기는 날)", type:"date", when:["work","__new"] },
     { id:"doneDue", label:"완료일(출판사)", type:"date", when:["work","__new"] }
   ], function(v){
     var w, dl = "";
     if(v.work === "__new"){
-      if(!v.title.trim()){ toast("작품 이름을 적어주세요"); return false; }
-      if(sameStageWork(v.title, v.kind)){ toast("'" + v.title.trim() + "'의 " + normKind(v.kind) + " 작품이 이미 있습니다 — 작품 칸에서 그 작품을 고르세요", 5000); return false; }
-      dl = draftLinkCheck(v.draft, true); if(dl === null) return false;   /* 어느 종류든 그 폴더의 링크가 있어야 만든다 */
-      w = newWork(v.title.trim(), v.kind, v.kind === "개정" ? null : maeNum(v.target));
+      if(!v.title.trim()){ toast("글의 이름을 적어주세요"); return false; }
+      if(sameStageWork(v.title, "초고") || sameStageWork(v.title, "본고")){ toast("'" + v.title.trim() + "'은 이미 쓰고 있는 글입니다 — 작품 칸에서 그 글의 초고를 고르세요", 5000); return false; }
+      dl = draftLinkCheck(v.draft, true); if(dl === null) return false;   /* 초고 폴더의 링크가 있어야 만든다 */
+      var dlB = draftLinkCheck(v.draftBon, false); if(dlB === null) return false;   /* 본고 폴더는 비워 둘 수 있다 */
+      /* 초고 작품과 본고 작품을 함께 — 같은 글 표(pid). 새 원고는 초고에 놓인다. 목표와 마감은 실제로 쓰는 본고에 적는다 */
+      w = newWork(v.title.trim(), "초고", null);
+      var wB = newWork(v.title.trim(), "본고", maeNum(v.target));
+      w.pid = wB.pid = "g" + uid();
       if(dl) w.draftLink = dl;
-      w.due = v.due || ""; w.doneDue = v.doneDue || "";
-      if(v.kind === "개정"){
-        var pg = parseInt(v.pages, 10);
-        if(pg > 0) w.revs.push({ no:1, total:pg, from:0, log:[{ t:w.createdAt, p:0 }], startedAt:w.createdAt, doneAt:null, chars0:0 });
-        if(v.revCh.trim()){ var c2 = newChapter(v.revCh.trim()); c2.order = 1; w.chapters.push(c2); }
-      }
-      S.works.push(w);
+      if(dlB) wB.draftLink = dlB;
+      wB.due = v.due || ""; wB.doneDue = v.doneDue || "";
+      S.works.push(w); S.works.push(wB);
       dropStubs(w.id);   /* 손대지 않은 '이름 없는 작품' 자리표는 지운다 */
-      if(isRevision(w) && !w.chapters.length){
-        save(); shareWorks(); renderHead(); renderList();
-        toast("'" + w.title + "'을 원고 없이 만들었습니다 · 쪽수 적기, 또는 '새 장'으로 원고를 시작합니다");
-        return;
-      }
     }else if(v.work === "__box"){
       dl = draftLinkCheck(v.draftBox, true); if(dl === null) return false;   /* 글상자도 초고로 본다 — 스크리브너 프로젝트가 따로 있다 */
       w = boxWork(true); w.draftLink = dl;
@@ -4653,8 +4676,25 @@ function newMsFlow(after){
     var m = nextUnit(w, null, v.work === "__new" && isRevision(w) ? v.rev : null);
     clockIn();
     S.current = m.id; S.sel = null;
-    save(); renderHead(); renderWrite(); renderList();
+    save(); if(v.work === "__new") shareWorks(); renderHead(); renderWrite(); renderList();
     if(after) after(m);
+  });
+}
+/* 본고 열기(2026년 12월 2일) — 전부터 있던 초고 작품에 같은 글의 본고 작품을 붙인다. 새 글은 처음부터 둘이 함께 생긴다 */
+function openBon(w){
+  if(sibOf(w, "본고", true)){ toast("이 글의 본고가 이미 열려 있습니다"); return; }
+  dialog("본고 열기 · " + w.title, [
+    { id:"draft", label:"스크리브너 본고 폴더 링크", type:"text", value:"", placeholder:"x-scrivener-item://… (비워도 됩니다)" },
+    { id:"target", label:"본고의 목표 분량(매)", type:"number", value:"", placeholder:"비워도 됩니다" }
+  ], function(v){
+    var dl = draftLinkCheck(v.draft, false); if(dl === null) return false;
+    bindPieces(S.works);
+    if(!w.pid) w.pid = "g" + uid();
+    var b = newWork(w.title, "본고", maeNum(v.target));
+    b.pid = w.pid; if(dl) b.draftLink = dl;
+    S.works.push(b);
+    save(); shareWorks(); renderHead(); renderList();
+    toast("'" + w.title + "'의 본고를 열었습니다 · 본고를 완성하면 초고도 함께 닫힙니다", 5000);
   });
 }
 function editWork(w){
@@ -4679,7 +4719,10 @@ function editWork(w){
     var dl = draftLinkCheck(v.draft, false);   /* 전부터 있던 작품은 비어 있어도 된다 */
     if(dl === null) return false;
     if(dl) w.draftLink = dl; else delete w.draftLink;
-    var oldTarget = w.targetMae, wasCh = hasChapters(w);
+    var oldTarget = w.targetMae, wasCh = hasChapters(w), oldT = nmT(w.title);
+    /* 같은 글의 다른 작품(초고·본고)도 이름을 따라 바꾼다(2026년 12월 2일) — 정리의 글감과 책상은 아직 이름으로 그 글을 찾는다 */
+    bindPieces(S.works);
+    if(w.pid && oldT !== nmT(v.title)) S.works.forEach(function(x){ if(x !== w && !x.box && x.pid === w.pid && nmT(x.title) === oldT) x.title = v.title.trim(); });
     w.title = v.title.trim(); w.kind = normKind(v.kind); w.targetMae = v.kind === "개정" ? maeNum(v.newMae) : maeNum(v.target);
     w.due = v.due || ""; w.doneDue = v.doneDue || "";
     if(v.kind === "개정"){
@@ -4765,22 +4808,30 @@ function shiftUnit(m, dir){
 /* 작품 완성 — 퇴고를 마치고 출판사에 보내는 날. 컴파일 글자 수를 받고, 본문은 파일로 내려받은 뒤 비운다 */
 function finishWork(w){
   if(isBox(w)){ toast("글상자는 완성하는 작품이 아닙니다"); return; }
-  var us = unitsOf(w), all = allOf(w);
-  if(S.typ && all.some(function(m){ return m.id === S.typ.id; })){ toast("이 작품의 타이핑을 마친 뒤에 완성할 수 있습니다"); return; }
-  if(S.sess && all.some(function(m){ return m.id === S.sess.id; })){ toast("이 작품의 몰입이 끝난 뒤에 완성할 수 있습니다"); return; }
+  /* 본고 완성은 그 글의 초고도 함께 닫는다(2026년 12월 2일) — 초고는 본고가 끝날 때까지 글감을 받는 자리다 */
+  var sd = isRewrite(w) ? sibOf(w, "초고", true) : null, allD = sd ? allOf(sd) : [];
+  var us = unitsOf(w), all = allOf(w), both = all.concat(allD);
+  if(S.typ && both.some(function(m){ return m.id === S.typ.id; })){ toast("이 작품의 타이핑을 마친 뒤에 완성할 수 있습니다"); return; }
+  if(S.sess && both.some(function(m){ return m.id === S.sess.id; })){ toast("이 작품의 몰입이 끝난 뒤에 완성할 수 있습니다"); return; }
   if((isNovel(w) || mergesDraft(w)) && !w.draftAt && !confirm("아직 초고 완성을 누르지 않았습니다. 그래도 작품을 완성할까요?")) return;
   var left = us.filter(function(m){ return !finished(m); });
   if(left.length && !confirm("아직 완성하지 않은 원고가 " + left.length + "개 있습니다. 그래도 작품을 완성할까요?\n그 원고들은 그대로 둡니다.")) return;
   var sum = workChars(w);
-  var v = prompt("'" + w.title + "'을 완성합니다. 오늘을 완성한 날로 적습니다.\n컴파일한 원고의 최종 글자 수(공백 포함)를 적어주세요. 원고들의 글자 수를 더한 값을 채워두었습니다.", String(sum));
+  var v = prompt("'" + w.title + "'을 완성합니다. 오늘을 완성한 날로 적습니다." + (sd ? "\n이 글의 초고도 함께 닫습니다(글감을 더 받지 않습니다)." : "") + "\n컴파일한 원고의 최종 글자 수(공백 포함)를 적어주세요. 원고들의 글자 수를 더한 값을 채워두었습니다.", String(sum));
   if(v === null) return;
   var n = parseInt(String(v).replace(/[^0-9]/g, ""), 10);
   if(!(n > 0)){ toast("글자 수를 숫자로 적어주세요"); return; }
   w.finishedAt = Date.now(); w.finalChars = n; w.sumChars = sum;
   if(curRev(w)) curRev(w).doneAt = w.finishedAt;   /* 열린 개정 회차도 함께 마친다 */
   all.forEach(function(m){ cloudDrop(m.id); });
+  if(sd){   /* 초고 — 글자 수는 묻지 않고 원고들을 더한 값으로. closedBy: 본고의 완성을 취소하면 함께 돌아온다 */
+    var sc = workChars(sd);
+    sd.finishedAt = w.finishedAt; sd.finalChars = sc; sd.sumChars = sc; sd.closedBy = w.id;
+    if(curRev(sd)) curRev(sd).doneAt = w.finishedAt;
+    allD.forEach(function(m){ cloudDrop(m.id); });
+  }
   save(); shareWorks(); renderHead(); renderWrite(); renderList();
-  toast("작품을 완성했습니다 · " + fmt(n) + "자 · " + mae(n) + "매");
+  toast((sd ? "글을 완성했습니다 · 초고도 닫았습니다 · " : "작품을 완성했습니다 · ") + fmt(n) + "자 · " + mae(n) + "매");
   /* 작품을 마치면 본문이 필요 없다 — 한 번 더 묻는다. 두었다가 원고 탭에서 비울 수도 있다 */
   if(us.some(function(m){ return m.text.trim(); })){
     setTimeout(function(){
@@ -5252,6 +5303,20 @@ function renderList(){
   function last(w){ return unitsOf(w).reduce(function(a, m){ return Math.max(a, m.editedAt || m.createdAt || 0); }, w.createdAt || 0); }
   var open = S.works.filter(function(w){ return !workDone(w); }).sort(function(a, b){ return last(b) - last(a); });
   var done = S.works.filter(workDone).sort(function(a, b){ return b.finishedAt - a.finishedAt; });
+  /* 같은 글의 본고와 초고는 나란히(2026년 12월 2일) — 본고가 위, 초고가 바로 아래. 글의 자리는 둘 가운데 나중에 손본 쪽을 따른다 */
+  bindPieces(S.works);
+  var sibMark = {}, seenP = {}, rkK = { "본고":0, "초고":1, "개정":2 };
+  open = (function(){
+    var out = [];
+    open.forEach(function(w){
+      if(!w.pid || isBox(w)){ out.push(w); return; }
+      if(seenP[w.pid]) return; seenP[w.pid] = 1;
+      open.filter(function(x){ return x.pid === w.pid && !isBox(x); })
+        .sort(function(a, b){ return rkK[normKind(a.kind)] - rkK[normKind(b.kind)]; })
+        .forEach(function(x, i){ if(i > 0) sibMark[x.id] = 1; out.push(x); });
+    });
+    return out;
+  })();
 
   function actBar(parent){
     var a = document.createElement("div"); a.className = "acts";
@@ -5414,7 +5479,7 @@ function renderList(){
 
   function workBlock(w){
     var us = unitsOf(w), dn = workDone(w), fw = wkFolded(w);
-    var sec = document.createElement("section"); sec.className = "wk" + (dn ? " done" : "") + (fw ? " folded" : "");
+    var sec = document.createElement("section"); sec.className = "wk" + (dn ? " done" : "") + (fw ? " folded" : "") + (sibMark[w.id] ? " sib" : "");
     var head = document.createElement("div"); head.className = "wk-head";
     head.appendChild(foldMark(fw));
     foldable(head, fw, function(){ S.fold.w[w.id] = !fw; save(); renderList(); }, "작품");
@@ -5439,6 +5504,7 @@ function renderList(){
     }
     if(w.draftAt) mt.push(dayText(w.draftAt) + " 초고 완성");
     if(dn) mt.push(dayText(w.finishedAt) + " 작품 완성");
+    if(!dn && !isBox(w) && !isRevision(w) && normKind(w.kind) === "초고" && sibOf(w, "본고", true)) mt.push("본고를 완성하면 함께 닫힙니다");
     var meta = document.createElement("div"); meta.className = "wk-meta"; meta.textContent = mt.join(" · ");
     sec.appendChild(meta);
     /* 개정 회차 — 지금 회차의 쪽수, 없으면 마지막 회차를 마친 것 */
@@ -5476,7 +5542,11 @@ function renderList(){
         else act("초고 완성", function(){ finishDraft(w); });
       }
       if(!isBox(w)){   /* 글상자는 완성하거나 지우는 작품이 아니다 */
-        act(isRevision(w) ? "작품 완성" : normKind(w.kind) + " 완성", function(){ finishWork(w); });   /* 초고 완성 · 본고 완성 — 그 단계를 마치고 목록에서 내린다(2026년 12월 1일) */
+        /* 2026년 12월 2일 — 본고가 열려 있는 글의 초고에는 완성 단추가 없다(본고 완성이 함께 닫는다).
+           본고가 없는 초고(전부터 있던 작품)에는 '본고 열기'와, 전처럼 '초고 완성'이 남는다 — 타이핑에서 다 쓴 옛 작품을 닫을 길 */
+        var isD = !isRevision(w) && normKind(w.kind) === "초고", sB = isD ? sibOf(w, "본고", true) : null;
+        if(isD && !sB) act("본고 열기", function(){ openBon(w); });
+        if(!sB) act(isRevision(w) ? "작품 완성" : normKind(w.kind) + " 완성", function(){ finishWork(w); });
         act("작품 지우기", function(){ deleteWork(w); });
       }
     }else{
@@ -5487,8 +5557,14 @@ function renderList(){
       act("완성 취소", function(){
         var cl = us.some(function(m){ return m.cleared; });
         if(!confirm("'" + w.title + "'의 작품 완성을 취소합니다." + (cl ? "\n본문을 비운 원고는 비어 있는 채로 돌아옵니다. 스크리브너에서 다시 보내면 비우기 전 분량에서 이어 셉니다." : ""))) return;
-        w.finishedAt = null; w.finalChars = null; w.sumChars = null;
+        w.finishedAt = null; w.finalChars = null; w.sumChars = null; delete w.closedBy;
         allOf(w).forEach(function(m){ if(!m.folded) m.dirty = true; });
+        /* 본고와 함께 닫힌 초고도 함께 돌아온다(2026년 12월 2일) */
+        S.works.forEach(function(x){
+          if(x.closedBy !== w.id) return;
+          x.finishedAt = null; x.finalChars = null; x.sumChars = null; delete x.closedBy;
+          allOf(x).forEach(function(m){ if(!m.folded) m.dirty = true; });
+        });
         save(); shareWorks(); flush(); renderHead(); renderList();
       });
     }
