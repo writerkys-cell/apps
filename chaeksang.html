@@ -22,8 +22,9 @@
   기기마다 열리는 문: 아이폰은 프리, 아이패드는 프리 · 초고, 맥은 전부.
   줄은 방점의 할 일(쓰는 일의 태그와 프리 태그) 가운데 **같은 글의 타이핑 작품을 건 것끼리** 묶는다 — 타이핑의 글 표(w.pid), 표가 없으면 같은 이름.
   제목을 누르면(또는 주소 #일=<방점의 일 id> · #글=<이름>) 그 글만 띄운다: 문, 프리의 문제 목록, 새 프리, 끝낸 프리.
-  · 저장소가 없다. 방점(bangjeom.state) · 타이핑(taiping-v1) · 타자기(타자기.v1)를 읽기만 한다. 끝내는 것은 방점에서 한다.
-    **적는 곳은 하나뿐이다 — 새 프리를 방점의 받은편지함(bangjeom.in)에 넣는다**(타이핑의 「새 프리」와 같은 길. 방점이 가져가 목록에 넣는다).
+  · 저장소가 없다. 방점(bangjeom.state) · 타이핑(taiping-v1) · 타자기(타자기.v1)를 읽기만 한다.
+    **적는 곳은 하나뿐이다 — 방점의 받은편지함(bangjeom.in).** 새 프리를 넣고(타이핑의 「새 프리」와 같은 길), 프리의 끝과 지움을 부탁한다. 실제로 넣고 끝내고 지우는 것은 방점이 한다.
+  · 프리 문은 글을 걸지 않은 줄에만 있다(2026년 12월 2일). 글을 건 줄에서는 「새 프리」로 그때그때 만들고, 프리 목록의 줄마다 끝과 지움이 있다.
   · 방점을 열지 않은 기기를 위해 방점의 표(bangjeom)를 한 번 읽어 본다(읽기만, 이 브라우저의 방점 설정에 적힌 연결로). 판이 더 새것이면 화면에만 쓴다.
   · 주소와 열쇠는 이 파일에 없다.
 -->
@@ -67,6 +68,12 @@ li.one.hold .g-t{color:var(--ink-2)}
 .g-n{font-size:13.5px;color:var(--ink-3);margin:8px 0;line-height:1.6}
 ul.fl{list-style:none;margin:0;padding:0;border:0}
 ul.fl li{display:block;padding:10px 0;border-bottom:1px solid var(--line);font-family:var(--serif);font-size:17px;line-height:1.5}
+ul.fl li{display:flex;align-items:baseline;gap:10px}
+ul.fl li .fl-t{flex:1;min-width:0}
+ul.fl li .fl-b{flex:none;display:flex;gap:4px}
+ul.fl li .fl-b button{font:inherit;font-family:var(--ui);font-size:13px;padding:5px 9px;border:1px solid var(--line);border-radius:7px;background:transparent;color:var(--ink-2);cursor:pointer}
+ul.fl li .fl-b button:hover{border-color:var(--ink-2);color:var(--ink)}
+ul.fl li .fl-b button[data-act="del"]{border-color:transparent;color:var(--ink-3)}
 ul.fl li a{color:var(--free);text-decoration:none;cursor:pointer;word-break:keep-all;overflow-wrap:anywhere}
 ul.fl li a:hover{text-decoration:underline}
 ul.fl small{font-family:var(--ui);color:var(--ink-3);font-size:12px;margin-left:4px}
@@ -161,6 +168,24 @@ function inboxFrees(){
   const a = lsJson(IN_KEY);
   return (Array.isArray(a) ? a : []).filter(x => x && x.kind === 'free' && nm(x.text))
     .map(x => ({id:'ln' + x.id, text:nm(x.text), kind:'free', done:false, pending:true, ref:x.ref && x.ref.id ? {id:String(x.ref.id), name:String(x.ref.name || '')} : null}));
+}
+
+/* 끝·지움(2026년 12월 2일, 작가가 정함) — 책상은 방점의 목록을 고치지 않는다. 받은편지함에 {act:'done'|'del', target:<프리 일의 id>}를 넣어 부탁하고,
+   끝내고 지우는 것은 방점이 한다(끝이면 쓰기 일의 페이지에도 방점이 적는다). 방점이 가져가기 전에는 그 줄에 "끝내는 중" · "지우는 중"으로 보인다 */
+function inboxActs(){
+  const a = lsJson(IN_KEY), o = {};
+  (Array.isArray(a) ? a : []).forEach(x => { if(x && x.act && x.target) o[String(x.target)] = x.act; });
+  return o;
+}
+function askFree(id, act, text){
+  let arr = lsJson(IN_KEY); if(!Array.isArray(arr)) arr = [];
+  /* 방점이 아직 가져가지 않은 새 프리를 지우는 것이면 — 받은편지함에서 그 줄을 빼면 된다 */
+  const k = act === 'del' ? arr.findIndex(x => x && !x.act && 'ln' + x.id === id) : -1;
+  if(k >= 0) arr.splice(k, 1);
+  else arr.push({id:'ca' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), act, target:id, origin:'chaeksang', created_at:Date.now()});
+  try{ localStorage.setItem(IN_KEY, JSON.stringify(arr)); }catch(e){ toast('방점에 넣지 못했습니다'); return; }
+  toast(k >= 0 ? `「${text}」를 지웠습니다` : act === 'done' ? `「${text}」를 끝냅니다 · 방점이 열리면 끝낸 일로 옮기고 쓰기 일의 페이지에 적습니다` : `「${text}」를 지웁니다 · 방점이 열리면 목록에서 지웁니다`);
+  render();
 }
 
 /* ── 곁들여 보이는 것: 타자기의 그 글 종이, 타이핑의 작품 ── */
@@ -286,7 +311,9 @@ function openApp(url, app){
   try{ w.focus(); }catch(e){}
 }
 let ROWS = [], TP_OK = false;
-const doorsOf = r => DOORS.filter(sg => sg !== '개정' || !!r.st['개정'] || !!r.rev);
+/* 프리 문은 글을 걸지 않은 줄에만 남는다(2026년 12월 2일, 작가가 정함) — 글을 건 줄에서는 프리를 그때그때 「새 프리」로 만들고,
+   문제 없이 쓰는 종이는 새 글을 걸 때 방점이 만들어 주는 「<이름>(첫 스케치)」가 맡는다. 개정 문은 열어 둔 글에만 */
+const doorsOf = r => DOORS.filter(sg => sg === '프리' ? r.solo : (sg !== '개정' || !!r.st['개정'] || !!r.rev));
 function go(key, door, freeId){
   const r = ROWS.find(x => x.key === key);
   if(!r){ toast('방점에서 사라진 일입니다'); render(); return; }
@@ -356,19 +383,27 @@ function doorsHtml(r){
     return `<button type="button" class="door ${CLS[sg]}${fin ? ' fin' : ''}" data-row="${esc(r.key)}" data-door="${sg}" title="${TIP[sg]}${fin ? ' · 완성한 작품입니다' : ''}">${sg}</button>`;
   }).join('');
 }
-const freeLine = (r, t) => { const d = freeDoc(t), n = d ? liveLen(d) : 0;
-  return `<li><a href="#" data-row="${esc(r.key)}" data-door="프리" data-free="${esc(t.id)}" title="타자기에서 이 문제의 종이를 엽니다">${esc(nm(t.text))}</a>${n ? ` <small>${n.toLocaleString()}자</small>` : ''}${t.pending ? ' <small>방점에 넣는 중</small>' : ''}</li>`; };
+let ACTS = {};   // 받은편지함에 넣어 두고 방점이 아직 하지 않은 끝·지움 — 프리 일의 id → 'done' | 'del'
+const freeLine = (r, t, done) => { const d = freeDoc(t), n = d ? liveLen(d) : 0, act = done ? '' : ACTS[t.id];
+  return `<li><span class="fl-t"><a href="#" data-row="${esc(r.key)}" data-door="프리" data-free="${esc(t.id)}" title="타자기에서 이 문제의 종이를 엽니다">${esc(nm(t.text))}</a>${n ? ` <small>${n.toLocaleString()}자</small>` : ''}${t.pending && !act ? ' <small>방점에 넣는 중</small>' : ''}${act ? ` <small>${act === 'done' ? '끝내는 중' : '지우는 중'}</small>` : ''}</span>${done || act ? ''
+    : `<span class="fl-b"><button type="button" data-act="done" data-id="${esc(t.id)}" title="문제가 풀렸으면 끝 — 쓰기 일의 페이지에 한 줄 적힙니다">끝</button><button type="button" data-act="del" data-id="${esc(t.id)}" title="잘못 만든 프리를 지웁니다(타자기의 종이는 남습니다)">지움</button></span>`}</li>`; };
+/* 예전 프리 문으로 쓴 종이 — 이 글의 쓰는 일에 붙은 타자기 종이에 글이 있으면 목록에 한 줄로 남긴다(프리 문을 뺐어도 그 글을 잃지 않게) */
+function oldPaper(r){
+  if(r.solo || !r.main) return '';
+  const db = lsJson('타자기.v1'), d = ((db && db.docs) || []).find(x => x && x.bj === r.main.id), n = d ? liveLen(d) : 0;
+  return n ? `<li><span class="fl-t"><a href="#" data-row="${esc(r.key)}" data-door="프리" data-free="${esc(r.main.id)}" title="전에 프리 단추로 열던 이 글의 종이입니다">이 글의 종이</a> <small>${n.toLocaleString()}자</small></span></li>` : '';
+}
 function renderOne(r){
   const can = !r.solo && r.ref;
   $('#list').innerHTML = `<li class="one${r.hold ? ' hold' : ''}">
     <h2 class="g-t">${esc(r.name)}</h2>
     <span class="sub">${subOf(r)}</span>
-    <span class="doors big">${doorsHtml(r)}</span>
+    ${doorsOf(r).length ? `<span class="doors big">${doorsHtml(r)}</span>` : ''}
     <h3 class="g-h">프리 <small>문제 하나에 종이 하나</small></h3>
-    ${r.free.length ? `<ul class="fl">${r.free.map(t => freeLine(r, t)).join('')}</ul>` : '<p class="g-n">아직 적어 둔 문제가 없습니다.</p>'}
+    ${r.free.length || oldPaper(r) ? `<ul class="fl">${r.free.map(t => freeLine(r, t)).join('')}${oldPaper(r)}</ul>` : '<p class="g-n">아직 적어 둔 문제가 없습니다.</p>'}
     ${can ? `<form class="nf" data-row="${esc(r.key)}"><input type="text" name="q" autocomplete="off" placeholder="새 프리 — 풀 문제를 한 줄로" aria-label="새 프리의 문제"><button type="submit">프리 시작</button></form>`
           : '<p class="g-n">작품을 걸지 않은 일이라 새 프리를 이 글에 걸 수 없습니다. 방점에서 작품을 걸어 주세요.</p>'}
-    ${r.freeDone.length ? `<details class="fd"><summary>끝낸 프리 ${r.freeDone.length}</summary><ul class="fl">${r.freeDone.slice(0, 60).map(t => freeLine(r, t)).join('')}</ul></details>` : ''}
+    ${r.freeDone.length ? `<details class="fd"><summary>끝낸 프리 ${r.freeDone.length}</summary><ul class="fl">${r.freeDone.slice(0, 60).map(t => freeLine(r, t, true)).join('')}</ul></details>` : ''}
   </li>`;
 }
 function render(){
@@ -378,6 +413,7 @@ function render(){
   const got = {}; all.forEach(t => { if(t && t.id) got[t.id] = 1; });
   inboxFrees().forEach(t => { if(!got[t.id]) live.push(t); });
   const doneFrees = all.filter(t => isLive(t) && t.done && t.kind === 'free');
+  ACTS = inboxActs();
   const R = rowsOf(live, doneFrees); ROWS = R.rows; TP_OK = R.tpOk;
   const f = focusRow(), box = $('#list');
   document.body.classList.toggle('single', !!(f.on && f.r));
@@ -399,6 +435,11 @@ function render(){
 $('#list').addEventListener('click', e => {
   const o = e.target.closest('[data-open]');
   if(o){ e.preventDefault(); const r = ROWS.find(x => x.key === o.dataset.open); if(r){ const t0 = r.main || r.tasks[0]; location.hash = t0 ? enc('일') + '=' + enc(t0.id) : enc('글') + '=' + enc(r.name); } return; }
+  const ac = e.target.closest('[data-act]');
+  if(ac){ e.preventDefault();
+    const id = ac.dataset.id, t = ROWS.reduce((f, r) => f || r.free.find(x => x.id === id), null); if(!t) return;
+    if(ac.dataset.act === 'del' && !confirm(`「${nm(t.text)}」\n\n이 프리를 지웁니까? 되돌릴 수 없습니다(타자기의 종이는 남습니다).`)) return;
+    askFree(id, ac.dataset.act, nm(t.text)); return; }
   const b = e.target.closest('[data-door]'); if(!b) return;
   e.preventDefault(); go(b.dataset.row, b.dataset.door, b.dataset.free || '');
 });
