@@ -256,8 +256,9 @@ dialog.led::backdrop{background:rgba(21,59,52,.6)}
         <p>쉼표로 나눠 적습니다. 기타의 일은 처음 표를 끊을 때 이 가운데 하나를 고르고, 전체 장부에서 종류별 1시간 값을 견줍니다. 이미 정한 일의 종류는 바뀌지 않습니다.</p>
         <h3>단축어</h3>
         <label class="ln">개찰할 때 <input id="scGo" type="text" autocomplete="off"></label>
+        <label class="ln">끝낼 때 <input id="scEnd" type="text" autocomplete="off"></label>
         <label class="ln">일찍 끝낼 때 <input id="scStop" type="text" autocomplete="off"></label>
-        <p>개찰하면 표의 분을 단축어 입력으로 넘깁니다. 이름을 비우면 부르지 않습니다. 이름은 이 기기에만 적어 둡니다.</p>
+        <p>개찰하면 표의 분을 단축어 입력으로 넘깁니다(타이머와 집중 모드). 시간을 채우고 「끝」을 누르면 ‘끝낼 때’의 단축어를 부릅니다(집중 모드 풀기). 일찍 끝내면 ‘일찍 끝낼 때’의 단축어만 부릅니다. 이름을 비우면 부르지 않습니다. 이름은 이 기기에만 적어 둡니다.</p>
         <h3>소리</h3>
         <label><input id="snd" type="checkbox"> 발권할 때와 끝낼 때 소리를 냅니다</label>
         <h3>기기 사이 맞추기</h3>
@@ -308,7 +309,7 @@ create policy "anon edit"  on ticket for update using (true) with check (true);<
        W    {장부 이름: {genre, kind, pay:{id:{id,amt,at,del}}, fin, at}}  종류·갈래·받은 돈(한 줄씩 더한다)·완성 표시. 맞춘다
             kind는 할일의 갈래(rev 개정·lecture 강연·etc 기타. 글쓰기는 없음). 표의 work는 장부 이름, src는 방점의 일 이름, kind는 갈래(글쓰기는 write)
        cur  지금 나와 있는 표                         이 기기에만
-       dev  {sc:{go,stop}, snd, sel, bj:{url,key,list}}  이 기기에만
+       dev  {sc:{go,end,stop}, snd, sel, bj:{url,key,list}}  이 기기에만
    · 기기 사이 맞추기: Supabase 표 ticket의 한 줄(id 'main')에 {cfg, T, W}. 연결은 같은 브라우저의 방점 설정(bangjeom.cfg)을 빌린다.
      주소와 열쇠는 파일에 없다. 받아서 합친 뒤(표와 받은 돈의 줄은 합집합, 작품·권종은 나중 것) 다르면 올린다 */
 const $ = s => document.querySelector(s);
@@ -328,14 +329,14 @@ const etcList = () => Array.isArray(S.cfg.etc) && S.cfg.etc.length ? S.cfg.etc :
 const ledgerOf = (kind, name) => kind === 'rev' && !/개정/.test(name) ? name + ' 개정판' : name;
 
 const KEY = 'ticket.v1';
-const blank = () => ({ v:1, cfg:{ mins:[5,20,40], at:0 }, T:{}, W:{}, cur:null, dev:{ sc:{ go:'티켓', stop:'끄기' }, snd:true, sel:{} } });
+const blank = () => ({ v:1, cfg:{ mins:[5,20,40], at:0 }, T:{}, W:{}, cur:null, dev:{ sc:{ go:'티켓', end:'티켓끝', stop:'끄기' }, snd:true, sel:{} } });
 let S = blank();
 function load(){
   const p = lsJson(KEY), b = blank();
   if (!p || typeof p !== 'object'){ S = b; return; }
   S = Object.assign(b, p);
   S.dev = Object.assign(blank().dev, p.dev || {});
-  S.dev.sc = Object.assign({ go:'티켓', stop:'끄기' }, (p.dev || {}).sc || {});
+  S.dev.sc = Object.assign({ go:'티켓', end:'티켓끝', stop:'끄기' }, (p.dev || {}).sc || {});
   S.dev.sel = S.dev.sel || {};
   if (!S.cfg || !Array.isArray(S.cfg.mins) || S.cfg.mins.length !== 3) S.cfg = blank().cfg;
   S.T = S.T || {}; S.W = S.W || {};
@@ -754,7 +755,9 @@ function finish(valid, why){
   const c = S.cur;
   c.end = Date.now(); c.state = 'done'; c.valid = valid; c.why = why || ''; c.used = Math.max(1, Math.round((c.end - c.at) / 60000));
   save(); draw(valid ? 'punch' : 'stamp'); play(valid ? 'punch' : 'stamp');
-  if (!valid){ const r = runSc('stop'); if (r) toast(`단축어 ‘${r}’를 불렀습니다. 기기 타이머는 시계 앱에서 끄세요.`); }
+  /* 끝낼 때의 단축어(2026년 12월 2일, 작가가 정함): 개찰할 때 타이머와 함께 건 집중 모드를 푼다. 유효하게 끝내면 ‘티켓끝’, 일찍 끝내면 ‘끄기’(타이머를 끈다) — 한 번에 하나만 부를 수 있다 */
+  const r = runSc(valid ? 'end' : 'stop');
+  if (r) toast(valid ? `단축어 ‘${r}’을 불렀습니다.` : `단축어 ‘${r}’를 불렀습니다. 기기 타이머는 시계 앱에서 끄세요.`);
 }
 function file(){
   const c = S.cur; if (!c || c.state !== 'done') return;
@@ -809,7 +812,7 @@ $('#ask').addEventListener('click', e => { if (e.target.id === 'ask') e.target.c
 document.addEventListener('input', e => {
   const t = e.target, d = S.dev.sel;
   if (t.id === 'own'){ const n = Math.round(+t.value); if (n >= 1 && n <= 180){ d.min = n; store(); document.querySelectorAll('#kMin .key').forEach(k => k.setAttribute('aria-pressed', String(+k.dataset.v === n))); lcd(); } }
-  else if (t.id === 'scGo' || t.id === 'scStop'){ S.dev.sc[t.id === 'scGo' ? 'go' : 'stop'] = nm(t.value); store(); }
+  else if (t.id === 'scGo' || t.id === 'scEnd' || t.id === 'scStop'){ S.dev.sc[{ scGo:'go', scEnd:'end', scStop:'stop' }[t.id]] = nm(t.value); store(); }
   else if (t.id === 'snd'){ S.dev.snd = t.checked; store(); }
   else if (/^bj(Url|Key|List)$/.test(t.id)){ S.dev.bj = S.dev.bj || {}; S.dev.bj[t.id.slice(2).toLowerCase()] = nm(t.value); store(); }
 });
@@ -828,7 +831,7 @@ document.addEventListener('change', e => {
     setInputs();
   }
 });
-function setInputs(){ S.cfg.mins.forEach((m, i) => $('#m' + i).value = m); $('#etcList').value = etcList().join(', '); $('#scGo').value = S.dev.sc.go; $('#scStop').value = S.dev.sc.stop; $('#snd').checked = !!S.dev.snd; const b = S.dev.bj || {}; $('#bjUrl').value = b.url || ''; $('#bjKey').value = b.key || ''; $('#bjList').value = b.list || ''; }
+function setInputs(){ S.cfg.mins.forEach((m, i) => $('#m' + i).value = m); $('#etcList').value = etcList().join(', '); $('#scGo').value = S.dev.sc.go; $('#scEnd').value = S.dev.sc.end; $('#scStop').value = S.dev.sc.stop; $('#snd').checked = !!S.dev.snd; const b = S.dev.bj || {}; $('#bjUrl').value = b.url || ''; $('#bjKey').value = b.key || ''; $('#bjList').value = b.list || ''; }
 
 /* 시간은 개찰한 시각에서 잰다 — 창을 닫았다 열어도, 화면이 꺼졌다 켜져도 이어진다 */
 setInterval(() => {
