@@ -390,7 +390,7 @@ html{scroll-padding-top:var(--stickH,7rem)}
     <span id="tCount"></span>
   </div>
   <div id="tTools">
-    <div id="tWorkRow"><label for="tWork">보태기 작품</label><select id="tWork"></select><span id="tWorkNote"></span></div>
+    <div id="tWorkRow"><label for="tWork">타이핑 작품</label><select id="tWork"></select><span id="tWorkNote"></span></div>
     <span id="tZoom" style="margin-left:auto"><button id="zOut" title="원고 글자 작게 · ⌃−">가−</button><span id="zPct"></span><button id="zIn" title="원고 글자 크게 · ⌃=">가+</button></span>
     <button class="tBtn" id="tNovel" title="이 씬의 떠들기를 모델 문장의 문체로 소설화 — 복사하고 클로드를 엽니다">소설화</button>
     <button class="tBtn" id="tDraft" title="클로드가 소설화해 준 초안을 붙여 둡니다 — 최종 문장을 넣을 때 얼마나 다듬었는지 재고, 다음 소설화의 짝에 함께 붙습니다">초안</button>
@@ -713,7 +713,7 @@ var CUR = load("cur", null);            /* 열어 둔 씬 */
 var W_CUR = load("curWork", null);      /* 열어 둔 작품(보태기 작품 id) — 씬이 열려 있지 않을 때 작품 화면 */
 /* 씬 → 보태기 작품. 씬을 지워도 남겨 둔다 — 보태기가 이 표를 보고 떠들기 시간을 작품의 1매당 시간에 나란히 넣는다 */
 var LINKS = load("links", { map:{}, _at:0 });
-var WORKS = [];                          /* 보태기가 올린 작품 목록(끝나지 않은 것) */
+var WORKS = [];                          /* 타이핑이 올린 작품 목록(끝나지 않은 것. 전에는 보태기가 올렸다) — 이름을 찾는 데는 모두, 고르는 목록에는 본고만(pickable) */
 /* 작품 → 클로드에게 줄 지시문. 기본값과 같으면 지운다 */
 var PROMPTS = load("prompts", { map:{}, _at:0 });
 /* 작품 → 시놉시스 { text, at, hist:[{text,at}] } — 이전 판을 SYN_KEEP개까지 남긴다 */
@@ -861,13 +861,18 @@ function confOut(){
   return o;
 }
 
-/* ---------- 보태기 작품 ---------- */
+/* ---------- 타이핑 작품(전에는 보태기 작품) ---------- */
+/* 고르는 목록에는 본고 작품만 낸다(2026년 12월 2일, 작가가 정함) — 초고와 개정은 뺀다. 이미 이어 둔 씬의 이음은 건드리지 않는다 */
+function pickable(w){ return !!w && w.kind === "본고"; }
 function loadWorks(){
   if(!sbOn()) return;
   sb("botaegi_kv?select=data&id=eq.works").then(function(r){ return r.ok ? r.json() : null; }).then(function(rows){
     if(!rows) return;
     var d = rows[0] && rows[0].data;
     WORKS = Array.isArray(d) ? d.filter(function(w){ return w && w.id && w.title; }) : [];
+    var fixed = false;
+    WORKS.forEach(function(w){ var x = WSTATE.map[w.id]; if(x && x.open && x.name !== w.title){ x.name = w.title; fixed = true; } });
+    if(fixed) wsSave();
     if(cur()) renderWork(); else renderAll();
   }).catch(function(){});
 }
@@ -877,11 +882,14 @@ function renderWork(){
   sel.innerHTML = "";
   function opt(v, label){ var o = document.createElement("option"); o.value = v; o.textContent = label; sel.appendChild(o); }
   opt("", "잇지 않음");
-  WORKS.forEach(function(w){ opt(w.id, w.title + (w.kind ? " · " + w.kind : "")); });
+  WORKS.filter(pickable).forEach(function(w){ opt(w.id, w.title + (w.kind ? " · " + w.kind : "")); });
   var l = LINKS.map[t.id];
-  if(l && l.work_id && !WORKS.some(function(w){ return w.id === l.work_id; })) opt(l.work_id, (l.work_title || "작품") + " · 완성했거나 목록에 없음");
+  if(l && l.work_id && !WORKS.some(function(w){ return pickable(w) && w.id === l.work_id; })){
+    var lw = WORKS.filter(function(w){ return w.id === l.work_id; })[0];   /* 본고가 아닌 작품(초고·개정)에 이어 둔 씬 — 이음은 그대로 보인다 */
+    opt(l.work_id, lw ? lw.title + (lw.kind ? " · " + lw.kind : "") : (l.work_title || "작품") + " · 완성했거나 목록에 없음");
+  }
   sel.value = l && l.work_id ? l.work_id : "";
-  $("tWorkNote").textContent = l && l.work_id ? "이 씬의 몰입 시간이 이 작품의 1매당 시간 옆에 '떠들기까지'로 들어갑니다" : (WORKS.length ? "" : "보태기 작품 목록을 불러오지 못했습니다");
+  $("tWorkNote").textContent = l && l.work_id ? "이 씬의 몰입 시간이 이 작품의 1매당 시간 옆에 '떠들기까지'로 들어갑니다" : (WORKS.length ? "" : "타이핑 작품 목록을 불러오지 못했습니다");
 }
 function setWork(t, wid){
   if(wid){
@@ -891,7 +899,7 @@ function setWork(t, wid){
   }else delete LINKS.map[t.id];
   LINKS._at = Date.now(); LINKS._dirty = true; keep("links", LINKS);
   schedulePush(); renderWork();
-  toast(wid ? "보태기 작품과 이었습니다" : "잇지 않습니다");
+  toast(wid ? "타이핑 작품과 이었습니다" : "잇지 않습니다");
 }
 
 /* ---------- 씬 ---------- */
@@ -907,7 +915,8 @@ function cur(){ return CUR && TOPICS[CUR] ? TOPICS[CUR] : null; }
 function workName(wid){
   var w = WORKS.filter(function(x){ return x.id === wid; })[0]; if(w) return w.title;
   for(var k in LINKS.map){ var l = LINKS.map[k]; if(l && l.work_id === wid && l.work_title) return l.work_title; }
-  var sy = SYNS.map[wid]; return sy && sy.name ? sy.name : "작품";
+  var sy = SYNS.map[wid]; if(sy && sy.name) return sy.name;
+  var ws = WSTATE.map[wid]; return ws && ws.name ? ws.name : "작품";
 }
 /* 작품에 나온 인물 모두 — 보관한 씬까지, 씬을 만든 순서대로 처음 나온 순서. 같은 이름은 하나로 */
 function workCast(wid){
@@ -956,8 +965,21 @@ function go(id){
   window.scrollTo(0, 0);
 }
 /* 작품 화면으로. null이면 첫 화면 */
-function openWork(wid){
+/* 작품을 열면 아무것도 적지 않아도 첫 화면에 카드로 남는다(2026년 12월 2일, 작가가 정함) — WSTATE.map[작품id] = { open:연 때, name }.
+   끝난 작품의 표시({ done, name })와 같은 자리라 기기 사이에 함께 맞춰진다. name은 책상이 넘겨 준 이름(목록을 아직 못 받았을 때 쓴다) */
+function markOpen(wid, name){
+  if(!wid || WSTATE.map[wid]) return;
+  var w = WORKS.filter(function(x){ return x.id === wid; })[0];
+  WSTATE.map[wid] = { open:Date.now(), name: w ? w.title : (name || workName(wid)) }; wsSave();
+}
+function isBare(wid){ var sy = synOf(wid); return !workScenes(wid, true).length && !(sy && (sy.text || "").trim()); }   /* 씬도 시놉시스도 없는 작품 */
+function dropWork(wid){
+  var x = WSTATE.map[wid]; if(!x || x.done || !isBare(wid)) return;
+  delete WSTATE.map[wid]; wsSave(); renderAll(); toast("목록에서 내렸습니다");
+}
+function openWork(wid, name){
   if(synDirty() && !confirm("저장하지 않은 시놉시스가 있습니다. 그대로 나갈까요?")) return;
+  markOpen(wid, name);
   SYN_EDIT = false; synLine = null;
   W_CUR = wid || null; keep("curWork", W_CUR);
   CUR = null; keep("cur", null);
@@ -977,7 +999,8 @@ function topScene(){ var t = WSTATE.top && TOPICS[WSTATE.top]; return t && t.she
 function finishWork(wid){
   if(!wid) return;
   if(synDirty()){ toast("저장하지 않은 시놉시스가 있습니다 · 먼저 저장하세요", 3200); return; }
-  WSTATE.map[wid] = { done:Date.now(), name:workName(wid) }; wsSave();
+  var was = WSTATE.map[wid];
+  WSTATE.map[wid] = { done:Date.now(), name:workName(wid) }; if(was && was.open) WSTATE.map[wid].open = was.open; wsSave();
   var cand = workScenes(wid, true).filter(function(t){ return t.model && hasFinalText(t) && !t.shelf; });
   if(cand.length && confirm("이 작품에서 본보기로 표시한 씬 " + cand.length + "개를 본보기 모음에 넣을까요?\n\n" + cand.map(function(t){ return "· " + t.title; }).join("\n") + "\n\n모음에 든 씬은 다른 작품을 소설화할 때도 짝으로 붙을 수 있습니다. 나중에 씬마다 넣고 뺄 수도 있습니다.")){
     cand.forEach(function(t){ t.shelf = true; touch(t); });
@@ -986,7 +1009,9 @@ function finishWork(wid){
 }
 function reviveWork(wid){
   if(!wid || !WSTATE.map[wid]) return;
-  delete WSTATE.map[wid]; wsSave(); renderAll(); toast("작품을 되살렸습니다 · 모음에 든 씬은 그대로 남습니다", 3200);
+  var was = WSTATE.map[wid];
+  if(was.open) WSTATE.map[wid] = { open:was.open, name:was.name }; else delete WSTATE.map[wid];
+  wsSave(); renderAll(); toast("작품을 되살렸습니다 · 모음에 든 씬은 그대로 남습니다", 3200);
 }
 function toggleShelf(t){
   if(!hasFinalText(t)) return;
@@ -1022,9 +1047,14 @@ function workCard(wid){
   d.querySelector(".open").onclick = function(){ openWork(wid); };
   /* 보태기에서 완성해 목록에서 빠진 작품 — 옮기자고 한 번 권한다(목록을 불러왔을 때만) */
   if(!done && WORKS.length && !WORKS.some(function(w){ return w.id === wid; })){
-    var x = document.createElement("button"); x.className = "wdone"; x.textContent = "보태기에서 완성됨 · 끝난 작품으로 옮기기";
+    var x = document.createElement("button"); x.className = "wdone"; x.textContent = "타이핑에서 완성됨 · 끝난 작품으로 옮기기";
     x.onclick = function(){ finishWork(wid); };
     d.appendChild(x);
+  }
+  if(!done && WSTATE.map[wid] && WSTATE.map[wid].open && isBare(wid)){   /* 열기만 한 빈 작품 — 잘못 열었으면 내린다 */
+    var y = document.createElement("button"); y.className = "wdone"; y.textContent = "아직 적은 것이 없습니다 · 목록에서 내리기";
+    y.onclick = function(){ dropWork(wid); };
+    d.appendChild(y);
   }
   return d;
 }
@@ -1033,6 +1063,7 @@ function workIds(){
   var at = {};
   Object.keys(TOPICS).forEach(function(k){ var t = TOPICS[k], lk = LINKS.map[k]; if(lk && lk.work_id) at[lk.work_id] = Math.max(at[lk.work_id] || 0, t.updated || 0); });
   Object.keys(SYNS.map).forEach(function(k){ var sy = SYNS.map[k]; if(k && sy && (sy.text || "").trim()) at[k] = Math.max(at[k] || 0, sy.at || 0); });
+  Object.keys(WSTATE.map).forEach(function(k){ var x = WSTATE.map[k]; if(k && x && x.open) at[k] = Math.max(at[k] || 0, x.open); });   /* 열어 둔 작품 — 비어 있어도 */
   return Object.keys(at).sort(function(a, b){ return at[b] - at[a]; });
 }
 function topicRow(t, arch){
@@ -1222,7 +1253,7 @@ function renderHome(){
   var W = $("works"); W.innerHTML = "";
   var ids = workIds(), active = ids.filter(function(w){ return !isDone(w); }), doneIds = ids.filter(isDone);
   doneIds.sort(function(a, b){ return WSTATE.map[b].done - WSTATE.map[a].done; });
-  if(!active.length) W.innerHTML = '<div class="empty">' + (doneIds.length ? "쓰고 있는 작품이 없습니다." : "아직 작품이 없습니다.") + ' 아래에서 보태기 작품을 골라 열거나, 씬을 만들어 작품에 이으세요.</div>';
+  if(!active.length) W.innerHTML = '<div class="empty">' + (doneIds.length ? "쓰고 있는 작품이 없습니다." : "아직 작품이 없습니다.") + ' 아래에서 타이핑 작품을 골라 열거나, 씬을 만들어 작품에 이으세요.</div>';
   active.forEach(function(wid){ W.appendChild(workCard(wid)); });
   /* 본보기 모음 */
   var sh = shelfScenes(), topT = topScene();
@@ -1242,8 +1273,8 @@ function renderHome(){
   doneIds.forEach(function(wid){ DL.appendChild(workCard(wid)); });
   /* 새 작품 — 보태기 목록에서 아직 자료가 없는 것 */
   var nw = $("newWork"), keepW = nw.value; nw.innerHTML = "";
-  var o0 = document.createElement("option"); o0.value = ""; o0.textContent = WORKS.length ? "보태기 작품으로 새 작품 열기…" : "보태기 작품 목록을 불러오지 못했습니다"; nw.appendChild(o0);
-  WORKS.filter(function(w){ return ids.indexOf(w.id) < 0; }).forEach(function(w){ var o = document.createElement("option"); o.value = w.id; o.textContent = w.title + (w.kind ? " · " + w.kind : ""); nw.appendChild(o); });
+  var o0 = document.createElement("option"); o0.value = ""; o0.textContent = WORKS.length ? "타이핑 작품으로 새 작품 열기…" : "타이핑 작품 목록을 불러오지 못했습니다"; nw.appendChild(o0);
+  WORKS.filter(function(w){ return pickable(w) && ids.indexOf(w.id) < 0; }).forEach(function(w){ var o = document.createElement("option"); o.value = w.id; o.textContent = w.title + (w.kind ? " · " + w.kind : ""); nw.appendChild(o); });
   if(keepW && [].some.call(nw.options, function(o){ return o.value === keepW; })) nw.value = keepW;
   $("newWorkRow").hidden = nw.options.length < 2;
   /* 작품과 잇지 않은 씬 */
@@ -2580,7 +2611,21 @@ window.addEventListener("resize", function(){ document.querySelectorAll("#sheet 
 /* 설정의 기본 몰입 시간이 목록에 없으면 더한다 */
 (function(){ var mo = $("mins"); if(![].some.call(mo.options, function(o){ return o.value === String(CONF.focusMin); })){ var o = document.createElement("option"); o.value = String(CONF.focusMin); o.textContent = CONF.focusMin + "분"; mo.appendChild(o); } })();
 
+/* 책상의 「떠들기」가 넘긴 작품(2026년 12월 2일, 작가가 정함): 주소 끝의 #작품=<타이핑 작품 id>&이름=<제목> — 그 작품 화면을 연다. 받은 뒤 주소에서 지운다.
+   떠들기가 이미 떠 있으면 책상이 # 뒤만 바꾸므로 hashchange에서도 받는다 */
+function fromHash(){
+  var h = String(location.hash || "").replace(/^#/, ""); if(!h) return false;
+  var p = {};
+  h.split("&").forEach(function(kv){ var i = kv.indexOf("="); if(i < 0) return; try{ p[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1)); }catch(e){} });
+  var wid = p["작품"]; if(!wid) return false;
+  try{ history.replaceState(null, "", location.pathname + location.search); }catch(e){}
+  openWork(wid, String(p["이름"] || "").replace(/\s+/g, " ").trim());
+  return true;
+}
+window.addEventListener("hashchange", fromHash);
+
 renderAll();
+fromHash();
 if(cur()){ var tas = document.querySelectorAll("#sheet textarea"); if(tas.length) focusEnd(tas[tas.length-1]); }
 setInterval(tick, 500);
 pull(); loadWorks();
