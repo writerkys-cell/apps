@@ -2084,8 +2084,37 @@ function autoKnot(){
 
 /* ══════════ 상태 저장 · 그리기 ══════════ */
 let pushTimer = null;
+/* 프리 대장(2026년 12월 2일, 작가가 정함) — S.frees: {<일의 id>: {t: 제목, g: 건 글의 이름, w: 쓰기 일이면 1, d: 끝낸 때, x: 목록에서 사라진 때, a: 처음 적은 때}}.
+   타자기(typewriter)의 서랍이 이것을 **읽기만** 해서 종이를 글별로 묶고 "완료"를 붙인다. 종이는 일의 id(d.bj)나 제목으로 이 대장과 맞춘다.
+   끝낸 일은 매듭을 지으면 목록에서 빠지므로, 끝냈다는 사실은 여기에 남는다. 방점의 다른 자료처럼 기기 사이를 오간다.
+   · 프리 일 전부와, 글을 건 쓰기 일(그 일의 id에 붙은 옛 종이 — 책상의 「이 글의 종이」)을 적는다. 반복 일과 기록 사본(echo)은 빼고.
+   · 끝내면 d, 되살리면 d를 뗀다. 끝내지 않은 채 목록(과 미결함)에서 사라지면 x(지웠거나 태그를 바꿨다).
+   · 저장할 때마다 맞춘다(commit). 800개를 넘으면 닫힌 것(d·x)부터 오래된 차례로 버린다 */
+function syncFrees(){
+  const R = S.frees && typeof S.frees === 'object' && !Array.isArray(S.frees) ? S.frees : (S.frees = {});
+  const seen = {};
+  S.tasks.forEach(t => {
+    if(!t || !t.id || t.echo || t.rep || t.gam) return;
+    const isF = t.kind === 'free', isW = t.kind === 'write' && !!t.ref;
+    if(!isF && !isW) return;
+    seen[t.id] = 1;
+    const e = R[t.id] || (R[t.id] = {a:Date.now()});
+    e.t = nmS(t.text); e.g = t.ref ? nmS(t.ref.name) : '';
+    if(isW) e.w = 1; else delete e.w;
+    if(t.done){ if(!e.d) e.d = t.doneAt || now(); } else delete e.d;
+    delete e.x;
+  });
+  const pend = {}; (S.pend || []).forEach(x => { if(x && x.id) pend[x.id] = 1; });
+  Object.keys(R).forEach(id => { const e = R[id]; if(!seen[id] && !pend[id] && e && !e.d && !e.x) e.x = now(); });
+  const ks = Object.keys(R);
+  if(ks.length > 800){
+    const at = e => Date.parse(e.d || e.x || '') || e.a || 0;
+    ks.filter(id => R[id].d || R[id].x).sort((a, b) => at(R[a]) - at(R[b])).slice(0, ks.length - 800).forEach(id => { delete R[id]; });
+  }
+}
 function commit(local){
   S.updatedAt = now();
+  try{ syncFrees(); }catch(e){}
   LS.set('bangjeom.state', JSON.stringify(S));
   render();
   if(!local){
@@ -2114,6 +2143,7 @@ const grow = ta => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight
 function render(){
   if(rootDot()){ commit(); return; }        // 맨 위의 점이 옮겨졌으면 저장(서버에도)하고 다시 그린다. 두 번째에는 바뀔 것이 없다
   if(dropOldKeys() | fillKindUrls()) LS.set('bangjeom.state', JSON.stringify(S));
+  if(!S.frees){ try{ syncFrees(); LS.set('bangjeom.state', JSON.stringify(S)); }catch(e){} }   // 프리 대장을 처음 만든다(저장만 — 올리기는 다음 commit 때 함께)
   { const g = $('#btnGam'); if(g) g.textContent = S.tasks.some(isGam) ? '「글감 처리하기」 줄 없애기' : '「글감 처리하기」 줄 만들기'; }
   renderGoals();
   renderStage();

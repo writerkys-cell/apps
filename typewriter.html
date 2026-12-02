@@ -230,6 +230,17 @@ button:focus-visible{outline:2px solid var(--insert);outline-offset:2px}
 .doc .act button[data-tidy]:hover{color:var(--insert)}
 .doc .act button:hover{background:var(--desk-2);color:var(--ink)}
 .doc .act button.del:hover{color:var(--strike)}
+/* 서랍의 글 묶음(2026년 12월 2일) */
+.grp{display:flex;align-items:baseline;gap:10px;padding:16px 0 6px;margin-top:6px;border-bottom:1px solid var(--ink-3)}
+.grp:first-child{margin-top:0;padding-top:4px}
+.grp .gn{font-size:13.5px;font-weight:600;color:var(--ink)}
+.grp .gm{flex:1;font-family:var(--font-type);font-size:11px;color:var(--ink-3)}
+.grp .ga{display:flex;gap:1px}
+.grp .ga button{border:0;background:transparent;font-family:var(--font-ui);font-size:11.5px;color:var(--ink-3);cursor:pointer;padding:3px 5px;border-radius:2px;white-space:nowrap}
+.grp .ga button:hover{background:var(--desk-2);color:var(--ink)}
+.grp .ga button.del:hover{color:var(--strike)}
+.doc.closed .nm{color:var(--ink-3)}
+.doc .st{font-family:var(--font-ui);font-size:10.5px;color:var(--ink-3);border:1px solid var(--ink-3);border-radius:2px;padding:0 4px;white-space:nowrap;opacity:.8}
 .empty{padding:34px 0;text-align:center;color:var(--ink-3);font-size:13px}
 
 /* 동기화 표시등 */
@@ -1551,24 +1562,61 @@ function closeAll(){ document.querySelectorAll('.veil.on').forEach(v=>v.classLis
 document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',closeAll));
 document.querySelectorAll('.veil').forEach(v=>v.addEventListener('mousedown',e=>{ if(e.target===v) closeAll(); }));
 
+/* ── 서랍: 글별로 묶기 · 완료 · 묶음 삭제 (2026년 12월 2일, 작가가 정함) ──
+   타자기는 프리라이팅의 종이를 두는 곳이 되었다. 서랍은 종이를 **글(작품)별로** 묶어 보인다.
+   · 어느 글의 종이인지, 그 프리를 끝냈는지는 방점의 **프리 대장**(bangjeom.state의 frees — 읽기만 한다)에서 안다.
+     종이는 일의 id(d.bj)로 먼저 맞추고, 없으면 제목으로 맞춘다(d.bj는 기기끼리 맞춰지지 않으므로). 대장에 없으면 종이에 적힌 작품(d.wk).
+   · 완료: 방점에서 그 프리를 끝냈다. 지움: 끝내지 않은 채 방점의 목록에서 사라졌다(지웠거나 태그를 바꿨다). 둘 다 흐리게, 묶음의 아래쪽에.
+   · 묶음마다 「끝난 종이 삭제」(완료·지움만)와 「모두 삭제」. 글에 속하지 않은 종이('그 밖')에는 묶음 삭제가 없다.
+   타자기는 방점의 저장소에 쓰지 않는다 */
+let DRAW=[];
+function bjFrees(){
+  try{ const st=JSON.parse(localStorage.getItem('bangjeom.state')||'null'); const R=st&&st.frees; return R&&typeof R==='object'&&!Array.isArray(R)?R:null; }catch(e){ return null; }
+}
+function drawGroups(){
+  const R=bjFrees(), byT={};
+  if(R) Object.keys(R).forEach(id=>{ const e=R[id]; if(!e||!e.t) return; const k=freeTn(e.t), o=byT[k];
+    /* 제목이 같은 것이 여럿이면 프리 일을, 그다음엔 아직 끝내지 않은 것을 앞세운다 */
+    if(!o||(o.w&&!e.w)||(!!o.w===!!e.w&&(o.d||o.x)&&!e.d&&!e.x)) byT[k]=e; });
+  const by={}, out=[];
+  DB.docs.slice().sort((a,b)=>b.updated-a.updated).forEach(d=>{
+    const e=(R&&d.bj&&R[d.bj])||byT[freeTn(d.title)]||null;
+    const g=freeTn((e&&e.g)||(d.wk&&d.wk.name)||'');
+    const st=e?(e.d?'done':e.x?'gone':'live'):'';
+    let grp=by[g]; if(!grp){ grp=by[g]={name:g,docs:[]}; out.push(grp); }
+    grp.docs.push({d,st});
+  });
+  out.forEach(g=>{ g.docs.sort((a,b)=>((a.st==='done'||a.st==='gone')?1:0)-((b.st==='done'||b.st==='gone')?1:0)); });   /* 쓰는 종이가 위, 끝난 종이가 아래(그 안에서는 손본 차례) */
+  out.sort((a,b)=>(a.name?0:1)-(b.name?0:1));                                                                              /* 글에 속하지 않은 종이는 맨 아래 */
+  return out;
+}
 function drawer(){
   const box=$('#docs');
-  if(!DB.docs.length){ box.innerHTML='<div class="empty">아직 서랍이 비었습니다.</div>'; }
+  if(!DB.docs.length){ box.innerHTML='<div class="empty">아직 서랍이 비었습니다.</div>'; DRAW=[]; }
   else{
-    box.innerHTML=DB.docs.slice().sort((a,b)=>b.updated-a.updated).map(d=>{
-      const cells=unpack(d);
-      const dt=new Date(d.updated);
-      const day=(dt.getMonth()+1)+'.'+dt.getDate();
-      return '<div class="doc">'
-        +'<span class="nm" data-open="'+d.id+'">'+esc(d.title||'제목 없음')+'</span>'
-        +'<span class="meta">'+sheets(cells).toFixed(1)+'매'+(d.pr?' · '+d.pr+'쇄':'')+' · '+day+(d.note?' · '+esc(d.note):'')+'</span>'
-        +'<span class="act">'
-        +'<button data-open="'+d.id+'">열기</button>'
-        +'<button data-tidy="'+d.id+'">정리</button>'
-        +'<button data-copy="'+d.id+'">복사</button>'
-        +'<button data-print="'+d.id+'">인쇄</button>'
-        +'<button class="del" data-del="'+d.id+'">삭제</button>'
-        +'</span></div>';
+    DRAW=drawGroups();
+    const named=DRAW.some(g=>g.name);
+    box.innerHTML=DRAW.map((g,gi)=>{
+      const closed=g.docs.filter(x=>x.st==='done'||x.st==='gone').length;
+      const head=!named?'':'<div class="grp">'
+        +'<span class="gn">'+esc(g.name||'그 밖')+'</span>'
+        +'<span class="gm">종이 '+g.docs.length+(closed?' · 끝난 것 '+closed:'')+'</span>'
+        +(g.name?'<span class="ga">'+(closed?'<button data-gdone="'+gi+'">끝난 종이 삭제</button>':'')+'<button class="del" data-gall="'+gi+'">모두 삭제</button></span>':'')
+        +'</div>';
+      return head+g.docs.map(x=>{
+        const d=x.d, cells=unpack(d), dt=new Date(d.updated), day=(dt.getMonth()+1)+'.'+dt.getDate();
+        const tag=x.st==='done'?'<span class="st">완료</span>':x.st==='gone'?'<span class="st" title="끝내지 않은 채 방점의 목록에서 사라진 프리입니다">지움</span>':'';
+        return '<div class="doc'+(tag?' closed':'')+'">'
+          +'<span class="nm" data-open="'+d.id+'">'+esc(d.title||'제목 없음')+'</span>'+tag
+          +'<span class="meta">'+sheets(cells).toFixed(1)+'매'+(d.pr?' · '+d.pr+'쇄':'')+' · '+day+(d.note?' · '+esc(d.note):'')+'</span>'
+          +'<span class="act">'
+          +'<button data-open="'+d.id+'">열기</button>'
+          +'<button data-tidy="'+d.id+'">정리</button>'
+          +'<button data-copy="'+d.id+'">복사</button>'
+          +'<button data-print="'+d.id+'">인쇄</button>'
+          +'<button class="del" data-del="'+d.id+'">삭제</button>'
+          +'</span></div>';
+      }).join('');
     }).join('');
   }
   const total=DB.docs.reduce((s,d)=>s+(d.t||'').length,0);
@@ -1576,10 +1624,31 @@ function drawer(){
   const sy=SY.user?('<b>'+esc(SY.user.email)+'</b>로 이어져 있습니다. 두 기기가 저절로 맞춰집니다.'):'이 기기에만 있습니다.';
   $('#drawerHint').innerHTML='원고 '+DB.docs.length+'편 · '+total.toLocaleString()+'자 — '+sy+'<br>'
     +(ex?'마지막으로 내보낸 때 : '+ex:'아직 한 번도 내보내지 않았습니다.')
+    +'<br>종이는 방점에서 건 글별로 묶입니다. <b>완료</b>는 방점에서 끝낸 프리의 종이입니다. 묶음을 지우기 전에 <b>내보내기</b>로 파일을 남겨 두세요.'
     +'<br><b>전체 바꾸기</b>는 이 기기의 원고를 파일의 것으로 통째로 갈아 끼웁니다. 다른 기기로 건너갈 때 쓰세요.';
   open('#vDrawer');
 }
+/* 묶음 삭제 — 끝난 종이만(onlyClosed) 또는 그 글의 종이 모두. 되돌릴 수 없으니 몇 편·몇 자인지 보이고 묻는다 */
+function delGroup(gi,onlyClosed){
+  const g=DRAW[gi]; if(!g||!g.name) return;
+  const list=g.docs.filter(x=>!onlyClosed||x.st==='done'||x.st==='gone').map(x=>x.d); if(!list.length) return;
+  const chars=list.reduce((n,d)=>n+liveChars(unpack(d)),0);
+  if(!confirm('「'+g.name+'」의 '+(onlyClosed?'끝난 종이 ':'종이 ')+list.length+'편('+chars.toLocaleString()+'자)을 지웁니다.\n\n'
+    +list.slice(0,8).map(d=>'· '+(d.title||'제목 없음')).join('\n')+(list.length>8?'\n· … 그 밖 '+(list.length-8)+'편':'')
+    +'\n\n되돌릴 수 없습니다.'+(SY.user?' 다른 기기에서도 지워집니다.':'')+' 남겨 둘 것이 있으면 취소하고 먼저 「내보내기」를 누르세요.')) return;
+  const ids=new Set(list.map(d=>d.id));
+  DB.docs=DB.docs.filter(x=>!ids.has(x.id)); saveDB();
+  ids.forEach(id=>syncDelete(id));
+  if(S.id&&ids.has(S.id)){   /* 끼워 둔 종이를 지웠다 — 빈 종이로 바꾼다(그대로 두면 다음 저장 때 새 원고로 되살아난다) */
+    S.id=null; S.cells=[]; S.cur=0; S.anchor=null; S.lastTyped=null; S.chain=null; S.floor=0; S.insMode=false; S.dirty=false; SESS=null;
+    render(true);
+  }
+  toast('「'+g.name+'」의 종이 '+list.length+'편을 지웠습니다');
+  drawer();
+}
 $('#docs').addEventListener('click',e=>{
+  const gb=e.target.closest('[data-gdone],[data-gall]');
+  if(gb){ if(gb.dataset.gdone!=null) delGroup(+gb.dataset.gdone,true); else delGroup(+gb.dataset.gall,false); return; }
   const b=e.target.closest('[data-open],[data-tidy],[data-copy],[data-print],[data-del]'); if(!b) return;
   if(b.dataset.open) openDoc(b.dataset.open);
   else if(b.dataset.tidy) tidyDoc(b.dataset.tidy);
@@ -1962,6 +2031,7 @@ async function syncPull(){
         }
         continue;
       }
+      if(!local&&(DB.trash||[]).includes(r.id)) continue;   /* 이 기기에서 지웠는데 서버에는 아직 닿지 않았다 — 되살리지 않는다 */
       if(local&&local.rev===r.rev) continue;            /* 그대로다 */
       if(local&&local.rev==null&&local.updated>r.updated) continue;  /* 아직 못 올린 내 것이 새롭다 */
       const {data:b}=await sb.from('bodies').select('*').eq('id',r.id).maybeSingle();
@@ -2006,11 +2076,21 @@ async function syncPull(){
   }catch(e){ SY.err='받아오지 못했습니다 · '+(e.message||e); }
   SY.busy--; syncMark(); syncUI();
   try{ freeSettle(); }catch(e){}     /* 방금 끼운 빈 새 종이와 같은 제목의 종이가 내려왔는가 */
+  try{ trashFlush(); }catch(e){}     /* 끊겨 있을 때 지운 것을 서버에도 지운다 */
 }
+/* 지운 것은 서버에 닿을 때까지 적어 둔다(DB.trash, 2026년 12월 2일) — 끊겨 있을 때 지운 종이가 다음에 받아 올 때 되살아나지 않게.
+   받아 올 때는 이 표에 있는 것을 다시 들이지 않고(syncPull), 받은 뒤에 다시 지우기를 보낸다(trashFlush). 동기화를 쓰지 않는 기기에서는 적지 않는다 */
 async function syncDelete(id){
+  if(!sbReady()) return;
+  if(!Array.isArray(DB.trash)) DB.trash=[];
+  if(!DB.trash.includes(id)){ DB.trash.push(id); saveDB(); }
   if(!SY.user) return;
-  try{ const sb=await sbGet(); await sb.rpc('trash_doc',{p_id:id,p_updated:Date.now(),p_device:DEV}); }catch(e){}
+  try{
+    const sb=await sbGet(); const {error}=await sb.rpc('trash_doc',{p_id:id,p_updated:Date.now(),p_device:DEV});
+    if(!error){ DB.trash=(DB.trash||[]).filter(x=>x!==id); saveDB(); }
+  }catch(e){}
 }
+function trashFlush(){ if(SY.user) (DB.trash||[]).slice().forEach(id=>{ syncDelete(id); }); }
 
 /* ── 이어붙이기 ─────────────────────────────────────── */
 async function syncWatch(){
