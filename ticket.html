@@ -62,6 +62,7 @@ button{cursor:pointer}
 #kWork{max-height:16.5rem;overflow-y:auto;padding:0 .2rem .5rem 0}
 .keys.c3{grid-template-columns:repeat(3,1fr)}
 .keys.c4{grid-template-columns:repeat(3,1fr) 5.2rem}
+#kStage{grid-template-columns:repeat(4,1fr)}
 .key{
   position:relative;background:var(--key);color:var(--ink);border:0;border-radius:7px;
   padding:.55rem .6rem;min-height:2.75rem;text-align:left;font-weight:500;line-height:1.3;
@@ -71,6 +72,7 @@ button{cursor:pointer}
 .key[aria-pressed="true"]{transform:translateY(3px);box-shadow:0 1px 0 var(--key-d),inset 0 2px 4px rgba(0,0,0,.18);background:#fbf6e6}
 .key[aria-pressed="true"]::after{content:"";position:absolute;right:.5rem;top:.5rem;width:.5rem;height:.5rem;border-radius:50%;background:#f2a51f;box-shadow:0 0 6px #f2a51f}
 .key:disabled{cursor:default}
+.key.off{opacity:.42}
 .keys.c3 .key,.keys.c4 .key{text-align:center}
 .keys.c4 .key b{font-family:var(--mono);font-size:1.15rem}
 .none{margin:0;font-size:.9rem;color:#bcd3cb}
@@ -200,6 +202,7 @@ dialog.led::backdrop{background:rgba(21,59,52,.6)}
 .paper .big b{font-size:1.25rem}
 .paper .fee{display:flex;align-items:center;gap:.4rem;margin-top:.5rem;font-family:var(--sans)}
 .paper .fee label{white-space:nowrap}
+.paper .row .x{font:inherit;font-family:var(--sans);font-size:.85em;background:none;border:0;padding:0 0 0 .5em;color:inherit;text-decoration:underline;cursor:pointer}
 .paper .fee input{flex:1;min-width:0;border:1.5px solid #1d1d1b;border-radius:4px;background:#fff;padding:.4rem .5rem}
 .paper .fee input[type=number]{font-family:var(--mono);text-align:right}
 .paper .acts{margin-top:.9rem;font-family:var(--sans)}
@@ -283,11 +286,12 @@ create policy "anon edit"  on ticket for update using (true) with check (true);<
    · 저장: localStorage 'ticket.v1'
        cfg  {mins:[5,20,40], at}                    권종. 기기 사이에 맞춘다
        T    {id: 표}                                 끝낸 표. 맞춘다. 표 = {id, work, tid, stage, min, at, end, used, valid, why, tr, memo, stuck, dev, fat}
-       W    {작품 이름: {genre, fee, fin, at}}  작품의 종류·원고료·완성 표시. 맞춘다
+       W    {장부 이름: {genre, pay:{id:{id,amt,at,del}}, fin, rev, at}}  종류·받은 돈(한 줄씩 더한다)·완성 표시. 맞춘다
+            개정 단계의 표는 「<작품> 개정판」 장부에 따로 모은다(rev = 원래 작품 이름). 표의 work는 장부 이름, src는 방점의 작품 이름
        cur  지금 나와 있는 표                         이 기기에만
        dev  {sc:{go,stop}, snd, sel, bj:{url,key,list}}  이 기기에만
    · 기기 사이 맞추기: Supabase 표 ticket의 한 줄(id 'main')에 {cfg, T, W}. 연결은 같은 브라우저의 방점 설정(bangjeom.cfg)을 빌린다.
-     주소와 열쇠는 파일에 없다. 받아서 합친 뒤(표는 합집합, 작품·권종은 나중 것) 다르면 올린다 */
+     주소와 열쇠는 파일에 없다. 받아서 합친 뒤(표와 받은 돈의 줄은 합집합, 작품·권종은 나중 것) 다르면 올린다 */
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const nm = v => String(v || '').replace(/\s+/g, ' ').trim();
@@ -295,7 +299,10 @@ const lsJson = k => { try{ return JSON.parse(localStorage.getItem(k) || 'null');
 const enc = encodeURIComponent;
 const TOUCH = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const DEV = /iPhone/.test(navigator.userAgent) ? 'iphone' : TOUCH ? 'ipad' : 'mac';
-const STAGES = ['프리','초고','본고'];
+const STAGES = ['프리','초고','본고','개정'];
+/* 개정은 별도의 작품으로 본다(2026년 12월 2일, 작가가 정함 — 개정판은 인세를 따로 받는다). 같은 글을 열되 장부·받은 돈·완성 표시가 따로다 */
+const REV = '개정', revName = n => n + ' 개정판';
+const lk = (work, stage) => stage === REV ? revName(work) : work;   // 장부 이름
 const GENRES = ['장편','중편','단편','에세이','강연'];   // 종류는 이 다섯뿐이고, 한 번 정하면 바꾸지 않는다(2026년 12월 2일, 작가가 정함)
 
 const KEY = 'ticket.v1';
@@ -310,6 +317,15 @@ function load(){
   S.dev.sel = S.dev.sel || {};
   if (!S.cfg || !Array.isArray(S.cfg.mins) || S.cfg.mins.length !== 3) S.cfg = blank().cfg;
   S.T = S.T || {}; S.W = S.W || {};
+  Object.values(S.W).forEach(normW);
+}
+/* 받은 돈은 줄로 둔다. 옛 fee(합계 한 칸)는 첫 줄(id 'fee0' — 기기마다 같은 이름이라 겹치지 않는다)로 옮긴다 */
+function normW(w){
+  if (!w || typeof w !== 'object') return w;
+  if (!w.pay || typeof w.pay !== 'object') w.pay = {};
+  if (w.fee > 0 && !Object.keys(w.pay).length) w.pay.fee0 = { id:'fee0', amt: Math.round(+w.fee), at: +w.at || Date.now() };
+  delete w.fee;
+  return w;
 }
 load();
 function store(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
@@ -322,6 +338,7 @@ const won = n => Math.round(n).toLocaleString('ko-KR') + '원';
 const dur = m => m < 60 ? m + '분' : Math.floor(m / 60) + '시간' + (m % 60 ? ' ' + (m % 60) + '분' : '');
 const dayKey = t => { const x = new Date(t); return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()); };
 const dayKo = t => { const x = new Date(t); return `${x.getMonth() + 1}월 ${x.getDate()}일`; };
+const dayY = t => new Date(t).getFullYear() + '년 ' + dayKo(t);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 /* ── 표와 값 ── */
@@ -329,19 +346,25 @@ const all = () => Object.values(S.T).sort((a, b) => a.at - b.at);
 const tks = name => all().filter(t => t.work === name);
 const sumUsed = a => a.reduce((s, t) => s + (+t.used || 0), 0);
 const cls = m => { const i = S.cfg.mins.indexOf(m); return i < 0 ? 'cx' : 'c' + i; };
-/* 분당 값: 원고료를 넣은 작품은 원고료 ÷ 든 분(무효 표의 분도 넣는다). 아니면 같은 종류에서 정산한 작품들의 받은 돈 ÷ 든 분. 없으면 null */
-function rateOf(name){
-  const w = S.W[name] || {};
-  if (w.fee > 0) return { r: w.fee / Math.max(1, sumUsed(tks(name))), real: true };
-  const g = nm(w.genre); if (!g) return null;
-  const x = genreRate(g); return x ? { r: x.r, real: false } : null;
+const pays = name => Object.values((S.W[name] || {}).pay || {}).filter(p => p && !p.del && p.amt > 0).sort((a, b) => a.at - b.at);
+const paid = name => pays(name).reduce((s, p) => s + p.amt, 0);
+/* 분당 값: 돈을 받은 장부는 받은 돈의 합 ÷ 든 분(무효 표의 분도 넣는다). 아니면 같은 종류에서 정산한 장부들의 받은 돈 ÷ 든 분. 없으면 null.
+   개정판은 개정판끼리만 평균을 낸다 — 처음 쓰는 것과 값이 다르다. g0·rev0는 아직 장부가 없을 때(첫 표를 끊기 전) 쓰는 종류와 개정 여부 */
+function rateOf(name, g0, rev0){
+  const w = S.W[name] || {}, p = paid(name);
+  if (p > 0) return { r: p / Math.max(1, sumUsed(tks(name))), real: true };
+  const g = nm(w.genre) || nm(g0); if (!g) return null;
+  const x = genreRate(g, w.rev ? true : !!rev0); return x ? { r: x.r, real: false } : null;
 }
-function genreRate(g){
+function genreRate(g, rev){
   let fee = 0, mins = 0, n = 0;
-  Object.keys(S.W).forEach(k => { const x = S.W[k]; if (x.fee > 0 && nm(x.genre) === g){ const m = sumUsed(tks(k)); if (m){ fee += x.fee; mins += m; n++; } } });
+  Object.keys(S.W).forEach(k => { const x = S.W[k], p = paid(k); if (p > 0 && nm(x.genre) === g && !!x.rev === !!rev){ const m = sumUsed(tks(k)); if (m){ fee += p; mins += m; n++; } } });
   return mins ? { r: fee / mins, n } : null;
 }
-const price = (name, min) => { const x = rateOf(name); return x ? (x.real ? '표값 ' : '예상 ') + won(x.r * min) : '정산 전'; };
+const price = (name, min, g0, rev0) => { const x = rateOf(name, g0, rev0); return x ? (x.real ? '표값 ' : '예상 ') + won(x.r * min) : '정산 전'; };
+const isFin = name => !!(S.W[name] || {}).fin;
+/* 그 작품에서 끊을 수 있는 단계: 완성으로 표시한 장부의 단계는 뺀다(원래 작품을 완성해도 개정은 끊을 수 있다) */
+const stagesOf = work => STAGES.filter(s => !isFin(lk(work, s)));
 const lastMemo = name => { const a = tks(name); for (let i = a.length - 1; i >= 0; i--) if (a[i].memo) return a[i].memo; return ''; };
 function setW(name, patch){ S.W[name] = Object.assign({}, S.W[name], patch, { at: Date.now() }); save(); }
 
@@ -361,14 +384,15 @@ function works(){
   const out = [], seen = new Set();
   const add = (name, tid) => { name = nm(name); if (!name || seen.has(name)) return; seen.add(name); out.push({ name, tid }); };
   (bjTasks() || []).forEach(t => { if (t && !t.done && !t.echo && !t.gam && WRITE[t.kind] && nm(t.text)) add(t.ref && nm(t.ref.name) ? t.ref.name : t.text, String(t.id)); });
-  if (S.cur) add(S.cur.work, S.cur.tid || '');
-  return out.filter(w => !(S.W[w.name] && S.W[w.name].fin) || (S.cur && S.cur.work === w.name));
+  if (S.cur) add(S.cur.src || S.cur.work, S.cur.tid || '');
+  return out.filter(w => stagesOf(w.name).length || (S.cur && (S.cur.src || S.cur.work) === w.name));
 }
 let WL = [];
 function sel(){
   const d = S.dev.sel;
   if (!WL.some(w => w.name === d.work)) d.work = WL[0] ? WL[0].name : '';
   if (!STAGES.includes(d.stage)) d.stage = '본고';
+  const ok = stagesOf(d.work); if (ok.length && !ok.includes(d.stage)) d.stage = ok.includes('본고') ? '본고' : ok[0];
   if (!(d.min >= 1 && d.min <= 180)) d.min = S.cfg.mins[2];
   return d;
 }
@@ -406,7 +430,8 @@ function keys(){
   const d = sel(), lock = !!S.cur, dis = lock ? 'disabled' : '';
   $('#kWork').innerHTML = WL.length ? WL.map((w, i) => `<button class="key" data-act="work" data-i="${i}" aria-pressed="${d.work === w.name}" ${dis}>${esc(w.name)}<small>${esc(nm((S.W[w.name] || {}).genre) || '종류는 처음 끊을 때 정합니다')}</small></button>`).join('')
     : '<p class="none">방점에 끝내지 않은 쓰기 일이 없습니다. 새 작품은 방점에서 쓰기 일로 넣습니다.</p>';
-  $('#kStage').innerHTML = STAGES.map(s => `<button class="key" data-act="stage" data-v="${s}" aria-pressed="${d.stage === s}" ${dis}>${s}</button>`).join('');
+  const okS = stagesOf(d.work);
+  $('#kStage').innerHTML = STAGES.map(s => `<button class="key${d.work && !okS.includes(s) ? ' off' : ''}" data-act="stage" data-v="${s}" aria-pressed="${d.stage === s}" ${lock || !okS.includes(s) ? 'disabled' : ''}${d.work && !okS.includes(s) ? ' title="완성으로 표시한 장부입니다"' : ''}>${s}</button>`).join('');
   $('#kMin').innerHTML = S.cfg.mins.map(m => `<button class="key" data-act="min" data-v="${m}" aria-pressed="${d.min === m}" ${dis}><b>${m}</b>분</button>`).join('');
   const own = $('#own');
   if (document.activeElement !== own) own.value = S.cfg.mins.includes(d.min) ? '' : d.min;
@@ -419,11 +444,11 @@ const isFull = () => !!S.cur && elapsed() >= S.cur.min * 60000;
 function lcd(){
   const c = S.cur, d = sel();
   let a, b;
-  if (!c){ a = d.work ? `${d.min}분권` : '작품 없음'; b = d.work ? `${d.work} ${d.stage} / ${price(d.work, d.min)}` : '방점에 쓰기 일을 넣어 주세요'; }
+  if (!c){ a = d.work ? `${d.min}분권` : '작품 없음'; b = d.work ? `${d.work} ${d.stage} / ${price(lk(d.work, d.stage), d.min, (S.W[d.work] || {}).genre, d.stage === REV)}` : '방점에 쓰기 일을 넣어 주세요'; }
   else if (c.state === 'issued'){ a = '개찰 전'; b = '표의 작품 이름을 누르세요'; }
   else if (c.state === 'done'){ a = c.valid ? '유효' : '무효'; b = `실제 ${dur(c.used)}`; }
   else if (isFull()){ a = '채움 +' + ms(elapsed() - c.min * 60000); b = '끝을 누르면 구멍이 뚫립니다'; }
-  else { a = ms(c.min * 60000 - elapsed()) + ' 남음'; b = `${c.work} ${c.stage}`; }
+  else { a = ms(c.min * 60000 - elapsed()) + ' 남음'; b = `${c.src || c.work} ${c.stage}`; }
   $('#lcd').innerHTML = `<b>${a}</b>${esc(b)}`;
   document.title = c && (c.state === 'running' || c.state === 'asking') ? (isFull() ? '채움' : Math.ceil((c.min * 60000 - elapsed()) / 60000) + '분') + ' · 티켓' : '티켓';
 }
@@ -435,7 +460,7 @@ function out(fx){
   let h = '';
   if (c){
     shownFull = isFull();
-    if (c.state === 'issued') h = `<p class="say"><b>작품 이름을 누르면 개찰합니다.</b> 그때부터 시간이 흐르고, 책상에서 「${esc(c.work)}」이 열립니다.</p><div class="acts"><button class="btn ghost" data-act="cancel">표를 물린다</button></div>`;
+    if (c.state === 'issued') h = `<p class="say"><b>작품 이름을 누르면 개찰합니다.</b> 그때부터 시간이 흐르고, 책상에서 「${esc(c.src || c.work)}」이 열립니다.</p><div class="acts"><button class="btn ghost" data-act="cancel">표를 물린다</button></div>`;
     else if (c.state === 'asking') h = `<p class="say"><b id="left">아직 ${ms(c.min * 60000 - elapsed())} 남았습니다.</b> 지금 끝내면 이 표는 무효가 됩니다. 쓴 시간은 그대로 남습니다.</p><div class="acts"><button class="btn" data-act="resume">계속 쓴다</button><button class="btn ghost" data-act="void" data-v="방해받음">방해받아서 끝낸다</button><button class="btn ghost" data-act="void" data-v="그만둠">그만둔다</button></div>`;
     else if (c.state === 'done') h = `<div class="form"><p class="say" style="margin-bottom:0">${c.valid ? '<b>유효한 표입니다.</b> 구멍이 뚫렸습니다.' : `<b>무효가 된 표입니다.</b> ${esc(c.why)}으로 적었습니다.`}</p>
       <label for="memo">다음에 할 것 한 줄 (다음 표에 찍혀 나옵니다)</label><input type="text" id="memo" maxlength="60" autocomplete="off">
@@ -457,7 +482,7 @@ function workBlock(name, ts, i){
   const st = ts.filter(t => t.stuck).length; if (st) parts.push(`막힘 ${st}장`);
   const tot = sumUsed(ts), r = rateOf(name), show = ts.slice(-12);
   return `<div class="work"><div class="hd"><h3>${esc(name)}${w.fin ? ' (완성)' : ''}</h3><button class="btn ghost sm" data-act="ledger" data-i="${i}">장부 보기</button></div>
-    <p>${parts.join(', ')}. 든 시간 ${dur(tot)}${r ? `, ${r.real ? '원고료' : '예상'} ${won(r.r * tot)}` : ''}${ts.length > show.length ? `. 최근 ${show.length}장만 보입니다` : ''}</p>
+    <p>${parts.join(', ')}. 든 시간 ${dur(tot)}${r ? `, ${r.real ? '받은 돈' : '예상'} ${won(r.r * tot)}` : ''}${ts.length > show.length ? `. 최근 ${show.length}장만 보입니다` : ''}</p>
     <div class="fan">${show.map((t, k) => ticket(t, { no: ts.length - show.length + k + 1 })).join('')}</div></div>`;
 }
 function book(){
@@ -492,17 +517,18 @@ function ledger(name){
   const d0 = new Date(ts[0].at).setHours(0, 0, 0, 0), d1 = new Date(ts[ts.length - 1].at).setHours(0, 0, 0, 0);
   let money;
   if (name == null){
-    const gs = [...new Set(Object.values(S.W).map(x => nm(x.genre)).filter(Boolean))].map(g => ({ g, x: genreRate(g) })).filter(o => o.x);
+    const gs = GENRES.flatMap(g => [false, true].map(rev => ({ g: g + (rev ? ' 개정판' : ''), x: genreRate(g, rev) }))).filter(o => o.x);
     money = gs.length ? gs.map(o => row(`${esc(o.g)} (정산 ${o.x.n}편)`, '1시간 ' + won(o.x.r * 60))).join('') : row('정산한 작품이 아직 없습니다', '');
   } else {
-    const r = rateOf(name);
-    if (w.fee > 0) money = row('원고료', won(w.fee)) + row('1시간', won(r.r * 60), 'big') + row('1분', won(r.r)) + dens.map(m => row(`${m}분권 한 장`, won(r.r * m))).join('');
-    else if (r) money = row('예상 (같은 종류의 평균)', won(r.r * tot)) + row('1시간', won(r.r * 60));
-    else money = row('정산 전', '같은 종류의 정산이 아직 없음');
-    money += `<div class="fee"><label for="fee">원고료</label><input id="fee" type="number" min="0" step="10000" inputmode="numeric" value="${w.fee || ''}" placeholder="받은 돈">원<button class="btn sm" data-act="fee">정산</button></div>`;
+    const r = rateOf(name), ps = pays(name);
+    if (ps.length) money = ps.map(p => row(dayY(p.at), `${won(p.amt)}<button class="x" data-act="paydel" data-v="${esc(p.id)}">지우기</button>`)).join('')
+      + row('받은 돈', won(paid(name)), 'big') + row('1시간', won(r.r * 60), 'big') + row('1분', won(r.r)) + dens.map(m => row(`${m}분권 한 장`, won(r.r * m))).join('');
+    else if (r) money = row(w.rev ? '예상 (같은 종류 개정판의 평균)' : '예상 (같은 종류의 평균)', won(r.r * tot)) + row('1시간', won(r.r * 60));
+    else money = row('정산 전', w.rev ? '같은 종류 개정판의 정산이 아직 없음' : '같은 종류의 정산이 아직 없음');
+    money += `<div class="fee"><label for="fee">받은 돈</label><input id="fee" type="number" min="0" step="10000" inputmode="numeric" placeholder="이번에 받은 돈">원<button class="btn sm" data-act="fee">더한다</button></div>`;
   }
   $('#led').innerHTML = `<div class="paper">
-    <h2>${name == null ? '전체' : esc(name)}</h2><p class="sub">${name == null ? '모든 작품의 장부' : esc(nm(w.genre) || '종류 없음') + ' 장부'}</p>${w.fin ? '<span class="fin">완성</span>' : ''}
+    <h2>${name == null ? '전체' : esc(name)}</h2><p class="sub">${name == null ? '모든 작품의 장부' : esc(nm(w.genre) || '종류 없음') + (w.rev ? ' 개정판' : '') + ' 장부'}</p>${w.fin ? '<span class="fin">완성</span>' : ''}
     <div class="sep"></div>
     ${row('기간', `${dayKo(ts[0].at)} ~ ${dayKo(ts[ts.length - 1].at)}`)}${row('걸린 날', Math.round((d1 - d0) / 864e5) + 1 + '일')}${row('표를 끊은 날', days.length + '일')}
     ${row('든 시간', dur(tot), 'big')}${row('유효 표의 시간', dur(sumUsed(ok)))}${no.length ? row('무효 표의 시간', dur(sumUsed(no))) : ''}
@@ -576,7 +602,7 @@ function openApp(url, app){
   w.location.href = u.href;
   try{ w.focus(); }catch(e){}
 }
-const deskUrl = c => new URL('chaeksang.html', location.href).href + '#' + (c.tid ? enc('일') + '=' + enc(c.tid) : enc('글') + '=' + enc(c.work));
+const deskUrl = c => new URL('chaeksang.html', location.href).href + '#' + (c.tid ? enc('일') + '=' + enc(c.tid) : enc('글') + '=' + enc(c.src || c.work));
 function openDesk(){ if (S.cur) openApp(deskUrl(S.cur), 'chaeksang'); }
 
 /* ── 표의 한살이 ── */
@@ -591,9 +617,12 @@ function askGenre(name){
 }
 function issue(){
   const d = sel(); if (S.cur || !d.work) return;
+  if (!stagesOf(d.work).includes(d.stage)) return;
   if (!nm((S.W[d.work] || {}).genre)){ askGenre(d.work); return; }   // 그 작품의 첫 표 — 종류를 묻고, 고르면 바로 발권한다
-  const w = WL.find(x => x.name === d.work) || {}, a = tks(d.work), last = a[a.length - 1];
-  S.cur = { id: uid(), work: d.work, tid: w.tid || '', stage: d.stage, min: d.min, issued: Date.now(), at: 0, state: 'issued', prev: lastMemo(d.work),
+  const key = lk(d.work, d.stage);
+  if (d.stage === REV && !(S.W[key] || {}).rev) setW(key, { rev: d.work, genre: S.W[d.work].genre });   // 개정판 장부 — 종류는 원래 작품의 것을 그대로 쓴다(다시 묻지 않는다)
+  const w = WL.find(x => x.name === d.work) || {}, a = tks(key), last = a[a.length - 1];
+  S.cur = { id: uid(), work: key, src: d.work, tid: w.tid || '', stage: d.stage, min: d.min, issued: Date.now(), at: 0, state: 'issued', prev: lastMemo(key),
     tr: !!(last && last.valid && Date.now() - last.end < 10 * 60000) };   // 유효한 표를 끝내고 10분 안에 같은 작품을 다시 끊으면 환승
   save(); draw('emerge'); play('issue');
 }
@@ -614,7 +643,7 @@ function finish(valid, why){
 function file(){
   const c = S.cur; if (!c || c.state !== 'done') return;
   const u = Math.round(+$('#used').value);
-  S.T[c.id] = { id: c.id, work: c.work, tid: c.tid, stage: c.stage, min: c.min, at: c.at, end: c.end, used: u >= 1 && u <= 600 ? u : c.used,
+  S.T[c.id] = { id: c.id, work: c.work, src: c.src || c.work, tid: c.tid, stage: c.stage, min: c.min, at: c.at, end: c.end, used: u >= 1 && u <= 600 ? u : c.used,
     valid: c.valid, why: c.why, tr: c.tr, memo: nm($('#memo').value), stuck: $('#stuck').checked, dev: DEV, fat: Date.now() };
   S.cur = null; save(); draw();
   if (c.valid) toast('같은 작품의 표를 10분 안에 이어서 끊으면 환승으로 찍힙니다.');
@@ -623,7 +652,7 @@ function file(){
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
   const a = b.dataset.act, v = b.dataset.v, d = S.dev.sel;
-  if (a === 'work'){ const w = WL[+b.dataset.i]; if (!w) return; d.work = w.name; const t = tks(w.name).pop(); if (t && STAGES.includes(t.stage)) d.stage = t.stage; store(); draw(); }
+  if (a === 'work'){ const w = WL[+b.dataset.i]; if (!w) return; d.work = w.name; const t = tks(w.name).concat(tks(revName(w.name))).sort((x, y) => x.at - y.at).pop(); if (t && STAGES.includes(t.stage)) d.stage = t.stage; store(); draw(); }
   else if (a === 'stage'){ d.stage = v; store(); draw(); }
   else if (a === 'min'){ d.min = +v; store(); draw(); }
   else if (a === 'issue') issue();
@@ -636,7 +665,10 @@ document.addEventListener('click', e => {
   else if (a === 'file') file();
   else if (a === 'ledger'){ const i = +b.dataset.i; ledger(i < 0 ? null : BK[i]); }
   else if (a === 'shut'){ $('#led').close(); draw(); }
-  else if (a === 'fee'){ const n = Math.round(+$('#fee').value); setW(ledName, { fee: n > 0 ? n : 0 }); ledger(ledName); }
+  else if (a === 'fee'){ const n = Math.round(+$('#fee').value); if (!(n > 0)){ toast('받은 돈을 숫자로 적어 주세요.'); return; }
+    const id = uid(), pay = Object.assign({}, (S.W[ledName] || {}).pay); pay[id] = { id, amt: n, at: Date.now() }; setW(ledName, { pay }); ledger(ledName); }
+  else if (a === 'paydel'){ const pay = Object.assign({}, (S.W[ledName] || {}).pay), p = pay[v]; if (!p || !confirm(`${dayY(p.at)}에 적은 ${won(p.amt)}을 지웁니다.`)) return;
+    pay[v] = Object.assign({}, p, { del: true }); setW(ledName, { pay }); ledger(ledName); }   // 지운 줄은 표시만 남긴다 — 다른 기기에서 되살아나지 않게
   else if (a === 'genre'){ const n = askName; $('#ask').close(); if (n && GENRES.includes(v) && !nm((S.W[n] || {}).genre)){ setW(n, { genre: v }); issue(); } }
   else if (a === 'askshut'){ $('#ask').close(); }
   else if (a === 'fin'){ setW(ledName, { fin: !(S.W[ledName] || {}).fin }); ledger(ledName); }
@@ -687,7 +719,14 @@ function merge(a, b){
   const bc = b.cfg || {};
   const o = { v:1, cfg: Array.isArray(bc.mins) && bc.mins.length === 3 && (+bc.at || 0) > (+a.cfg.at || 0) ? bc : a.cfg, T: Object.assign({}, b.T || {}), W: Object.assign({}, b.W || {}) };
   Object.keys(a.T).forEach(id => { const x = a.T[id], y = o.T[id]; if (!y || (+x.fat || 0) >= (+y.fat || 0)) o.T[id] = x; });
-  Object.keys(a.W).forEach(n => { const x = a.W[n], y = o.W[n]; if (!y || (+x.at || 0) >= (+y.at || 0)) o.W[n] = x; });
+  Object.keys(o.W).forEach(n => { o.W[n] = normW(Object.assign({}, o.W[n])); });
+  Object.keys(a.W).forEach(n => {
+    const x = a.W[n], y = o.W[n];
+    if (!y){ o.W[n] = x; return; }
+    const pay = Object.assign({}, y.pay || {});
+    Object.keys(x.pay || {}).forEach(id => { const p = x.pay[id], q = pay[id]; pay[id] = q && q.del ? q : p; });
+    o.W[n] = Object.assign({}, (+x.at || 0) >= (+y.at || 0) ? x : y, { pay });
+  });
   return o;
 }
 let syncT = null, syncing = false, syncMsg = '';
