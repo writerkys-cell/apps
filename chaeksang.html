@@ -31,12 +31,12 @@
 <style>
 :root{
   --bg:#f4efe3; --card:#fbf8f0; --ink:#201e1b; --ink-2:#6d6a63; --ink-3:#a9a69e; --line:#ddd5c3;
-  --write:#2f4f7a; --free:#3f8f5f; --bon:#7a4a2f; --gae:#6a3f7a;
+  --write:#2f4f7a; --free:#3f8f5f; --bon:#7a4a2f; --gae:#6a3f7a; --talk:#8a6d12;
   --serif:'Gowun Batang','AppleMyungjo','Nanum Myeongjo',serif;
   --ui:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;
 }
 @media (prefers-color-scheme: dark){
-  :root{ --bg:#1c1b19; --card:#252421; --ink:#ece7da; --ink-2:#a9a498; --ink-3:#6f6b62; --line:#3a3833; --write:#8fb0dc; --free:#7fc79b; --bon:#d9a47f; --gae:#c39bd6; }
+  :root{ --bg:#1c1b19; --card:#252421; --ink:#ece7da; --ink-2:#a9a498; --ink-3:#6f6b62; --line:#3a3833; --write:#8fb0dc; --free:#7fc79b; --bon:#d9a47f; --gae:#c39bd6; --talk:#dcc06a; }
 }
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--ui);-webkit-text-size-adjust:100%}
@@ -91,6 +91,8 @@ button.door.w{border-color:var(--write);color:var(--write)}
 button.door.f{border-color:var(--free);color:var(--free)}
 button.door.b{border-color:var(--bon);color:var(--bon)}
 button.door.g{border-color:var(--gae);color:var(--gae)}
+button.door.t{border-color:var(--talk);color:var(--talk)}
+button.door.t:hover{background:var(--talk);color:var(--bg)}
 button.door.w:hover{background:var(--write);color:var(--bg)}
 button.door.f:hover{background:var(--free);color:var(--bg)}
 button.door.b:hover{background:var(--bon);color:var(--bg)}
@@ -148,7 +150,7 @@ function state(){
   return {st:loc, from:loc ? 'local' : 'none'};
 }
 const KIND_STAGE = {free:'프리', write:'쓰기', bon:'쓰기', gae:'쓰기'};   // 방점의 태그(2026년 12월 2일: 초고·본고·개정이 쓰기 하나로 합쳐졌다. bon·gae는 옮겨지기 전의 옛 일)
-const STAGES = ['초고', '본고', '개정'], CLS = {'프리':'f', '초고':'w', '본고':'b', '개정':'g'};
+const STAGES = ['초고', '본고', '개정'], CLS = {'프리':'f', '초고':'w', '본고':'b', '개정':'g', '떠들기':'t'};
 const isLive = t => !!t && !t.echo && !t.gam && !!KIND_STAGE[t.kind] && nm(t.text);
 const isMine = t => isLive(t) && !t.done;
 async function pull(){
@@ -318,6 +320,7 @@ const doorsOf = r => DOORS.filter(sg => sg === '프리' ? r.solo : (sg !== '개�
 function go(key, door, freeId){
   const r = ROWS.find(x => x.key === key);
   if(!r){ toast('방점에서 사라진 일입니다'); render(); return; }
+  if(door === TALK){ openApp(appUrl('tteodeulgi.html'), 'tteodeulgi'); return; }   // 떠들기 — 같은 폴더의 tteodeulgi.html. 글을 넘기지 않고 앱만 연다
   if(doorsOf(r).indexOf(door) < 0) door = '프리';
   if(door === '프리'){
     const t = (freeId && r.tasks.concat(r.freeDone).find(x => x.id === freeId)) || r.main || r.free[0] || r.tasks[0];
@@ -363,7 +366,9 @@ function focusRow(){
 const toList = () => { try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){ location.hash = ''; } render(); };
 
 /* ── 그리기 ────────────────────────────────────────── */
-const TIP = {'프리':'타자기에서 이 글의 프리라이팅 종이를 엽니다', '초고':'타이핑에서 초고의 마지막으로 손본 원고(400자)를 엽니다', '본고':'스크리브너에서 본고의 마지막으로 손본 원고를 엽니다', '개정':'스크리브너에서 고치는 글을 엽니다'};
+/* 떠들기(2026년 12월 2일, 작가가 정함) — 글 하나를 띄운 화면에만 있는 문. 초고와 본고 사이에 놓는다: 떠들면서 원고의 방향을 잡는다. 어느 기기에서나 보인다 */
+const TALK = '떠들기';
+const TIP = {'떠들기':'떠들기(tteodeulgi)를 엽니다 — 떠들면서 원고의 방향을 잡습니다', '프리':'타자기에서 이 글의 프리라이팅 종이를 엽니다', '초고':'타이핑에서 초고의 마지막으로 손본 원고(400자)를 엽니다', '본고':'스크리브너에서 본고의 마지막으로 손본 원고를 엽니다', '개정':'스크리브너에서 고치는 글을 엽니다'};
 function subOf(r){
   const sub = [];
   /* 이 글이 어디까지 왔나 — 타이핑에 있는 작품과 원고 수. 타이핑을 읽지 못한 줄은 방점의 태그만 */
@@ -378,8 +383,10 @@ function subOf(r){
   if(r.hold) sub.push('미결');
   return sub.join(' · ');
 }
-function doorsHtml(r){
-  return doorsOf(r).map(sg => {
+function doorsHtml(r, one){
+  const ds = doorsOf(r).slice();
+  if(one){ const i = ds.indexOf('초고'), j = ds.indexOf('본고'); ds.splice(i >= 0 ? i + 1 : j >= 0 ? j : ds.length, 0, TALK); }   // 초고 뒤(초고 문이 없는 기기에서는 본고 앞, 그것도 없으면 끝)
+  return ds.map(sg => {
     const e = r.st[sg], fin = e && e.done;
     return `<button type="button" class="door ${CLS[sg]}${fin ? ' fin' : ''}" data-row="${esc(r.key)}" data-door="${sg}" title="${TIP[sg]}${fin ? ' · 완성한 작품입니다' : ''}">${sg}</button>`;
   }).join('');
@@ -421,7 +428,7 @@ function renderOne(r){
   $('#list').innerHTML = `<li class="one${r.hold ? ' hold' : ''}">
     <h2 class="g-t">${esc(r.name)}</h2>
     <span class="sub">${subOf(r)}</span>
-    ${doorsOf(r).length ? `<span class="doors big">${doorsHtml(r)}</span>` : ''}
+    <span class="doors big">${doorsHtml(r, true)}</span>
     <h3 class="g-h">프리 <small>문제 하나에 종이 하나</small></h3>
     ${r.free.length || oldPaper(r) ? `<ul class="fl">${r.free.map(t => freeLine(r, t)).join('')}${oldPaper(r)}</ul>` : '<p class="g-n">아직 적어 둔 문제가 없습니다.</p>'}
     ${can ? `<form class="nf" data-row="${esc(r.key)}"><input type="text" name="q" autocomplete="off" placeholder="새 프리 — 풀 문제를 한 줄로" aria-label="새 프리의 문제"><button type="submit">프리 시작</button></form>`
