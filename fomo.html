@@ -626,7 +626,7 @@ function renderList(){
       <span class="cnt">${did || n ? `${did} / <b>${n}</b>` : ''}</span>
       <button class="ar" data-up="${esc(t.id)}" aria-label="하나 더">▲</button><button class="ar" data-dn="${esc(t.id)}" aria-label="하나 덜">▼</button>
     </li>`;
-  }).join('') : `<li class="empty">${bjCfg() ? (showAll ? '가져온 일이 없습니다. ‘방점에서 새로 불러오기’를 누르세요.' : '방점에서 점 찍은 일이 없습니다. 방점의 목록에서 할 일에 점을 찍으면 여기에 마지막에 찍은 것부터 늘어섭니다.') : '방점 연결이 없습니다. 설정 탭에 방점의 주소·키·목록 이름을 넣거나, 방점을 쓰는 브라우저에서 여세요.'}</li>`;
+  }).join('') : `<li class="empty">${bjCfg() && S.amRest && S.amRest.length ? `오전 루틴을 다 할 때까지는 다른 할 일을 하지 않습니다. 남은 루틴 ${S.amRest.length}개 · ${esc(S.amRest.join(' · '))}` : bjCfg() ? (showAll ? '가져온 일이 없습니다. ‘방점에서 새로 불러오기’를 누르세요.' : '방점에서 점 찍은 일이 없습니다. 방점의 목록에서 할 일에 점을 찍으면 여기에 마지막에 찍은 것부터 늘어섭니다.') : '방점 연결이 없습니다. 설정 탭에 방점의 주소·키·목록 이름을 넣거나, 방점을 쓰는 브라우저에서 여세요.'}</li>`;
   if(h !== listKey){ $('#tasks').innerHTML = h; listKey = h; }
   $('#allBtn').textContent = showAll ? '점 찍은 일만 보기' : '전부 보기';
   $('#listHead').textContent = showAll ? '오늘 할 일 — 방점의 모든 일(루틴 빼고)' : '오늘 할 일 — 방점에서 점 찍은 일, 위에서부터';
@@ -669,6 +669,16 @@ function repDue(t, k){
    · 도는 포모도로의 일은 그사이 점이 풀려도 끝날 때까지 목록에 남긴다.
    · 고른 일: 손으로 고르지 않았으면 맨 위의 일(autoSel). 손으로 고른 뒤에 방점에서 새로 점을 찍으면 그 일로 */
 let showAll = false;
+// 방점의 오전 루틴 차례표(bangjeom.html의 AM과 같다)와 오늘 차례인지(방점의 repDue와 같다)
+const AM_RE = [/^\s*프로페시아\s*복용\s*$/, /^\s*모닝\s*페이지\s*작성\s*$/, /^\s*프리\s*라이팅\s*$/, /^\s*오전\s*타이핑\s*\d*\s*$/, /^\s*원고\s*프린트\s*$/];
+const amSlot = t => t && t.rep ? AM_RE.findIndex(re => re.test(String(t.text || ''))) : -1;
+function amDue(t, k){
+  if(!t || !t.rep || t.done || t.hold || amSlot(t) < 0 || t.repLast === k) return false;
+  const r = t.rep, day = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  if(r.type === 'week') return (r.days || []).includes(day(k).getDay());
+  if(r.type === 'days') return !t.repLast || Math.round((day(k) - day(t.repLast)) / 86400000) >= (+r.n || 1);
+  return true;
+}
 // reset: 손으로 '새로 불러오기'를 눌렀을 때 — 계획과 고른 일을 비운다(기록은 남는다). quiet: 저절로 다시 읽을 때(‘불러오는 중’을 띄우지 않는다)
 async function loadTasks(reset, quiet){
   const b = bjCfg();
@@ -686,7 +696,12 @@ async function loadTasks(reset, quiet){
     Object.keys(G).forEach(id => { const t = data.tasks.find(x => x && String(x.id) === id); if(!ids.has(id) || !t || t.done || !t.dot || t.dot > G[id].at || Date.now() - G[id].at > 3*86400000) delete G[id]; });
     const live = data.tasks.filter(t => t && t.id && !t.done && !t.fresh && !t.hold && !t.rep && t.kind !== 'idea' && t.kind !== 'memo' && !G[String(t.id)]);
     S.dots = live.filter(t => t.dot).length;
-    const pickd = showAll ? live : live.filter(t => t.dot).sort((a, c) => c.dot - a.dot);
+    // 2026년 12월 2일(작가가 정함, 방점·다녀올게와 함께): 오늘 차례인 오전 루틴이 하나라도 남았으면 할 일을 내놓지 않는다(점 찍은 일도, 전부 보기도).
+    // 시각은 보지 않는다(정오 기준이 없다). 차례표는 방점의 AM과 같다 — 바꾸면 여기도 고친다. 도는 포모도로의 일은 아래에서 그대로 남긴다
+    // 방점에서 오전 루틴을 쉬는 중이면(data.amOff — 방점의 amOff와 같은 법, 2026년 12월 2일) 루틴이 남아 있어도 막지 않는다
+    const amOff = (data.amOff || []).some(p => p && p.from <= k && (!p.to || k <= p.to));
+    S.amRest = amOff ? [] : data.tasks.filter(t => amDue(t, k)).sort((a, c) => amSlot(a) - amSlot(c)).map(t => String(t.text || ''));
+    const pickd = S.amRest.length ? [] : showAll ? live : live.filter(t => t.dot).sort((a, c) => c.dot - a.dot);
     const old = S.tasks || [];
     S.tasks = pickd.map(t => ({id:String(t.id), text:String(t.text || ''), url:t.url || '', kind:t.kind === 'revise' ? 'write' : (t.kind || ''), ...(t.ref ? {ref:{id:t.ref.id, name:t.ref.name || ''}} : {}), ...(t.dot ? {dot:+t.dot} : {})}));
     const rid = S.run && S.run.id;                 // 도는 포모도로의 일은 점이 풀려도 끝날 때까지 남긴다

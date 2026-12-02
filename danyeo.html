@@ -246,10 +246,12 @@ async function pullRecent(){
     const byId = id => tasks.find(t => t && String(t.id) === String(id));
     const name = id => { const t = byId(id); return t ? one(t.text) : ''; };
     // 방점의 지금 일 = 방점 오늘 탭의 stageTask와 같은 차례(2026년 11월 27일 오후, 작가가 정함):
-    //   정오 전에 남은 오전 루틴(data.pick이 차례표의 반복 일이고 오늘 아직 안 했음) → 맨 위의 점 찍은 일(마지막에 찍은 것, 끝내지 않고 미결 아닌 것) → 옛 방점이 고른 다른 일
-    const hr = new Date().getHours(), blk = hr < 12 ? 'am' : hr < 18 ? 'pm' : 'eve';
+    //   남은 오전 루틴(data.pick이 차례표의 반복 일이고 오늘 아직 안 했음) → 맨 위의 점 찍은 일(마지막에 찍은 것, 끝내지 않고 미결 아닌 것) → 옛 방점이 고른 다른 일
+    //   2026년 12월 2일(작가가 정함): 정오 기준이 없다. 오늘 차례인 오전 루틴이 하나라도 남았으면 점 찍은 일로 넘어가지 않는다
     const pt = data.pick && byId(data.pick.id);
-    const rt = pt && pt.rep && !pt.done && !pt.hold && pt.repLast !== dayKey() && hr < 12 && amSlot(pt) >= 0 ? pt : null;   // 2026년 11월 28일부터 방점은 정오 전의 오전 루틴 다섯만 내민다
+    const amDue = t => t && t.rep && !t.done && !t.hold && t.repLast !== dayKey() && amSlot(t) >= 0 && (t.rep.type !== 'week' || (t.rep.days || []).includes(new Date().getDay()));
+    const amRest = bjAmOff(data) ? [] : tasks.filter(amDue).sort((a, b) => amSlot(a) - amSlot(b));   // 방점에서 오전 루틴을 쉬는 중이면 루틴을 내밀지 않고 점 찍은 일로 간다(2026년 12월 2일)
+    const rt = bjAmOff(data) ? null : amDue(pt) ? pt : amRest[0] || null;   // 방점이 「다른 것」으로 뺀 동안에도 남은 루틴을 보인다
     const dot = tasks.filter(t => t && t.dot && !t.done && !t.hold).sort((a, b) => b.dot - a.dot)[0];
     const p = rt || dot || (pt && !pt.rep && !pt.done ? pt : null);
     pick = p ? { id:String(p.id), name:one(p.text), how: p === rt ? 'rep' : p === dot ? 'dot' : 'pick' } : null;
@@ -327,11 +329,13 @@ async function pullRecent(){
 /* ═════════ 오른쪽 칸: 오늘의 오전 루틴과 매일 루틴 ═════════
    - 오전 루틴(2026년 11월 28일, 작가가 정함): 방점의 차례표 AM과 같다. 1 프로페시아 복용 2 모닝페이지 작성 3 프리라이팅 4 오전 타이핑 5 원고 프린트(2026년 11월 30일에 차례를 바꿈).
      제목에 그 말이 든 반복 일 중 오늘 차례인 것을 이 차례로 맨 위에 고정한다(끝내도 내려가지 않는다). done(끝낸 시각) · touch · open —
-     정오가 지나도 안 했으면 ○ 「정오 지남」. 방점의 AM을 바꾸면 여기도 고친다.
+     2026년 12월 2일부터 정오 기준이 없어 「정오 지남」을 달지 않는다. 방점의 AM을 바꾸면 여기도 고친다.
    - 루틴: 반복 주기가 '매일'(rep.type 'daily')인 다른 일. done · touch · open. 방점은 추천하지 않지만 여기서는 전처럼 보인다.
    - 끝냄은 반복 일이 남기는 기록 사본(echo)의 끝낸 시각으로 본다(data.log의 그날 items + data.tasks의 끝낸 것). */
 const AM = [/^\s*프로페시아\s*복용\s*$/, /^\s*모닝\s*페이지\s*작성\s*$/, /^\s*프리\s*라이팅\s*$/, /^\s*오전\s*타이핑\s*\d*\s*$/, /^\s*원고\s*프린트\s*$/];   // 제목이 정확히 맞아야 한다(모닝페이지 리뷰는 매일)
 const amSlot = t => t && t.rep ? AM.findIndex(re => re.test(String(t.text || ''))) : -1;
+// 방점의 오전 루틴 쉬기(방점의 amOff와 같은 법): data.amOff = [{from, to}] 쉰 기간들
+const bjAmOff = d => { const k = dayKey(); return ((d && d.amOff) || []).some(p => p && p.from <= k && (!p.to || k <= p.to)); };
 const LOG_RE = /^— (\d{1,2}\/\d{1,2}(?: \d{2}:\d{2})?) · (.*)$/;
 const keyOf = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const dayKey = t => keyOf(new Date(t == null ? Date.now() : t));          // 방점의 DAY_H = 0(자정)
@@ -352,7 +356,7 @@ function routines(){
   const am = live.filter(t => amSlot(t) >= 0 && (t.rep.type === 'week' ? (t.rep.days || []).includes(wd) : true))
     .sort((a,b) => amSlot(a) - amSlot(b) || byName(a,b)).map(stOf);
   const rt = live.filter(t => t.rep.type === 'daily' && amSlot(t) < 0).sort(byName).map(stOf);
-  return { am, rt };
+  return { am, rt, off: bjAmOff(D) };
 }
 function paintSide(){
   const el = $('side'), R = routines();
@@ -361,7 +365,7 @@ function paintSide(){
   const AMR = {
     done: x => row('done', '✓', x.name, hm(x.at)),
     touch:x => row('part', '◐', x.name, '손댐'),
-    open: x => new Date().getHours() < 12 ? row('todo', '○', x.name, '') : row('todo miss', '○', x.name, '정오 지남'),
+    open: x => row('todo', '○', x.name, ''),   // 2026년 12월 2일부터 「정오 지남」을 달지 않는다(정오 기준이 없다)
   };
   const RT = {
     done: x => row('done', '✓', x.name, hm(x.at)),
@@ -373,7 +377,7 @@ function paintSide(){
   const rt = R.rt.slice().sort((a,b) => order[a.st] - order[b.st]);
   const cnt = v => `${v.filter(x => x.st === 'done').length} / ${v.length}`;
   // 위: 오전의 루틴 다섯(차례표 순으로 고정, 끝내도 내려가지 않는다). 아래: 매일의 루틴. 각각 센다(2026년 11월 28일)
-  let h = `<div class="hd"><span>오전의 루틴</span>${R.am.length ? `<b>${cnt(R.am)}</b>` : ''}</div>`;
+  let h = `<div class="hd"><span>오전의 루틴</span>${R.off ? '<b>쉬는 중</b>' : R.am.length ? `<b>${cnt(R.am)}</b>` : ''}</div>`;
   h += R.am.length ? R.am.map(x => AMR[x.st](x)).join('') : '<div class="empty">오전의 루틴이 없습니다.</div>';
   if (R.rt.length) h += `<div class="grp">매일의 루틴 · ${cnt(R.rt)}</div>` + rt.map(x => RT[x.st](x)).join('');
   h += `<div class="foot">방점 ${hm(bjAt)} 기준 · 1분마다 새로</div>`;
