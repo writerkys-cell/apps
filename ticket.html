@@ -172,6 +172,15 @@ button.name{background:none;border:0;padding:0;text-align:left;text-decoration:u
 .fins summary{cursor:pointer;font-weight:600}
 .toast{position:fixed;left:50%;bottom:1.5rem;transform:translateX(-50%);background:var(--ink);color:#fff;padding:.6rem 1rem;border-radius:6px;max-width:calc(100vw - 2rem);font-size:.95rem;z-index:5}
 
+/* ── 종류 묻기: 그 작품의 표를 처음 끊을 때 한 번 ── */
+dialog.ask{border:0;border-radius:14px;background:var(--enamel);color:#e8efe9;padding:1.1rem;width:21rem;max-width:calc(100vw - 2rem);box-shadow:inset 0 2px 0 var(--enamel-l),inset 0 -6px 0 var(--enamel-d)}
+dialog.ask::backdrop{background:rgba(21,59,52,.6)}
+.ask h2{font-family:var(--disp);font-weight:400;font-size:1.4rem;line-height:1.25;margin:0}
+.ask p{margin:.3rem 0 .9rem;font-size:.9rem;color:#bcd3cb}
+.ask .keys{margin-bottom:1rem}
+.ask .key{text-align:center;font-size:1.05rem}
+.ask .quit{border:0;background:none;color:#bcd3cb;text-decoration:underline;padding:.3rem 0}
+
 /* ── 장부: 긴 영수증 ── */
 dialog.led{border:0;padding:0;background:transparent;width:23rem;max-width:calc(100vw - 2rem);max-height:calc(100dvh - 2rem);overflow:auto}
 dialog.led::backdrop{background:rgba(21,59,52,.6)}
@@ -212,9 +221,6 @@ dialog.led::backdrop{background:rgba(21,59,52,.6)}
       <div class="grp">
         <h2>작품</h2>
         <div class="keys" id="kWork"></div>
-        <div class="field"><input id="extra" type="text" maxlength="60" autocomplete="off" aria-label="방점에 없는 작품 이름" placeholder="방점에 없는 작품"><button data-act="extra">넣기</button></div>
-        <div class="field"><span>종류</span><input id="genre" type="text" maxlength="20" autocomplete="off" list="genres" aria-label="고른 작품의 종류" placeholder="단편소설, 에세이…"></div>
-        <datalist id="genres"></datalist>
       </div>
       <div class="grp"><h2>단계</h2><div class="keys c3" id="kStage"></div></div>
       <div class="grp">
@@ -266,6 +272,7 @@ create policy "anon edit"  on ticket for update using (true) with check (true);<
   </div>
 </div>
 <dialog class="led" id="led" aria-label="장부"></dialog>
+<dialog class="ask" id="ask" aria-labelledby="askT"></dialog>
 <div id="toast"></div>
 
 <script>
@@ -276,7 +283,7 @@ create policy "anon edit"  on ticket for update using (true) with check (true);<
    · 저장: localStorage 'ticket.v1'
        cfg  {mins:[5,20,40], at}                    권종. 기기 사이에 맞춘다
        T    {id: 표}                                 끝낸 표. 맞춘다. 표 = {id, work, tid, stage, min, at, end, used, valid, why, tr, memo, stuck, dev, fat}
-       W    {작품 이름: {genre, fee, fin, manual, at}}  작품의 종류·원고료·완성 표시·손으로 넣은 작품. 맞춘다
+       W    {작품 이름: {genre, fee, fin, at}}  작품의 종류·원고료·완성 표시. 맞춘다
        cur  지금 나와 있는 표                         이 기기에만
        dev  {sc:{go,stop}, snd, sel, bj:{url,key,list}}  이 기기에만
    · 기기 사이 맞추기: Supabase 표 ticket의 한 줄(id 'main')에 {cfg, T, W}. 연결은 같은 브라우저의 방점 설정(bangjeom.cfg)을 빌린다.
@@ -289,7 +296,7 @@ const enc = encodeURIComponent;
 const TOUCH = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const DEV = /iPhone/.test(navigator.userAgent) ? 'iphone' : TOUCH ? 'ipad' : 'mac';
 const STAGES = ['프리','초고','본고'];
-const GENRES = ['단편소설','장편소설','에세이','칼럼','강연 원고'];
+const GENRES = ['장편','중편','단편','에세이','강연'];   // 종류는 이 다섯뿐이고, 한 번 정하면 바꾸지 않는다(2026년 12월 2일, 작가가 정함)
 
 const KEY = 'ticket.v1';
 const blank = () => ({ v:1, cfg:{ mins:[5,20,40], at:0 }, T:{}, W:{}, cur:null, dev:{ sc:{ go:'티켓', stop:'끄기' }, snd:true, sel:{} } });
@@ -349,12 +356,11 @@ function bjTasks(){
 }
 const WRITE = { write:1, bon:1, gae:1 };   // 방점의 쓰기 태그(bon·gae는 합치기 전의 옛 일)
 /* 작품 = 방점의 끝내지 않은 쓰기 일. 작품을 걸어 둔 일은 그 작품 이름으로 묶는다(책상의 한 줄과 같게). 방점의 차례 그대로.
-   그 뒤에 손으로 넣은 작품. 완성으로 표시한 작품은 내놓지 않는다 */
+   새 작품은 방점에서만 넣는다(2026년 12월 2일, 작가가 정함 — 티켓에 넣는 칸은 없앴다). 완성으로 표시한 작품은 내놓지 않는다 */
 function works(){
   const out = [], seen = new Set();
   const add = (name, tid) => { name = nm(name); if (!name || seen.has(name)) return; seen.add(name); out.push({ name, tid }); };
   (bjTasks() || []).forEach(t => { if (t && !t.done && !t.echo && !t.gam && WRITE[t.kind] && nm(t.text)) add(t.ref && nm(t.ref.name) ? t.ref.name : t.text, String(t.id)); });
-  Object.keys(S.W).forEach(n => { if (S.W[n].manual) add(n, ''); });
   if (S.cur) add(S.cur.work, S.cur.tid || '');
   return out.filter(w => !(S.W[w.name] && S.W[w.name].fin) || (S.cur && S.cur.work === w.name));
 }
@@ -398,16 +404,13 @@ function ticket(t, opt = {}){
 function keys(){
   WL = works();
   const d = sel(), lock = !!S.cur, dis = lock ? 'disabled' : '';
-  $('#kWork').innerHTML = WL.length ? WL.map((w, i) => `<button class="key" data-act="work" data-i="${i}" aria-pressed="${d.work === w.name}" ${dis}>${esc(w.name)}<small>${esc(nm((S.W[w.name] || {}).genre) || '종류 없음')}</small></button>`).join('')
-    : '<p class="none">방점에 끝내지 않은 쓰기 일이 없습니다. 아래에 작품 이름을 넣어도 됩니다.</p>';
+  $('#kWork').innerHTML = WL.length ? WL.map((w, i) => `<button class="key" data-act="work" data-i="${i}" aria-pressed="${d.work === w.name}" ${dis}>${esc(w.name)}<small>${esc(nm((S.W[w.name] || {}).genre) || '종류는 처음 끊을 때 정합니다')}</small></button>`).join('')
+    : '<p class="none">방점에 끝내지 않은 쓰기 일이 없습니다. 새 작품은 방점에서 쓰기 일로 넣습니다.</p>';
   $('#kStage').innerHTML = STAGES.map(s => `<button class="key" data-act="stage" data-v="${s}" aria-pressed="${d.stage === s}" ${dis}>${s}</button>`).join('');
   $('#kMin').innerHTML = S.cfg.mins.map(m => `<button class="key" data-act="min" data-v="${m}" aria-pressed="${d.min === m}" ${dis}><b>${m}</b>분</button>`).join('');
-  const own = $('#own'), g = $('#genre');
+  const own = $('#own');
   if (document.activeElement !== own) own.value = S.cfg.mins.includes(d.min) ? '' : d.min;
-  if (document.activeElement !== g) g.value = nm((S.W[d.work] || {}).genre);
-  own.disabled = g.disabled = $('#extra').disabled = lock;
-  const gs = new Set(GENRES); Object.values(S.W).forEach(w => { if (nm(w.genre)) gs.add(nm(w.genre)); });
-  $('#genres').innerHTML = [...gs].map(x => `<option value="${esc(x)}">`).join('');
+  own.disabled = lock;
   const b = $('#issue'); b.disabled = lock || !d.work; b.textContent = lock ? '표가 나와 있습니다' : '발권';
 }
 
@@ -416,7 +419,7 @@ const isFull = () => !!S.cur && elapsed() >= S.cur.min * 60000;
 function lcd(){
   const c = S.cur, d = sel();
   let a, b;
-  if (!c){ a = d.work ? `${d.min}분권` : '작품 없음'; b = d.work ? `${d.work} ${d.stage} / ${price(d.work, d.min)}` : '작품을 넣어 주세요'; }
+  if (!c){ a = d.work ? `${d.min}분권` : '작품 없음'; b = d.work ? `${d.work} ${d.stage} / ${price(d.work, d.min)}` : '방점에 쓰기 일을 넣어 주세요'; }
   else if (c.state === 'issued'){ a = '개찰 전'; b = '표의 작품 이름을 누르세요'; }
   else if (c.state === 'done'){ a = c.valid ? '유효' : '무효'; b = `실제 ${dur(c.used)}`; }
   else if (isFull()){ a = '채움 +' + ms(elapsed() - c.min * 60000); b = '끝을 누르면 구멍이 뚫립니다'; }
@@ -471,7 +474,7 @@ function book(){
 }
 function stat(){ $('#stat').textContent = syncMsg; }
 function draw(fx){ keys(); lcd(); out(fx); book(); stat(); }
-const typing = () => { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) || $('#led').open; };
+const typing = () => { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) || $('#led').open || $('#ask').open; };
 let toastT; function toast(s){ $('#toast').innerHTML = `<div class="toast" role="status">${esc(s)}</div>`; clearTimeout(toastT); toastT = setTimeout(() => $('#toast').innerHTML = '', 4200); }
 
 /* ── 장부: 작품 하나(name) 또는 전체(null). 긴 영수증 한 장 ── */
@@ -495,9 +498,8 @@ function ledger(name){
     const r = rateOf(name);
     if (w.fee > 0) money = row('원고료', won(w.fee)) + row('1시간', won(r.r * 60), 'big') + row('1분', won(r.r)) + dens.map(m => row(`${m}분권 한 장`, won(r.r * m))).join('');
     else if (r) money = row('예상 (같은 종류의 평균)', won(r.r * tot)) + row('1시간', won(r.r * 60));
-    else money = row('정산 전', nm(w.genre) ? '같은 종류의 정산이 아직 없음' : '종류를 적어 주세요');
-    money += `<div class="fee"><label for="lgenre">종류</label><input id="lgenre" type="text" maxlength="20" list="genres" autocomplete="off" value="${esc(nm(w.genre))}"><button class="btn sm" data-act="lgenre">적기</button></div>
-      <div class="fee"><label for="fee">원고료</label><input id="fee" type="number" min="0" step="10000" inputmode="numeric" value="${w.fee || ''}" placeholder="받은 돈">원<button class="btn sm" data-act="fee">정산</button></div>`;
+    else money = row('정산 전', '같은 종류의 정산이 아직 없음');
+    money += `<div class="fee"><label for="fee">원고료</label><input id="fee" type="number" min="0" step="10000" inputmode="numeric" value="${w.fee || ''}" placeholder="받은 돈">원<button class="btn sm" data-act="fee">정산</button></div>`;
   }
   $('#led').innerHTML = `<div class="paper">
     <h2>${name == null ? '전체' : esc(name)}</h2><p class="sub">${name == null ? '모든 작품의 장부' : esc(nm(w.genre) || '종류 없음') + ' 장부'}</p>${w.fin ? '<span class="fin">완성</span>' : ''}
@@ -578,9 +580,18 @@ const deskUrl = c => new URL('chaeksang.html', location.href).href + '#' + (c.ti
 function openDesk(){ if (S.cur) openApp(deskUrl(S.cur), 'chaeksang'); }
 
 /* ── 표의 한살이 ── */
+/* 종류 묻기: 다섯 가운데 하나. 고르면 적고 바로 발권한다. 한 번 정한 종류는 다시 묻지도, 고치는 곳도 없다 */
+let askName = '';
+function askGenre(name){
+  askName = name;
+  $('#ask').innerHTML = `<h2 id="askT">「${esc(name)}」의 종류</h2><p>한 번 정하면 바꾸지 않습니다. 예상 가격을 종류별로 냅니다.</p>
+    <div class="keys">${GENRES.map(g => `<button class="key" data-act="genre" data-v="${g}">${g}</button>`).join('')}</div>
+    <button class="quit" data-act="askshut">발권하지 않는다</button>`;
+  $('#ask').showModal();
+}
 function issue(){
   const d = sel(); if (S.cur || !d.work) return;
-  if (!nm((S.W[d.work] || {}).genre)){ toast(`「${d.work}」의 종류를 한 번 적어 주세요. 예상 가격을 종류별로 냅니다.`); $('#genre').focus(); return; }
+  if (!nm((S.W[d.work] || {}).genre)){ askGenre(d.work); return; }   // 그 작품의 첫 표 — 종류를 묻고, 고르면 바로 발권한다
   const w = WL.find(x => x.name === d.work) || {}, a = tks(d.work), last = a[a.length - 1];
   S.cur = { id: uid(), work: d.work, tid: w.tid || '', stage: d.stage, min: d.min, issued: Date.now(), at: 0, state: 'issued', prev: lastMemo(d.work),
     tr: !!(last && last.valid && Date.now() - last.end < 10 * 60000) };   // 유효한 표를 끝내고 10분 안에 같은 작품을 다시 끊으면 환승
@@ -615,7 +626,6 @@ document.addEventListener('click', e => {
   if (a === 'work'){ const w = WL[+b.dataset.i]; if (!w) return; d.work = w.name; const t = tks(w.name).pop(); if (t && STAGES.includes(t.stage)) d.stage = t.stage; store(); draw(); }
   else if (a === 'stage'){ d.stage = v; store(); draw(); }
   else if (a === 'min'){ d.min = +v; store(); draw(); }
-  else if (a === 'extra'){ const n = nm($('#extra').value); if (!n) return; $('#extra').value = ''; setW(n, { manual: true, fin: false }); d.work = n; store(); draw(); $('#genre').focus(); }
   else if (a === 'issue') issue();
   else if (a === 'gate') gate();
   else if (a === 'desk') openDesk();
@@ -627,12 +637,14 @@ document.addEventListener('click', e => {
   else if (a === 'ledger'){ const i = +b.dataset.i; ledger(i < 0 ? null : BK[i]); }
   else if (a === 'shut'){ $('#led').close(); draw(); }
   else if (a === 'fee'){ const n = Math.round(+$('#fee').value); setW(ledName, { fee: n > 0 ? n : 0 }); ledger(ledName); }
-  else if (a === 'lgenre'){ setW(ledName, { genre: nm($('#lgenre').value) }); ledger(ledName); }
+  else if (a === 'genre'){ const n = askName; $('#ask').close(); if (n && GENRES.includes(v) && !nm((S.W[n] || {}).genre)){ setW(n, { genre: v }); issue(); } }
+  else if (a === 'askshut'){ $('#ask').close(); }
   else if (a === 'fin'){ setW(ledName, { fin: !(S.W[ledName] || {}).fin }); ledger(ledName); }
   else if (a === 'copysql'){ try{ navigator.clipboard.writeText($('#sql').textContent).then(() => toast('SQL을 복사했습니다.')); }catch(err){ toast('복사하지 못했습니다. 글을 골라 복사해 주세요.'); } }
 });
 $('#led').addEventListener('click', e => { if (e.target.id === 'led'){ e.target.close(); draw(); } });
 $('#led').addEventListener('close', () => { ledName = null; });
+$('#ask').addEventListener('click', e => { if (e.target.id === 'ask') e.target.close(); });
 document.addEventListener('input', e => {
   const t = e.target, d = S.dev.sel;
   if (t.id === 'own'){ const n = Math.round(+t.value); if (n >= 1 && n <= 180){ d.min = n; store(); document.querySelectorAll('#kMin .key').forEach(k => k.setAttribute('aria-pressed', String(+k.dataset.v === n))); lcd(); } }
@@ -642,8 +654,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target, d = S.dev.sel;
-  if (t.id === 'genre'){ if (d.work){ setW(d.work, { genre: nm(t.value) }); draw(); } }
-  else if (/^bj(Url|Key|List)$/.test(t.id)){ pullBj(); sync(); }
+  if (/^bj(Url|Key|List)$/.test(t.id)){ pullBj(); sync(); }
   else if (/^m[012]$/.test(t.id)){
     const v = ['#m0', '#m1', '#m2'].map(s => Math.round(+$(s).value));
     if (v.every(n => n >= 1 && n <= 180) && new Set(v).size === 3){ S.cfg = { mins: v.sort((a, b) => a - b), at: Date.now() }; if (!S.cfg.mins.includes(d.min)) d.min = S.cfg.mins[2]; save(); draw(); }
@@ -651,7 +662,6 @@ document.addEventListener('change', e => {
     setInputs();
   }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'extra'){ e.preventDefault(); $('[data-act=extra]').click(); } });
 function setInputs(){ S.cfg.mins.forEach((m, i) => $('#m' + i).value = m); $('#scGo').value = S.dev.sc.go; $('#scStop').value = S.dev.sc.stop; $('#snd').checked = !!S.dev.snd; const b = S.dev.bj || {}; $('#bjUrl').value = b.url || ''; $('#bjKey').value = b.key || ''; $('#bjList').value = b.list || ''; }
 
 /* 시간은 개찰한 시각에서 잰다 — 창을 닫았다 열어도, 화면이 꺼졌다 켜져도 이어진다 */
