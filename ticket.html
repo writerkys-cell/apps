@@ -238,7 +238,6 @@ dialog.led::backdrop{background:rgba(21,59,52,.6)}
         <h2 id="hWork">작품</h2>
         <div class="keys" id="kWork"></div>
       </div>
-      <div class="grp" id="gStage"><h2>단계</h2><div class="keys c3" id="kStage"></div></div>
       <div class="grp">
         <h2>시간</h2>
         <div class="keys c4"><span id="kMin" style="display:contents"></span><label class="field own"><input id="own" type="number" min="1" max="180" inputmode="numeric" aria-label="시간 직접 넣기(분)" placeholder="직접">분</label></div>
@@ -319,7 +318,7 @@ const lsJson = k => { try{ return JSON.parse(localStorage.getItem(k) || 'null');
 const enc = encodeURIComponent;
 const TOUCH = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const DEV = /iPhone/.test(navigator.userAgent) ? 'iphone' : TOUCH ? 'ipad' : 'mac';
-const STAGES = ['프리','초고','본고'];
+const STAGES = ['프리','초고','본고'];   // 옛 표에 찍힌 단계. 2026년 12월 2일부터 고르지 않는다(작가가 정함) — 책상에서 그 작품을 열면 거기에 프리·초고·본고가 다 있다. 표의 그 칸에는 종류를 찍는다
 const GENRES = ['장편','중편','단편','에세이'];   // 글쓰기의 종류. 한 번 정하면 바꾸지 않는다(2026년 12월 2일, 작가가 정함). 강연은 할일 탭으로 갔다(옛 장부의 '강연' 종류는 그대로 읽는다)
 /* 할일의 갈래 = 방점의 태그(2026년 12월 2일, 작가가 정함). 개정은 별도의 작품으로 본다 — 개정판은 인세를 따로 받는다 */
 const TODO = { rev:'개정', lecture:'강연', etc:'기타' };
@@ -426,14 +425,13 @@ function todos(kind){
   if (c && !seen.has(c.work)){ seen.add(c.work); out.push({ name: c.src || c.work, key: c.work, tid: c.tid || '', url: c.url || '' }); }
   return out.filter(w => !isFin(w.key) || (c && c.work === w.key));
 }
-/* 고른 것(이 기기에만): tab 지금 탭(write·todo·set), main 발권기에 떠 있는 쪽(write·todo), sub 할일의 갈래, work·stage 글쓰기에서 고른 것, pick 갈래마다 고른 일, min */
+/* 고른 것(이 기기에만): tab 지금 탭(write·todo·set), main 발권기에 떠 있는 쪽(write·todo), sub 할일의 갈래, work 글쓰기에서 고른 작품, pick 갈래마다 고른 일, min */
 function sel(){
   const d = S.dev.sel;
   if (!['write','todo','set'].includes(d.tab)) d.tab = 'write';
   if (d.main !== 'write' && d.main !== 'todo') d.main = 'write';
   if (!TODO[d.sub]) d.sub = 'rev';
   if (!d.pick || typeof d.pick !== 'object') d.pick = {};
-  if (!STAGES.includes(d.stage)) d.stage = '본고';
   if (!(d.min >= 1 && d.min <= 180)) d.min = S.cfg.mins[2];
   return d;
 }
@@ -448,7 +446,7 @@ function ctx(){
   }
   const L = works(), it = L.find(x => x.key === d.work) || L[0] || null;
   d.work = it ? it.key : '';
-  return { kind:'write', list: L, it, key: d.work, name: d.work, stage: d.stage };
+  return { kind:'write', list: L, it, key: d.work, name: d.work, stage: nm((S.W[d.work] || {}).genre) };   // 글쓰기 표의 그 칸에는 작품의 종류(장편…)
 }
 async function pullBj(){
   const c = conf(); if (!c || !c.list) return;
@@ -484,7 +482,7 @@ function keys(){
   CX = ctx();
   $('#tabs').innerHTML = [['write','글쓰기'],['todo','할일'],['set','설정']].map(([k, lab]) => `<button role="tab" data-act="tab" data-v="${k}" aria-selected="${d.tab === k}">${lab}</button>`).join('');
   $('#pMain').hidden = d.tab === 'set'; $('#pSet').hidden = d.tab !== 'set';
-  $('#gKind').hidden = d.main !== 'todo'; $('#gStage').hidden = d.main !== 'write';
+  $('#gKind').hidden = d.main !== 'todo';
   $('#hWork').textContent = d.main === 'todo' ? '할 일' : '작품';
   $('#kKind').innerHTML = Object.keys(TODO).map(k => `<button class="key" data-act="sub" data-v="${k}" aria-pressed="${d.sub === k}" ${dis}>${TODO[k]}</button>`).join('');
   const small = w => { if (CX.kind === 'write') return nm((S.W[w.key] || {}).genre) || '종류는 처음 끊을 때 정합니다';
@@ -492,7 +490,6 @@ function keys(){
   $('#kWork').innerHTML = CX.list.length ? CX.list.map((w, i) => { const sm = small(w); return `<button class="key" data-act="work" data-i="${i}" aria-pressed="${CX.key === w.key}" ${dis}>${esc(w.name)}${sm ? `<small>${esc(sm)}</small>` : ''}</button>`; }).join('')
     : CX.kind === 'write' ? '<p class="none">방점에 끝내지 않은 쓰기 일이 없습니다. 새 작품은 방점에서 쓰기 일로 넣습니다.</p>'
     : `<p class="none">방점에 「${TODO[CX.kind]}」 태그를 단 일이 없습니다. 방점에서 일에 태그를 달면 여기에 나옵니다.</p>`;
-  $('#kStage').innerHTML = STAGES.map(s => `<button class="key" data-act="stage" data-v="${s}" aria-pressed="${d.stage === s}" ${dis}>${s}</button>`).join('');
   $('#kMin').innerHTML = S.cfg.mins.map(m => `<button class="key" data-act="min" data-v="${m}" aria-pressed="${d.min === m}" ${dis}><b>${m}</b>분</button>`).join('');
   const own = $('#own');
   if (document.activeElement !== own) own.value = S.cfg.mins.includes(d.min) ? '' : d.min;
@@ -506,11 +503,11 @@ const isFull = () => !!S.cur && elapsed() >= S.cur.min * 60000;
 function lcd(){
   const c = S.cur, d = sel(), x = CX, wr = x.kind === 'write';
   let a, b;
-  if (!c){ a = x.key ? `${d.min}분권` : wr ? '작품 없음' : '할 일 없음'; b = x.key ? `${x.name} ${x.stage} / ${price(x.key, d.min, wr ? '' : TODO[x.kind])}` : wr ? '방점에 쓰기 일을 넣어 주세요' : `방점에서 ${TODO[x.kind]} 태그를 달아 주세요`; }
+  if (!c){ a = x.key ? `${d.min}분권` : wr ? '작품 없음' : '할 일 없음'; b = x.key ? `${x.name}${x.stage ? ' ' + x.stage : ''} / ${price(x.key, d.min, wr ? '' : TODO[x.kind])}` : wr ? '방점에 쓰기 일을 넣어 주세요' : `방점에서 ${TODO[x.kind]} 태그를 달아 주세요`; }
   else if (c.state === 'issued'){ a = '개찰 전'; b = '표의 제목을 누르세요'; }
   else if (c.state === 'done'){ a = c.valid ? '유효' : '무효'; b = `실제 ${dur(c.used)}`; }
   else if (isFull()){ a = '채움 +' + ms(elapsed() - c.min * 60000); b = '끝을 누르면 구멍이 뚫립니다'; }
-  else { a = ms(c.min * 60000 - elapsed()) + ' 남음'; b = `${c.src || c.work} ${c.stage}`; }
+  else { a = ms(c.min * 60000 - elapsed()) + ' 남음'; b = `${c.src || c.work}${c.stage ? ' ' + c.stage : ''}`; }
   $('#lcd').innerHTML = `<b>${a}</b>${esc(b)}`;
   document.title = c && (c.state === 'running' || c.state === 'asking') ? (isFull() ? '채움' : Math.ceil((c.min * 60000 - elapsed()) / 60000) + '분') + ' · 티켓' : '티켓';
 }
@@ -606,8 +603,7 @@ function ledger(name, kind){
     ${Object.keys(why).map(k => row(`무효 (${esc(k)})`, why[k] + '장')).join('')}
     ${row('막힘', real.filter(t => t.stuck).length + '장')}${row('환승', real.filter(t => t.tr).length + '번')}
     ${row('하루 평균 유효 표', (ok.length / days.length).toFixed(1) + '장')}${row('하루 평균 시간', dur(Math.round(sumUsed(real) / days.length)))}
-    <div class="sep"></div><h3>단계</h3>
-    ${[...new Set(real.map(t => t.stage))].sort((a, b) => STAGES.indexOf(a) - STAGES.indexOf(b)).map(s => { const x = real.filter(t => t.stage === s); return row(esc(s), `${x.length}장, ${dur(sumUsed(x))}`); }).join('')}`;
+    ${!real.some(t => STAGES.includes(t.stage)) ? '' : `<div class="sep"></div><h3>단계</h3>` + STAGES.map(s => { const x = real.filter(t => t.stage === s); return x.length ? row(s, `${x.length}장, ${dur(sumUsed(x))}`) : ''; }).join('')}`;   // 단계를 고르던 때의 표가 있을 때만
   let extra = '';
   if (name != null){
     const g = groupOf(name, TODO[ledKind]), r = rateOf(name, g), ps = pays(name), td = dayKey(Date.now());
@@ -735,7 +731,7 @@ function issue(){
   if (needGenre(x, issue)) return;   // 그 일의 첫 표 — 종류를 묻고, 고르면 바로 발권한다
   if (x.kind !== 'write' && (S.W[x.key] || {}).kind !== x.kind) setW(x.key, { kind: x.kind });   // 할일의 장부 — 갈래를 적어 둔다
   const a = rtk(x.key), last = a[a.length - 1];
-  S.cur = { id: uid(), work: x.key, src: x.name, kind: x.kind, url: x.it.url || '', tid: x.it.tid || '', stage: x.stage, min: d.min, issued: Date.now(), at: 0, state: 'issued', prev: lastMemo(x.key),
+  S.cur = { id: uid(), work: x.key, src: x.name, kind: x.kind, url: x.it.url || '', tid: x.it.tid || '', stage: x.kind === 'write' ? nm((S.W[x.key] || {}).genre) : x.stage, min: d.min, issued: Date.now(), at: 0, state: 'issued', prev: lastMemo(x.key),
     tr: !!(last && last.valid && Date.now() - last.end < 10 * 60000) };   // 유효한 표를 끝내고 10분 안에 같은 일을 다시 끊으면 환승
   save(); draw('emerge'); play('issue');
 }
@@ -774,9 +770,8 @@ document.addEventListener('click', e => {
   if (a === 'tab'){ d.tab = v; if (v !== 'set') d.main = v; store(); draw(); }
   else if (a === 'sub'){ d.sub = v; store(); draw(); }
   else if (a === 'work'){ const w = CX.list[+b.dataset.i]; if (!w) return;
-    if (CX.kind === 'write'){ d.work = w.key; const t = rtk(w.key).pop(); if (t && STAGES.includes(t.stage)) d.stage = t.stage; } else d.pick[d.sub] = w.key;
+    if (CX.kind === 'write') d.work = w.key; else d.pick[d.sub] = w.key;
     store(); draw(); }
-  else if (a === 'stage'){ d.stage = v; store(); draw(); }
   else if (a === 'min'){ d.min = +v; store(); draw(); }
   else if (a === 'issue') issue();
   else if (a === 'gate') gate();
