@@ -980,8 +980,47 @@ function dropWork(wid){
   var x = WSTATE.map[wid]; if(!x || x.done || !isBare(wid)) return;
   delete WSTATE.map[wid]; wsSave(); renderAll(); toast("목록에서 내렸습니다");
 }
+/* 같은 이름의 옛 작품에서 옮기기(2026년 12월 3일, 작가가 정함).
+   떠들기는 작품을 번호(타이핑의 작품 id)로 가른다. 예전에 다른 번호(옛 보태기 작품, 초고 작품, 완성한 작품)에 이어 쓴 것이 있으면
+   책상이 지금 본고의 번호를 넘길 때 이름만 같은 빈 작품이 따로 열린다. 그래서 빈 작품을 열 때 같은 이름에 쓴 것이 있으면 옮길지 묻는다.
+   옮기는 것: 씬의 이음(links), 시놉시스와 이전 판(syns), 지시문(prompts), 펼쳐 둔 차례 · 리셋 대기 · 마지막 복사 기록(이 기기). 끝난 작품에서는 옮기지 않는다.
+   거절하면 이 기기에 적어 두고(tteo.mergeNo) 그 짝은 다시 묻지 않는다 */
+var normName = function(v){ return String(v || "").replace(/\s+/g, " ").trim(); };
+function mergeFrom(wid, name){
+  var nmw = normName(name); if(!nmw) return [];
+  var no = load("mergeNo", {}), skip = no[wid] || [];
+  return workIds().filter(function(k){ return k !== wid && !isDone(k) && !isBare(k) && skip.indexOf(k) < 0 && normName(workName(k)) === nmw; });
+}
+function moveWork(from, to, name){
+  var n = 0;
+  Object.keys(LINKS.map).forEach(function(k){ var l = LINKS.map[k]; if(l && l.work_id === from){ l.work_id = to; l.work_title = name; n++; } });
+  if(n){ LINKS._at = Date.now(); LINKS._dirty = true; keep("links", LINKS); }
+  if(SYNS.map[from] && !SYNS.map[to]){ SYNS.map[to] = SYNS.map[from]; SYNS.map[to].name = name; delete SYNS.map[from]; SYNS._at = Date.now(); SYNS._dirty = true; keep("syns", SYNS); }
+  if(PROMPTS.map[from] && !PROMPTS.map[to]){ PROMPTS.map[to] = PROMPTS.map[from]; delete PROMPTS.map[from]; PROMPTS._at = Date.now(); PROMPTS._dirty = true; keep("prompts", PROMPTS); }
+  if(SYN_OPEN[from] && !SYN_OPEN[to]){ SYN_OPEN[to] = SYN_OPEN[from]; delete SYN_OPEN[from]; keep("synOpen", SYN_OPEN); }
+  if(RS_PENDING[from] && !RS_PENDING[to]){ RS_PENDING[to] = RS_PENDING[from]; delete RS_PENDING[from]; keep("rsPending", RS_PENDING); }
+  var L = load("cLast", {}); if(L[from] && !L[to]){ L[to] = L[from]; delete L[from]; keep("cLast", L); }
+  if(WSTATE.map[from] && !WSTATE.map[from].done) delete WSTATE.map[from];
+  WSTATE.map[to] = WSTATE.map[to] || { open:Date.now(), name:name }; wsSave();
+  schedulePush();
+}
+function offerMerge(wid, name){
+  if(!isBare(wid)) return;
+  var nmw = normName(name || workName(wid));
+  mergeFrom(wid, nmw).forEach(function(k){
+    var sc = workScenes(k, true).length, sy = synOf(k), sn = sy && (sy.text || "").trim() ? clen(sy.text) : 0;
+    var what = ["씬 " + sc + "개" + (sc > workScenes(k).length ? "(보관 포함)" : ""), sn ? "시놉시스 " + sn.toLocaleString() + "자" : ""].filter(Boolean).join(" · ");
+    if(confirm("「" + nmw + "」의 이름으로 전에 쓴 것이 있습니다 — " + what + ".\n\n지금 여는 「" + nmw + "」(타이핑 본고)로 옮길까요? 옮기면 두 카드가 하나로 합쳐집니다.\n\n취소하면 빈 작품으로 열고, 이 짝은 다시 묻지 않습니다.")){
+      moveWork(k, wid, nmw);
+      toast("「" + nmw + "」로 옮겼습니다 · " + what, 3600);
+    }else{
+      var no = load("mergeNo", {}); no[wid] = (no[wid] || []).concat([k]); keep("mergeNo", no);
+    }
+  });
+}
 function openWork(wid, name){
   if(synDirty() && !confirm("저장하지 않은 시놉시스가 있습니다. 그대로 나갈까요?")) return;
+  offerMerge(wid, name);
   markOpen(wid, name);
   SYN_EDIT = false; synLine = null;
   W_CUR = wid || null; keep("curWork", W_CUR);
