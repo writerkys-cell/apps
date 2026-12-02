@@ -41,6 +41,16 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .stat{margin:0;padding:.1rem 1.1rem 0 calc(var(--gut) + .8rem);font-size:.78rem;color:var(--pencil);min-height:1.2rem}
 .stat button{border:0;background:none;padding:0;color:inherit;text-decoration:underline}
 
+/* 지금 하는 일(2026년 12월 3일, 작가가 정함) — 맨 위의 네모 칸. 목록에서 고른 일(마지막에 고른 것)이 형광펜을 칠한 채 뜬다. 굴려도 맨 위에 붙어 있다 */
+.now{position:sticky;top:0;z-index:4;background:var(--paper);padding:.55rem .9rem .5rem calc(var(--gut) - .9rem)}
+.now .box{border:1.8px solid var(--ink);border-radius:.35rem .7rem .45rem .6rem / .6rem .4rem .7rem .45rem;padding:.35rem .8rem .55rem;min-height:4.6rem;
+  box-shadow:2px 3px 0 rgba(29,42,71,.10)}
+.now .lab{display:block;font-family:var(--hand);font-size:1.2rem;line-height:1.3;color:var(--pencil)}
+.now .ttl{display:block;padding:0;transform:none;font-size:2rem;line-height:1.35}
+.now .ttl span{background-size:0% 2px, 100% 68%}   /* 목록의 고른 일과 같은 형광펜 */
+.now .none{font-family:var(--hand);font-size:1.45rem;line-height:1.35;color:var(--pencil)}
+.now .more{font-family:var(--sans);font-size:.72rem;color:var(--pencil);margin-left:.4em}
+
 .sheet{position:relative;margin-top:.4rem;min-height:calc(100vh - 11rem);min-height:calc(100dvh - 11rem);
   background:
     linear-gradient(var(--margin),var(--margin)) var(--gut) 0 / 1.5px 100% no-repeat,
@@ -117,6 +127,7 @@ dialog.set::backdrop{background:rgba(29,42,71,.4)}
     <p class="left" id="left"></p>
   </header>
   <p class="stat" id="stat"></p>
+  <section class="now" id="now" aria-live="polite" aria-label="지금 하는 일"></section>
   <main class="sheet" id="sheet"></main>
 </div>
 
@@ -152,7 +163,7 @@ dialog.set::backdrop{background:rgba(29,42,71,.4)}
    · 새로 적기: 「방점에 넣기」(새 표시로 들어가 방점에서 태그를 정한다) · 「할일로 넣기」(할일로 들어가고 여기에도 바로 뜬다).
    방점의 목록(표 bangjeom의 한 줄)은 읽기만 한다. 끝냄·지움·되살림·새 일은 표 bangjeom_act에 쪽지로 남기고, 방점이 열릴 때 제 규칙대로 받는다
    (kind: done · del · undo · add. 포모·final과 같은 길). 그래서 방점이 받기 전에는 이 기기가 기억해 둔 것(덧씌움)으로 화면을 그린다.
-   저장: localStorage 'sai.v1' — hl 고른 일, done 끝낸 일(덧씌움), undo 방점에서 끝낸 루틴을 여기서 되살린 날(덧씌움, 2026년 12월 3일), del 지운 일, add 여기서 적은 할일, out 아직 못 보낸 쪽지, bj 따로 적은 연결, cache 지난번에 받은 목록.
+   저장: localStorage 'sai.v1' — hl 고른 일({id: 고른 시각} — 마지막에 고른 것이 맨 위의 '지금 하는 일'), done 끝낸 일(덧씌움), undo 방점에서 끝낸 루틴을 여기서 되살린 날(덧씌움, 2026년 12월 3일), del 지운 일, add 여기서 적은 할일, out 아직 못 보낸 쪽지, bj 따로 적은 연결, cache 지난번에 받은 목록.
    주소와 열쇠는 파일에 없다 */
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -241,7 +252,21 @@ function draw(){
   const d = new Date(), n = L.filter(t => !t.done).length;
   $('#day').textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 ${'일월화수목금토'[d.getDay()]}요일`;
   $('#left').textContent = n ? `남은 일 ${n}` : L.length ? '다 했다' : '';
+  drawNow();
   stat();
+}
+/* 지금 하는 일: 고른 일(S.hl) 가운데 마지막에 고른 것. S.hl의 값이 고른 시각이다(2026년 12월 3일부터. 그 전에 고른 것은 1이라 가장 먼저 고른 것으로 친다).
+   끝내거나 고르기를 풀면 그다음에 고른 것이, 없으면 안내가 뜬다 */
+function curRow(){
+  let best = null;
+  L.forEach(t => { const v = S.hl[t.id]; if (!t.done && v && (!best || v > S.hl[best.id])) best = t; });
+  return best;
+}
+function drawNow(){
+  const t = curRow(), on = L.filter(x => !x.done && S.hl[x.id]).length;
+  $('#now').innerHTML = `<div class="box"><span class="lab">지금 하는 일${on > 1 ? `<i class="more">고른 일 ${on}개 가운데 마지막에 고른 것</i>` : ''}</span>` + (t
+    ? (t.href ? `<a class="ttl" href="${esc(t.href)}"${/^https?:/i.test(t.href) ? ' target="_blank" rel="noopener"' : ''}><span>${esc(t.text)}</span><i class="where">${t.book ? '서가' : '링크'}</i></a>` : `<div class="ttl"><span>${esc(t.text)}</span></div>`)
+    : `<div class="none">목록에서 동그라미를 눌러 고르면 여기에 뜹니다</div>`) + `</div>`;
 }
 function stat(){
   const el = $('#stat'), n = S.out.length;
@@ -342,7 +367,7 @@ document.addEventListener('click', e => {
     setTimeout(draw, 240); return;
   }
   const pick = e.target.closest('[data-pick]');
-  if (pick){ const t = rowOf(pick); if (!t || t.done) return; if (S.hl[t.id]) delete S.hl[t.id]; else S.hl[t.id] = 1; store(); draw(); return; }
+  if (pick){ const t = rowOf(pick); if (!t || t.done) return; if (S.hl[t.id]) delete S.hl[t.id]; else S.hl[t.id] = Date.now(); store(); draw(); return; }   // 값은 고른 시각 — 지금 하는 일 칸이 마지막에 고른 것을 보인다
   const go = e.target.closest('[data-go]');
   if (go){ if (moved) e.preventDefault(); return; }
   const add = e.target.closest('[data-add]');
