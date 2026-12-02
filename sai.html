@@ -152,7 +152,7 @@ dialog.set::backdrop{background:rgba(29,42,71,.4)}
    · 새로 적기: 「방점에 넣기」(새 표시로 들어가 방점에서 태그를 정한다) · 「할일로 넣기」(할일로 들어가고 여기에도 바로 뜬다).
    방점의 목록(표 bangjeom의 한 줄)은 읽기만 한다. 끝냄·지움·되살림·새 일은 표 bangjeom_act에 쪽지로 남기고, 방점이 열릴 때 제 규칙대로 받는다
    (kind: done · del · undo · add. 포모·final과 같은 길). 그래서 방점이 받기 전에는 이 기기가 기억해 둔 것(덧씌움)으로 화면을 그린다.
-   저장: localStorage 'sai.v1' — hl 고른 일, done 끝낸 일(덧씌움), del 지운 일, add 여기서 적은 할일, out 아직 못 보낸 쪽지, bj 따로 적은 연결, cache 지난번에 받은 목록.
+   저장: localStorage 'sai.v1' — hl 고른 일, done 끝낸 일(덧씌움), undo 방점에서 끝낸 루틴을 여기서 되살린 날(덧씌움, 2026년 12월 3일), del 지운 일, add 여기서 적은 할일, out 아직 못 보낸 쪽지, bj 따로 적은 연결, cache 지난번에 받은 목록.
    주소와 열쇠는 파일에 없다 */
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -167,16 +167,18 @@ const hm = t => { const x = new Date(t); return pad(x.getHours()) + ':' + pad(x.
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 const KEY = 'sai.v1';
-const blank = () => ({ v:1, hl:{}, done:{}, del:{}, add:{}, out:[], bj:{}, cache:null });
+const blank = () => ({ v:1, hl:{}, done:{}, undo:{}, del:{}, add:{}, out:[], bj:{}, cache:null });
 let S = blank();
-function load(){ const p = lsJson(KEY); S = Object.assign(blank(), p && typeof p === 'object' ? p : {}); ['hl','done','del','add','bj'].forEach(k => { if (!S[k] || typeof S[k] !== 'object') S[k] = {}; }); if (!Array.isArray(S.out)) S.out = []; }
+function load(){ const p = lsJson(KEY); S = Object.assign(blank(), p && typeof p === 'object' ? p : {}); ['hl','done','undo','del','add','bj'].forEach(k => { if (!S[k] || typeof S[k] !== 'object') S[k] = {}; }); if (!Array.isArray(S.out)) S.out = []; }
 function store(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
 load();
 
 /* ── 방점의 규칙에서 빌린 것(바꾸면 방점과 함께 고칠 것) ── */
-/* 오전 루틴 다섯 — 방점의 AM과 같은 제목. 오전 루틴을 쉬는 중이 아니면 여기에 내놓지 않는다(방점의 고르기 pkOk와 같게) */
+/* 오전 루틴 다섯 — 방점의 AM과 같은 제목·차례. 2026년 12월 3일(작가가 정함)부터 「오늘의 루틴」 묶음의 맨 앞에 이 차례로 놓는다(전에는 오전 루틴을 쉬는 날에만 내놓았다).
+   방점·다녀올게·포모에도 같은 표가 있다. 바꾸면 모두 고칠 것 */
 const AM = [/^\s*프로페시아\s*복용\s*$/, /^\s*모닝\s*페이지\s*작성\s*$/, /^\s*프리\s*라이팅\s*$/, /^\s*오전\s*타이핑\s*\d*\s*$/, /^\s*원고\s*프린트\s*$/];
 const isAm = t => AM.some(re => re.test(String(t.text || '')));
+const amIdx = text => { const i = AM.findIndex(re => re.test(String(text || ''))); return i < 0 ? AM.length : i; };
 function repDue(t, k){
   const r = t.rep; if (!r || t.repLast === k) return false;
   if (r.type === 'week') return (r.days || []).includes(parseKey(k).getDay());
@@ -186,12 +188,13 @@ function repDue(t, k){
 const bookInTitle = s => { const m = /[<〈《]\s*([^<>〈〉《》]+?)\s*[>〉》]/.exec(String(s || '')); return m ? m[1].replace(/\s+/g, ' ').trim() : ''; };
 const SEOGA = 'https://writerkys-cell.github.io/apps/seoga';
 const isAuto = u => String(u || '').indexOf(SEOGA) === 0 || /\/apps\/botaegi(-phone)?\.html$/.test(String(u || ''));   // 방점이 붙인 자동 링크는 링크로 치지 않는다
-/* 여기에 나오는 일: 끝내지 않았고, 미결·새 표시·글감 처리하기가 아니고, 태그가 읽기이거나 없는 것. 반복 일은 오늘 차례인 것만 */
-function mine(t, amOff, k){
+/* 여기에 나오는 일: 끝내지 않았고, 미결·새 표시·글감 처리하기가 아니고, 태그가 읽기이거나 없는 것.
+   루틴(반복 일)은 2026년 12월 3일(작가가 정함)부터 태그와 상관없이 모두, 오전 루틴도 늘 — 오늘 차례인 것과 오늘 이미 끝낸 것(줄 그어 남긴다) */
+function mine(t, k){
   if (!t || t.done || t.echo || t.gam || t.hold || t.fresh) return '';
+  if (t.rep) return repDue(t, k) || t.repLast === k ? 'rep' : '';
   const kind = t.kind || '';
   if (kind !== '' && kind !== 'read') return '';
-  if (t.rep) return (amOff || !isAm(t)) && repDue(t, k) ? 'rep' : '';
   return kind === 'read' ? 'read' : 'todo';
 }
 function hrefOf(t){
@@ -200,14 +203,13 @@ function hrefOf(t){
 }
 
 /* ── 목록 만들기: 받아 둔 방점 목록 + 여기서 적은 할일, 그 위에 덧씌움(끝냄·지움) ── */
-const GRP = [['read', '읽기'], ['todo', '할 일'], ['rep', '오늘 되풀이하는 일']];
+const GRP = [['read', '읽기'], ['todo', '할 일'], ['rep', '오늘의 루틴']];   // 루틴은 맨 아래(2026년 12월 3일, 작가가 정함)
 function rows(){
   const k = dayKey(), c = S.cache || {}, tasks = Array.isArray(c.tasks) ? c.tasks : [];
-  const amOff = (c.amOff || []).some(p => p && p.from <= k && (!p.to || k <= p.to));
   const out = [], seen = new Set();
   tasks.forEach(t => {
     const id = String(t.id); seen.add(id);
-    const g = mine(t, amOff, k); if (!g) return;
+    const g = mine(t, k); if (!g) return;
     out.push({ id, grp: g, text: nm(t.text), href: hrefOf(t), book: (t.kind || '') === 'read', rep: !!t.rep, prev: t.repLast || '' });
   });
   Object.values(S.add).forEach(a => { if (a.todo && !seen.has(a.id)) out.push({ id: a.id, grp: 'todo', text: a.text, href: '', wait: true }); });
@@ -216,12 +218,14 @@ function rows(){
     if (S.del[r.id]) return;
     const d = S.done[r.id];
     if (d && d.day !== k && !r.rep) return;                // 어제 끝냈는데 방점이 아직 받지 않은 일 — 다시 내놓지 않는다
-    r.done = !!(d && d.day === k); r.on = !r.done && !!S.hl[r.id];
+    r.done = !!(d && d.day === k) || (r.rep && r.prev === k && S.undo[r.id] !== k);   // 루틴은 방점(컴퓨터·포모)에서 끝낸 것도 줄 그어 남긴다. 여기서 되살렸으면 방점이 받기 전까지 그대로 되살린 채
+    r.on = !r.done && !!S.hl[r.id];
     res.push(r);
   });
   /* 오늘 여기서 끝냈고 방점이 이미 받아 간 일 — 목록에서는 빠졌지만 줄 그은 채로 그날 동안 남긴다 */
   Object.values(S.done).forEach(d => { if (d.day === k && !res.some(r => r.id === d.id) && !S.del[d.id]) res.push({ id: d.id, grp: d.grp, text: d.text, href: '', book: d.grp === 'read', rep: !!d.rep, prev: d.prev || '', done: true, on: false }); });
-  return res;
+  /* 오늘의 루틴: 오전 루틴 다섯을 차례대로 맨 앞에, 다른 루틴은 방점 목록의 차례 그대로 */
+  return res.map((r, i) => [r, i]).sort((a, b) => (a[0].grp === 'rep' && b[0].grp === 'rep' ? amIdx(a[0].text) - amIdx(b[0].text) : 0) || a[1] - b[1]).map(x => x[0]);
 }
 const RING = 'M12 3.2c5.2-.5 9 3.2 8.9 8.6-.1 5.3-3.9 9.2-9.1 9-5-.2-8.700-3.900-8.600-9 .1-4.900 3.500-8.200 8.300-8.700 1.400-.1 2.500.1 3.400.500';
 let L = [], statMsg = '';
@@ -281,6 +285,7 @@ function tidy(){
     if (d.day === k) return;                                                                           // 오늘 것은 줄 그은 채로 둔다
     if (d.rep || !t || t.done || old(d.at)) delete S.done[id]; });                                      // 어제 것: 방점이 받았거나, 반복 일이면 치운다
   Object.keys(S.hl).forEach(id => { if (!by[id] && !S.add[id]) delete S.hl[id]; });
+  Object.keys(S.undo).forEach(id => { const t = by[id]; if (S.undo[id] !== k || !t || t.repLast !== k) delete S.undo[id]; });   // 방점이 되살림을 받았거나 날이 지났다
 }
 /* 쪽지: 차례대로 보낸다(방점은 만든 시각 차례로 받는다). 못 보내면 남겨 두었다가 다시 */
 function send(kind, target, text){ S.out.push({ kind, target: String(target), text: text == null ? null : String(text) }); store(); stat(); flush(); }
@@ -304,11 +309,14 @@ async function flush(){
 const rowOf = el => { const li = el.closest('.row'); return li ? L.find(t => t.id === li.dataset.id) : null; };
 function finish(t){
   S.done[t.id] = { id: t.id, text: t.text, grp: t.grp, rep: !!t.rep, prev: t.prev || '', day: dayKey(), at: Date.now() };
-  delete S.hl[t.id]; store(); draw();
+  delete S.hl[t.id]; delete S.undo[t.id]; store(); draw();
   send('done', t.id, null);
 }
 function revive(t){
-  const d = S.done[t.id]; if (!d) return;
+  let d = S.done[t.id];
+  if (!d && t.rep && t.prev === dayKey()) d = { prev: '' };   // 방점에서 끝낸 루틴(2026년 12월 3일) — 끝내기 전 날을 모르니 비워 보낸다. 방점은 오늘의 끝냄을 걷는다
+  if (!d) return;
+  if (t.rep) S.undo[t.id] = dayKey();                          // 방점이 되살림을 받을 때까지 받아 온 목록의 '오늘 끝냄'을 가린다
   delete S.done[t.id]; store(); draw();
   send('undo', t.id, JSON.stringify({ p: d.prev || '' }));
 }
