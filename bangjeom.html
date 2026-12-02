@@ -3783,7 +3783,7 @@ function haruLines(k){
   return out;
 }
 
-// 주머니·final이 남긴 요청(bangjeom_act: done·line·add·title)을 읽어 제 규칙대로 처리한다. 먼저 차지한 뒤 적용하므로 두 기기가 겹쳐도 한 번만
+// 주머니·final·사이가 남긴 요청(bangjeom_act: done·line·add·title·del·undo)을 읽어 제 규칙대로 처리한다. 먼저 차지한 뒤 적용하므로 두 기기가 겹쳐도 한 번만
 async function pullActs(){
   if(!sb) return;
   pullHaru();
@@ -3803,7 +3803,11 @@ async function pullActs(){
           let o = null; try{ o = JSON.parse(v); }catch(e){}
           const ok = o && typeof o === 'object';
           const text = String(ok ? (o.t || '') : v).trim(), url = ok ? String(o.u || '') : '';
-          if(text){ S.tasks.push({id:String(r.target), text, url, note:'', kind:'', fresh:true, done:false, doneAt:null, createdAt:r.created_at || now()}); n++; added = true; }   // 새 표시를 달고 들어간다(2026년 11월 22일). 방점에서 태그를 단다
+          if(text){
+            const nt = {id:String(r.target), text, url, note:'', kind:'', fresh:true, done:false, doneAt:null, createdAt:r.created_at || now()};   // 새 표시를 달고 들어간다(2026년 11월 22일). 방점에서 태그를 단다
+            if(ok && o.k === 'todo') delete nt.fresh;   // 사이(sai.html)의 「할일로 넣기」(2026년 12월 2일, 작가가 정함) — 이미 할일로 정해서 온 것이라 새 표시를 달지 않는다
+            S.tasks.push(nt); n++; added = true;
+          }
         }
       }else if(r.kind === 'title'){
         // final에서 고친 제목(2026년 11월 19일). target이 할 일의 id, text가 새 제목
@@ -3826,11 +3830,26 @@ async function pullActs(){
           if(dl) addDated(t, dl); else t.note = appendLine(t.note, v);
           n++;
         }
+      }else if(r.kind === 'del'){
+        // 사이에서 지운 일(2026년 12월 2일). 끝내지 않은 일만 지운다
+        const t = byId(r.target);
+        if(t && !t.done){ drop(t.id); n++; }
+      }else if(r.kind === 'undo'){
+        // 사이에서 끝냈다가 되살린 일(같은 날). 반복 일이면 오늘의 기록 사본을 걷고 끝낸 날을 그 전으로 돌린다 — text = {"p": 끝내기 전의 repLast}
+        const t = byId(r.target);
+        if(t && t.rep){
+          if(t.repLast === dayKey()){
+            let o = null; try{ o = JSON.parse(r.text); }catch(e){}
+            for(let i = S.tasks.length - 1; i >= 0; i--){ const x = S.tasks[i]; if(x.echo && x.done && x.text === t.text && dateOf(x.doneAt) === dayKey()){ S.tasks.splice(i, 1); break; } }
+            if(o && o.p) t.repLast = String(o.p); else delete t.repLast;
+            n++;
+          }
+        }else if(t && t.done){ t.done = false; t.doneAt = null; n++; }
       }else if(r.kind === 'memo' || r.kind === 'away'){
         if(danyeoTake(r)) n++;
       }
     });
-    if(n){ commit(); toast(`주머니·final에서 ${n}개를 받았습니다`); if(added && !pickTask()) repick(true); }
+    if(n){ commit(); toast(`주머니·final·사이에서 ${n}개를 받았습니다`); if(added && !pickTask()) repick(true); }
   }catch(e){ /* 표가 없으면 조용히 */ }
 }
 
