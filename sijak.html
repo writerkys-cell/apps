@@ -411,6 +411,8 @@ div.strip.inc:hover{background:rgba(155,59,50,.035)}
 .set h3:first-child{margin-top:0}
 .set .note{font-size:13.5px;color:var(--ink-soft);line-height:1.8;margin:0 0 10px}
 .field{margin:10px 0}
+.shw{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:14px;cursor:pointer}
+.shw input{width:auto;margin:0}
 .field label{display:block;font-size:13px;color:var(--ink-soft);margin-bottom:3px}
 .field input{width:100%;background:#f8f5ec;border:1px solid var(--line);border-radius:2px;padding:8px 10px;font-size:15px}
 .btnrow{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
@@ -577,6 +579,8 @@ let cfg = Object.assign({ bt:{url:'',key:''}, mr:{url:'',key:''}, bj:{url:'',key
 if(!cfg.ics) cfg.ics={on:false,bucket:''};   /* 2026년 10월 19일: 애플 캘린더 구독(ICS) */
 cfg.links = Object.assign({}, DEF_LINKS, cfg.links||{});
 cfg.bj = Object.assign({url:'',key:'',list:''}, cfg.bj||{});
+/* 보이는 칸(2026년 12월 3일, 작가가 정함): 루틴과 할 일 칸은 처음에는 가리고, 설정의 「보이는 칸」에서 켠다. 이 기기에만 적는다 */
+cfg.show = Object.assign({rt:false, todo:false}, cfg.show||{});
 if(cfg.links.todo==='./mirae.html'){ cfg.links.todo=DEF_LINKS.todo; lsSet(CFG_KEY,cfg); } /* 2026년 10월 10일: 할 일 앱이 미래에서 방점으로 */
 if(cfg.links.write==='./botaegi.html'){ cfg.links.write=DEF_LINKS.write; lsSet(CFG_KEY,cfg); } /* 2026년 11월 12일: 맥의 글쓰기 앱이 보태기에서 타이핑으로 */
 let autoNote = '';
@@ -755,6 +759,7 @@ function rtData(){
 }
 function renderRoutine(){
   const el=$('stripRt'); if(!el) return;
+  if(!cfg.show.rt){ el.hidden=true; return; }   /* 설정에서 켜야 보인다 */
   const R=rtData(); if(!R){ el.hidden=true; return; }
   el.hidden=false;
   const N=RT_AM.length, hm=ms=>{ const t=new Date(ms); return pad(t.getHours())+':'+pad(t.getMinutes()); };
@@ -927,11 +932,13 @@ function renderToday(){
 
   /* 할 일 */
   const st=$('stripT'), href=esc(linkFor('todo'));
+  st.hidden=!cfg.show.todo;   /* 설정에서 켜야 보인다. 가려 두면 방점을 끼워 넣지도 않는다 */
   const a=(inner,cls)=>`<li${cls?' class="'+cls+'"':''}><a href="${href}" target="sijak_todo" rel="opener">${inner}</a></li>`;
   let h=`<div class="strip-head"><span class="strip-name">할 일</span><span class="strip-num"><a class="of fomo" href="./ticket.html" target="ticket">티켓 열기</a><a class="of fomo" href="./chaeksang.html" target="chaeksang">책상 열기</a><a class="of" href="${href}" target="sijak_todo" rel="opener">방점 열기</a></span></div>`;   /* 티켓 열기(2026년 12월 2일, 작가가 정함): 글 쓰는 시간을 표로 끊는 티켓(ticket.html)을 늘 같은 창(ticket)에 연다. 책상 열기의 왼쪽. 맥·아이폰·아이패드 모두 보인다. 책상 열기(2026년 11월 30일, 작가가 정함): fomo 열기가 있던 자리. 쓰기·프리 일만 모은 책상(chaeksang.html)을 늘 같은 창(chaeksang)에 연다. 아래는 그 전의 적바림 — fomo 열기(2026년 11월 23일). 늘 같은 창(sijak_fomo)에 열어 fomo가 둘이 되지 않게 한다. 2026년 11월 27일부터 아이폰·아이패드에서도 보인다(그 기기의 fomo는 알람을 기기 타이머에 맡긴다) */
   /* 할 일 칸 안에 방점의 오늘 화면을 끼워 넣는다(2026년 11월 3일). 지금 할 일·쉬는 일·단추 넷이 그 안에 있고, 30분 추천도 그 안에서 돈다.
      한 번 만든 iframe은 다시 그리지 않는다(새로 읽을 때마다 방점이 다시 뜨지 않게). 방점이 설정되지 않았으면 안내만 */
-  if(Terr==='setup'){ st.innerHTML=h+`<div class="strip-sub">${setupMsg()}</div>`; }
+  if(!cfg.show.todo){ if($('bjFrame')) st.innerHTML=''; }
+  else if(Terr==='setup'){ st.innerHTML=h+`<div class="strip-sub">${setupMsg()}</div>`; }
   else if(!$('bjFrame')){
     const src=linkFor('todo').split('#')[0]+'#embed';
     st.innerHTML=h+`<iframe id="bjFrame" src="${esc(src)}" title="방점"></iframe>`;
@@ -2214,6 +2221,11 @@ function renderSet(){
   <div class="btnrow"><button class="btn" id="copyIncSql">SQL 복사</button></div>
   <p class="note" style="margin-top:10px">${(()=>{ const st=incStats(), ms=Object.keys(st.sums).sort(); return ms.length?monthLabel(ms[0])+'부터 '+ms.length+'달치가 있고, ':'아직 수입 기록이 없고, '; })()}${Object.keys(INC.dirty).length?Object.keys(INC.dirty).length+'줄을 아직 올리지 못했습니다':'모두 올라가 있습니다'}.</p>
 
+  <h3>보이는 칸</h3>
+  <p class="note">처음 화면에 보일 칸을 고릅니다. 이 기기에만 적어 둡니다.</p>
+  <label class="shw"><input type="checkbox" id="shRt"${cfg.show.rt?' checked':''}> 루틴 — 방점의 오전 루틴 다섯</label>
+  <label class="shw"><input type="checkbox" id="shT"${cfg.show.todo?' checked':''}> 할 일 — 방점의 오늘 화면, 티켓 열기 · 책상 열기</label>
+
   <h3>여는 앱</h3>
   <p class="note">칸을 누르면 새 탭으로 엽니다. 같은 앱이 이미 열려 있으면 그 탭으로 돌아갑니다. 일을 마치고 그 탭을 닫으면 여기로 돌아와 다시 불러옵니다.</p>
   <div class="field"><label>글쓰기 · 맥</label><input id="lkW" value="${esc(L.write)}" autocapitalize="off" spellcheck="false"></div>
@@ -2276,6 +2288,8 @@ function renderSet(){
   };
   if($('icsNow')) $('icsNow').onclick=async()=>{ cfg.ics.bucket=$('icsBucket').value.trim(); saveCfg(); const ok=await pushIcs(); toast(ok?'올렸습니다':'올리지 못했습니다 · '+icsLast.err); renderSet(); };
   if($('icsCopy')) $('icsCopy').onclick=()=>copyPlain(icsWebcal()).then(ok=>toast(ok?'구독 주소를 복사했습니다':'복사하지 못했습니다'));
+  $('shRt').onchange=e=>{ cfg.show.rt=e.target.checked; saveCfg(); renderToday(); };
+  $('shT').onchange=e=>{ cfg.show.todo=e.target.checked; saveCfg(); renderToday(); };
   $('saveLinks').onclick=()=>{ const L0=cfg.links; cfg.links={write:$('lkW').value.trim()||DEF_LINKS.write, writePhone:$('lkWP').value.trim()||DEF_LINKS.writePhone, chogo:L0.chogo||DEF_LINKS.chogo, tteo:L0.tteo||DEF_LINKS.tteo, typewriter:L0.typewriter||DEF_LINKS.typewriter, typing:$('lkY').value.trim()||DEF_LINKS.typing, read:$('lkR').value.trim()||DEF_LINKS.read, todo:$('lkT').value.trim()||DEF_LINKS.todo, run:$('lkE').value.trim()||DEF_LINKS.run, jeok:$('lkM').value.trim()||DEF_LINKS.jeok, research:$('lkQ').value.trim()||DEF_LINKS.research, diary:$('lkJ').value.trim()}; saveCfg(); toast('저장했습니다'); };
   $('expRef').onclick=refExport;
   $('impRef').onclick=()=>$('impRefFile').click();
