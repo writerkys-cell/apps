@@ -180,7 +180,8 @@ async function load(){
     setState('on');
   }catch(e){ setState('err'); }
   loading=false;
-  if(view==='list') render();   /* 책 화면에서는 다시 그리지 않는다 — 적던 글이 지워지지 않게 */
+  if(want){ openWant(state==='on'); render(); window.scrollTo(0,0); }   /* 대출증에서 눌러 온 책(fromHash) */
+  else if(view==='list') render();   /* 책 화면에서는 다시 그리지 않는다 — 적던 글이 지워지지 않게 */
 }
 
 /* ── 적기: 적을 것 하나 {bookId, mid, to, text, scan, date, at}. 서가의 쪽수 적기·코멘트 적기와 같은 줄을 남긴다 ──
@@ -236,7 +237,7 @@ function listHTML(){
       ${r.length?`<ul class="books">${r.map(b=>li(b,true)).join('')}</ul>`:`<div class="empty">${C.at?'쪽수를 적기 시작한 책이 여기에 놓입니다.':'책을 받아오는 중입니다.'}</div>`}</section>
     ${w.length?`<details><summary>읽기 대기 · ${w.length}권</summary><ul class="books">${w.map(b=>li(b,false)).join('')}</ul></details>`:''}
     <div class="rowbtns"><button class="ghost" onclick="openAdd()">새 책 담기</button></div>
-    <div class="foot"><a class="linkish" href="./seoga.html#read">서가 열기 · 완독은 서가에서</a><button class="linkish" onclick="load()">다시 받기</button><button class="linkish" onclick="setup=true;render()">연결 고치기</button></div>`;
+    <div class="foot">${retLink()}<a class="linkish" href="./seoga.html#read">서가 열기 · 완독은 서가에서</a><button class="linkish" onclick="load()">다시 받기</button><button class="linkish" onclick="setup=true;render()">연결 고치기</button></div>`;
 }
 /* ── 새 책 담기: 읽을 책으로, 자리 없이. 서가의 addSave가 만드는 책과 같은 모양이다. 견주기는 하지 않고 읽기 대기 맨 아래에 놓인다(순위는 서가에서 '견주기'로).
    증정본·빌린 책 표시는 서가처럼 함께 켤 수 없다. 읽은 책·자료는 서가에서 담는다. ── */
@@ -276,7 +277,7 @@ function bookHTML(){
     <div class="field"><div class="seg"><button class="${quoteOn?'':'on'}" onclick="setQuote(false)">코멘트</button><button class="${quoteOn?'on q':''}" onclick="setQuote(true)">밑줄</button></div>
       <textarea id="tx" rows="4" placeholder="${quoteOn?'책의 문장':'이 쪽에 대한 코멘트 · 비워도 됩니다'}" aria-label="${quoteOn?'밑줄':'코멘트'}"></textarea></div>
     <button class="toggle${scanWanted(b)?' on':''}" onclick="toggleScan()"><span class="box"></span>이 쪽을 스캔한다${b.lent?' · 빌린 책':''}</button>
-    <div class="rowbtns"><button class="primary" onclick="save()">적기</button>${scanWanted(b)?'':'<button class="linkish" onclick="saveToDari()">적고 다리로</button>'}<button class="linkish" onclick="back()">뒤로</button></div>
+    <div class="rowbtns"><button class="primary" onclick="save()">적기</button>${scanWanted(b)?'':'<button class="linkish" onclick="saveToDari()">적고 다리로</button>'}<button class="linkish" onclick="back()">뒤로</button>${retLink()}</div>
     <p class="hint">쪽만 적으면 현재 쪽이 바뀌고, 글만 적으면 그 쪽의 코멘트나 밑줄로 남습니다. 글과 함께 적은 쪽이 현재 쪽보다 앞이면 현재 쪽은 그대로 둡니다. 밑줄은 서가의 밑줄 뽑기에 나옵니다. ‘적고 다리로’는 서가에 적은 뒤 그 글을 다리에 넣어 둡니다 — 맥이나 아이패드의 다리에서 400자로 키웁니다(스캔을 켜면 보이지 않습니다).</p>${dariNote()}`;
 }
 function openBook(id){ cur=id; view='book'; scanOn=null; quoteOn=false; render(); window.scrollTo(0,0); }
@@ -314,6 +315,29 @@ async function saveToNote(){
 function restoreCur(){ let id=''; try{ id=sessionStorage.getItem(CURKEY)||''; sessionStorage.removeItem(CURKEY); }catch(e){}
   if(id&&findB(id)){ cur=id; view='book'; scanOn=null; quoteOn=false; } }
 function back(){ view='list'; cur=null; render(); window.scrollTo(0,0); }
+/* ── 다른 앱에서 책을 펴서 열기(2026년 12월 3일, 작가가 정함 — 대출증) ──
+   주소 #읽기=<책 id 또는 제목>&돌아갈곳=<같은 폴더의 html>. 서가(seoga.html)의 #읽기=와 같은 이름이다. 읽는 중·읽기 대기에서 id, 없으면 제목(띄어쓰기 무시)으로 찾는다.
+   목록을 아직 받지 않았으면 기다렸다가(load 끝) 연다. 돌아갈곳은 이 창의 sessionStorage에 두어 수첩에 다녀와도 「대출증으로」가 남는다. 주소의 해시는 읽은 뒤 지운다 */
+const RETKEY='seoga.phone.ret', RET_LAB={'daechul.html':'대출증으로'};
+let want='';
+const retTo=()=>{ try{ return sessionStorage.getItem(RETKEY)||''; }catch(e){ return ''; } };
+const retLink=()=>{ const r=retTo(); return r?`<a class="linkish" href="./${esc(r)}">${esc(RET_LAB[r]||'돌아가기')}</a>`:''; };
+function fromHash(){
+  const h=location.hash.slice(1); if(!h) return;
+  const q=new URLSearchParams(h), k=q.get('읽기'), r=q.get('돌아갈곳');
+  if(!k&&!r) return;
+  if(r&&/^[\w.-]+\.html$/.test(r)){ try{ sessionStorage.setItem(RETKEY,r); }catch(e){} }
+  try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){}
+  if(k){ want=k.trim(); openWant(false); }
+}
+function openWant(final){
+  if(!want) return false;
+  const norm=s=>String(s||'').replace(/\s/g,'').toLowerCase(), all=C.reading.concat(C.wait);
+  const b=all.find(x=>x.id===want)||all.find(x=>norm(x.title)===norm(want));
+  if(b){ want=''; cur=b.id; view='book'; scanOn=null; quoteOn=false; return true; }
+  if(final){ toast('읽는 중·읽기 대기에서 이 책을 찾지 못했습니다'); want=''; }
+  return false;
+}
 function keepInputs(fn){ const p=document.getElementById('pg').value, t=document.getElementById('tx').value; fn(); render(); document.getElementById('pg').value=p; document.getElementById('tx').value=t; }
 function toggleScan(){ keepInputs(()=>{ scanOn=!scanWanted(findB(cur)); }); }
 /* 코멘트 / 밑줄: 코멘트가 기본. 밑줄은 책의 문장이고 서가의 밑줄 뽑기에 나온다. 적고 나면 코멘트로 돌아간다. */
@@ -341,7 +365,9 @@ function save(){
   }
 }
 restoreCur();     /* 수첩에 다녀왔으면 그 책을 펴 둔다 */
-render(); setState(out.length?'on':'');
+fromHash();       /* 대출증에서 책을 눌러 왔으면 그 책을 편다 */
+render();
+window.addEventListener('hashchange',()=>{ fromHash(); render(); window.scrollTo(0,0); }); setState(out.length?'on':'');
 load();
 const dariLater=()=>dariFlush().then(r=>{ if(r==='sent'&&view==='book') keepInputs(()=>{}); });
 dariLater();

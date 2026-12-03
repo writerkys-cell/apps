@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="대출증">
+<meta name="theme-color" content="#3d4a3f">
+<title>대출증</title>
+<link rel="apple-touch-icon" href="daechul-icon.png">
+<link rel="icon" type="image/png" href="daechul-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Nanum+Gothic+Coding:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* 대출증 (2026년 12월 3일) — 책 읽는 시간을 대출로 끊는다. 티켓의 읽기판. 자세한 것은 대출증_인계.md */
+:root{
+  --desk:#3d4a3f; --desk-d:#2f3a31;          /* 열람실 책상의 초록 */
+  --card:#efe3c2; --card-d:#e2d3ab;           /* 마닐라 대출 카드 */
+  --rule:#9db3c9; --rule-r:#c46a5a;           /* 카드의 파란 줄과 붉은 머리줄 */
+  --ink:#24211b; --ink-soft:#5d574a; --ink-faint:#8c846f;
+  --stamp:#5b3f8c;                             /* 날짜 도장의 보랏빛 잉크 */
+  --due:#a8321f;
+  --serif:'Gowun Batang','Apple SD Gothic Neo',serif;
+  --mono:'Nanum Gothic Coding',ui-monospace,Menlo,monospace;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--desk);color:var(--ink);font-family:var(--serif);font-size:17px;line-height:1.55;
+  background-image:radial-gradient(rgba(255,255,255,.035) 1px,transparent 1px);background-size:5px 5px}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+:focus-visible{outline:2px solid #e8c46a;outline-offset:2px}
+.page{max-width:34rem;margin:0 auto;padding:calc(1rem + env(safe-area-inset-top)) 16px calc(3rem + env(safe-area-inset-bottom))}
+.top{display:flex;align-items:baseline;gap:.8rem;color:#e9e2cf;margin-bottom:1rem}
+.top h1{margin:0;font-size:1.45rem;letter-spacing:.32em;font-weight:700}
+.top .st{margin-left:auto;font-family:var(--mono);font-size:.74rem;color:#b9c2b4}
+.top .st.err{color:#f0a58f}
+.tabs{display:flex;gap:1.2rem;margin:0 0 1rem;border-bottom:1px solid rgba(233,226,207,.25)}
+.tabs button{color:#b9c2b4;padding:.35rem 0;font-size:.95rem;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button[aria-selected="true"]{color:#f3ecd9;border-color:#e8c46a}
+
+/* 카드 */
+.card{background:var(--card);border-radius:3px;box-shadow:0 1px 0 var(--card-d),0 10px 24px rgba(0,0,0,.28);padding:1.1rem 1rem 1.2rem;position:relative}
+.card + .card{margin-top:1.1rem}
+.card h2{margin:0 0 .1rem;font-size:.8rem;font-weight:400;letter-spacing:.3em;color:var(--ink-soft)}
+.card .hrule{border:0;border-top:2px solid var(--rule-r);margin:.55rem 0 0}
+.lines{background-image:linear-gradient(var(--rule) 1px,transparent 1px);background-size:100% 2.4rem;background-position:0 2.35rem}
+
+/* 책 고르기 */
+.books{list-style:none;margin:0;padding:0}
+.books li{display:flex;align-items:center;gap:.6rem;min-height:2.4rem;border-bottom:1px solid var(--rule)}
+.books li:last-child{border-bottom:0}
+.books .pick{width:1.6rem;height:1.6rem;flex:none;display:flex;align-items:center;justify-content:center}
+.books .pick::before{content:'';width:.8rem;height:.8rem;border:1.5px solid var(--ink-faint);border-radius:50%}
+.books li.on .pick::before{background:var(--stamp);border-color:var(--stamp)}
+.books .ttl{flex:1;min-width:0;text-align:left;padding:.45rem 0;color:var(--ink);text-decoration:underline dotted var(--ink-faint);text-underline-offset:4px}
+.books .pg{font-family:var(--mono);font-size:.8rem;color:var(--ink-soft);white-space:nowrap}
+.empty{color:var(--ink-soft);font-size:.93rem;padding:.7rem 0 .2rem}
+
+/* 기간 */
+.mins{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.8rem}
+.mins button{font-family:var(--mono);border:1.5px solid var(--ink-faint);border-radius:2px;padding:.4rem .75rem;font-size:.95rem;color:var(--ink-soft);background:rgba(255,255,255,.25)}
+.mins button[aria-pressed="true"]{border-color:var(--stamp);color:var(--stamp);background:rgba(91,63,140,.08);font-weight:700}
+.mins input{width:4.6rem;font-family:var(--mono);border:0;border-bottom:1.5px solid var(--ink-faint);background:none;padding:.35rem .2rem;text-align:center}
+.go{display:block;width:100%;margin-top:1.1rem;padding:.85rem 0;background:var(--stamp);color:#f6efdf;border-radius:2px;font-size:1.05rem;letter-spacing:.5em;text-indent:.5em}
+.go:disabled{opacity:.45;cursor:default}
+.hint{font-size:.82rem;color:var(--ink-soft);margin:.6rem 0 0}
+
+/* 빌린 카드 */
+.loan .bt{display:block;color:var(--ink);font-size:1.35rem;font-weight:700;line-height:1.35;margin:.5rem 0 .15rem;text-align:left;text-decoration:underline dotted var(--ink-faint);text-underline-offset:5px}
+.loan .meta{font-size:.85rem;color:var(--ink-soft)}
+.slip{display:grid;grid-template-columns:auto 1fr;gap:.15rem .9rem;margin:1rem 0 .2rem;font-family:var(--mono);font-size:.92rem;align-items:baseline}
+.slip dt{color:var(--ink-faint);font-size:.78rem;letter-spacing:.1em}
+.slip dd{margin:0}
+.stampd{display:inline-block;color:var(--stamp);border:2px solid var(--stamp);border-radius:3px;padding:.05rem .45rem;transform:rotate(-3deg);font-weight:700;letter-spacing:.05em;opacity:.88;mix-blend-mode:multiply}
+.stampd.late{color:var(--due);border-color:var(--due)}
+.left{font-family:var(--mono);font-size:2.6rem;letter-spacing:.04em;margin:.8rem 0 0;color:var(--ink)}
+.left.over{color:var(--due);font-size:1.25rem;font-family:var(--serif);letter-spacing:0}
+.ret{margin-top:1rem;border-top:1px dashed var(--ink-faint);padding-top:.9rem}
+.ret label{display:block;font-size:.85rem;color:var(--ink-soft)}
+.ret .row{display:flex;align-items:baseline;gap:.5rem;margin-top:.35rem}
+.ret input{width:6rem;font-family:var(--mono);font-size:1.4rem;border:0;border-bottom:1.5px solid var(--ink);background:none;padding:.1rem .2rem;text-align:right}
+.ret .of{font-size:.85rem;color:var(--ink-faint)}
+.btns{display:flex;gap:.6rem;align-items:center;margin-top:1rem;flex-wrap:wrap}
+.btn{border:1.5px solid var(--ink);border-radius:2px;padding:.55rem 1.1rem;font-size:.95rem;background:rgba(255,255,255,.3)}
+.btn.main{background:var(--ink);color:var(--card)}
+.lnk{color:var(--ink-soft);font-size:.85rem;text-decoration:underline;text-underline-offset:3px}
+
+/* 대출 기록 — 책마다 한 장, 날짜 도장이 줄마다 */
+.hist{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:.86rem;margin-top:.4rem}
+.hist th{font-weight:400;color:var(--ink-faint);font-size:.72rem;letter-spacing:.12em;text-align:left;padding:.2rem .2rem;border-bottom:2px solid var(--rule-r)}
+.hist td{padding:.45rem .2rem;border-bottom:1px solid var(--rule);vertical-align:baseline}
+.hist td.d{color:var(--stamp);font-weight:700;white-space:nowrap}
+.hist td.p{text-align:right;white-space:nowrap}
+.hist td.t{font-family:var(--serif);font-size:.9rem}
+.hist .x{color:var(--ink-faint);font-size:.75rem;margin-left:.3rem;text-decoration:underline}
+.sum{font-family:var(--mono);font-size:.85rem;color:var(--ink-soft);margin-top:.7rem}
+
+/* 설정 */
+.set label{display:block;font-size:.85rem;color:var(--ink-soft);margin-top:.9rem}
+.set input[type=text],.set input[type=password]{width:100%;border:0;border-bottom:1px solid var(--ink-faint);background:none;padding:.35rem 0;font-family:var(--mono);font-size:.9rem}
+.set .chk{display:flex;align-items:center;gap:.5rem;color:var(--ink);font-size:.95rem}
+.set p{font-size:.85rem;color:var(--ink-soft);margin:.6rem 0 0}
+
+.toast{position:fixed;left:50%;bottom:calc(1.4rem + env(safe-area-inset-bottom));transform:translateX(-50%);background:#1d1a15;color:#f3ecd9;padding:.6rem 1rem;border-radius:3px;font-size:.9rem;max-width:calc(100vw - 2rem);z-index:9;text-align:center}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top"><h1>대출증</h1><span class="st" id="st"></span></header>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="desk" aria-selected="true">대출대</button>
+    <button role="tab" data-tab="log" aria-selected="false">기록</button>
+    <button role="tab" data-tab="set" aria-selected="false">설정</button>
+  </nav>
+  <main id="main"></main>
+</div>
+<div id="toast"></div>
+<script>
+"use strict";
+/* ══════════ 대출증 ══════════
+   책 읽는 시간을 대출로 끊는다(2026년 12월 3일, 작가가 정함 — 티켓을 본떴다). 방점의 「읽기」 태그를 단 일만 가져온다.
+   · 대출대: 책을 고르고 기간(분)을 고르고 「대출」 → 단축어(기본 '대출')를 분과 함께 부른다(알람은 단축어의 타이머가 맡는다). 반납 시각이 찍힌 카드가 뜬다.
+     이 화면이 열려 있으면 반납 시각에 종도 친다. 시간은 빌린 시각에서 잰다(닫았다 열어도 이어진다).
+   · 「반납」: 몇 쪽까지 읽었는지 적는다 → 서가에 쪽수를 적는다(서가 폰 apply()의 쪽 부분과 같은 줄을 남긴다. 서가의 규칙을 바꾸면 이것도 고친다).
+   · 책 제목을 누르면 서가 폰(seoga-phone.html#읽기=<책 id 또는 제목>&돌아갈곳=daechul.html)이 그 책을 펴서 연다 — 코멘트와 밑줄은 거기서 적는다.
+   방점의 목록(표 bangjeom)은 읽기만 한다. 방점에는 아무것도 보내지 않는다.
+   저장: localStorage 'daechul.v1' = {cur 지금 빌린 것, log 대출 기록 {id:{...}}, out 서가에 못 보낸 쪽, cache 받은 목록, dev 이 기기의 설정}. 기록은 이 기기에만 남는다(쪽수는 서가에 남는다).
+   주소와 열쇠는 파일에 없다 — 같은 주소의 방점 설정(bangjeom.cfg)·서가(seoga.sb)를 빌리거나 설정에 적는다 */
+const KEY = 'daechul.v1';
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const nm = v => String(v || '').replace(/\s+/g, ' ').trim();
+const enc = encodeURIComponent;
+const pad = n => String(n).padStart(2, '0');
+const lsJson = k => { try{ return JSON.parse(localStorage.getItem(k) || 'null'); }catch(e){ return null; } };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const keyOf = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const today = () => keyOf(new Date());
+const hm = t => { const x = new Date(t); return pad(x.getHours()) + ':' + pad(x.getMinutes()); };
+const md = t => { const x = new Date(t); return (x.getMonth() + 1) + '/' + x.getDate(); };
+const ms = v => { v = Math.max(0, Math.round(v / 1000)); const h = Math.floor(v / 3600), m = Math.floor(v % 3600 / 60), s = v % 60; return (h ? h + ':' + pad(m) : pad(m)) + ':' + pad(s); };
+const dur = m => m >= 60 ? Math.floor(m / 60) + '시간' + (m % 60 ? ' ' + m % 60 + '분' : '') : m + '분';
+
+const blank = () => ({ v:1, cur:null, log:{}, out:[], cache:{ tasks:[], books:[], at:0 }, dev:{ mins:[15,30,60], min:30, pick:'', sc:{ go:'대출', end:'' }, snd:true, bj:{} } });
+let S = blank();
+(function load(){ const p = lsJson(KEY); if (!p) return; S = Object.assign(blank(), p); S.dev = Object.assign(blank().dev, p.dev || {}); S.dev.sc = Object.assign(blank().dev.sc, (p.dev || {}).sc || {}); })();
+function store(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
+let tab = 'desk', statMsg = '', statErr = false;
+
+/* ── 연결 ── */
+function conf(){
+  const b = S.dev.bj || {}, c = lsJson('bangjeom.cfg') || {}, g = lsJson('seoga.sb') || {};
+  const url = nm(b.url) || c.url || g.url || '', key = nm(b.key) || c.key || g.key || '', list = nm(b.list) || c.list || 'bangjeom';
+  return url && key ? { url: String(url).replace(/\/+$/, ''), key, list } : null;
+}
+/* 서가는 서가의 연결(seoga.sb)이 먼저 — 방점과 같은 프로젝트다(시스템_지도 2절). 홈 화면 앱처럼 저장소가 따로인 곳에서 서가 폰이 쓰도록 비어 있으면 적어 준다 */
+function sconf(){ const g = lsJson('seoga.sb') || {}; if (g.url && g.key) return { url: String(g.url).replace(/\/+$/, ''), key: g.key }; return conf(); }
+function lendSeogaCfg(){ const g = lsJson('seoga.sb'); const c = conf(); if ((!g || !g.url) && c){ try{ localStorage.setItem('seoga.sb', JSON.stringify({ url: c.url, key: c.key })); }catch(e){} } }
+async function rest(c, path, opt){
+  const r = await fetch(c.url + '/rest/v1/' + path, Object.assign({ headers:{ apikey:c.key, Authorization:'Bearer ' + c.key, 'Content-Type':'application/json', Prefer:'resolution=merge-duplicates,return=minimal' } }, opt || {}));
+  if (!r.ok){ const e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
+  const t = await r.text(); return t ? JSON.parse(t) : null;
+}
+async function getAll(c, path){ let all = [], off = 0;
+  for (;;){ const rows = await rest(c, path + (path.includes('?') ? '&' : '?') + 'order=id&limit=1000&offset=' + off) || []; all = all.concat(rows); if (rows.length < 1000) break; off += 1000; }
+  return all; }
+
+/* ── 받아오기: 방점의 읽기 일 + 서가의 책(쪽) ── */
+const revOf = st => +(st && st.rev) || 0;
+const bookInTitle = s => { const m = /[<〈《]\s*([^<>〈〉《》]+?)\s*[>〉》]/.exec(String(s || '')); return m ? nm(m[1]) : ''; };
+let pulling = false;
+async function pull(){
+  const c = conf(); if (!c || pulling) return; pulling = true;
+  try{
+    await flush();
+    const r = await rest(c, 'bangjeom?id=eq.' + enc(c.list) + '&select=data');
+    let st = r && r[0] && r[0].data;
+    const loc = lsJson('bangjeom.state'); let dirty = false; try{ dirty = localStorage.getItem('bangjeom.dirty') === '1'; }catch(e){}
+    if (loc && (dirty || revOf(loc) > revOf(st))) st = loc;   // 같은 브라우저에 아직 못 올린 방점이 있으면 그쪽(티켓과 같은 법)
+    const tasks = (st && Array.isArray(st.tasks) ? st.tasks : []).filter(t => t && t.kind === 'read' && !t.done && !t.echo && !t.hold && nm(t.text))
+      .map(t => ({ id: String(t.id), text: nm(t.text), ref: t.ref && t.ref.id ? { id: String(t.ref.id), name: nm(t.ref.name) } : null }));
+    const sc = sconf();
+    const bk = await getAll(sc, 'seoga_books?select=id,data');
+    const books = bk.map(x => x.data).filter(b => b && !b.purged && nm(b.title)).map(b => ({ id: String(b.id), title: nm(b.title), author: nm(b.author), page: +b.page || 0, total: +b.total || 0, gone: !!(b.discarded || b.binAt) }));
+    S.cache = { tasks, books, at: Date.now() }; store();
+    statMsg = '받음 ' + hm(Date.now()); statErr = false;
+  }catch(e){ statMsg = '받지 못함 · ' + (e.status ? 'HTTP ' + e.status : '연결'); statErr = true; }
+  finally{ pulling = false; stat(); if (!typing()) draw(); }
+}
+/* 방점의 읽기 일 → 서가의 책: 건 책(ref.id) → 제목의 <책> → 일 제목과 같은 책 이름 */
+function bookOf(t){
+  const bs = S.cache.books || [], norm = s => nm(s).replace(/\s/g, '').toLowerCase();
+  if (t.ref){ const b = bs.find(x => x.id === t.ref.id); if (b) return b; }
+  const want = [bookInTitle(t.text), t.ref && t.ref.name, t.text].filter(Boolean).map(norm);
+  for (const w of want){ const b = bs.find(x => !x.gone && norm(x.title) === w) || bs.find(x => norm(x.title) === w); if (b) return b; }
+  return null;
+}
+function items(){
+  return (S.cache.tasks || []).map(t => { const b = bookOf(t); return { tid: t.id, text: t.text, title: b ? b.title : (bookInTitle(t.text) || (t.ref && t.ref.name) || t.text), book: b }; });
+}
+const seogaHref = (b, title) => 'seoga-phone.html#' + enc('읽기') + '=' + enc(b ? b.id : title) + '&' + enc('돌아갈곳') + '=daechul.html';
+
+/* ── 서가에 쪽 적기 — 서가 폰 apply()의 쪽 부분과 같다: seoga_reads kind:'page' 한 줄(같은 날 같은 책은 'pg-<책id>-<날짜>'를 덮어쓴다, end가 붙은 줄은 두고 새 줄), seoga_books의 page·pageAt ── */
+async function applyPage(it){
+  const c = sconf(); if (!c) throw new Error('no conf');
+  const got = await rest(c, 'seoga_books?select=id,data&id=eq.' + enc(it.bookId));
+  const b = got && got[0] && got[0].data; if (!b || b.purged) return;
+  const now = new Date().toISOString(), d = it.date, was = +b.page || 0, to = it.to || 0;
+  if (!(to > 0 && to !== was)) return;
+  const pr = await rest(c, 'seoga_reads?select=id,data&data->>kind=eq.page&data->>bookId=eq.' + enc(b.id) + '&data->>date=eq.' + enc(d)) || [];
+  const day = pr.map(r => r.data).filter(x => x && x.kind === 'page' && x.bookId === b.id && x.date === d);
+  let x = day.find(x => !x.end && !x.gone);
+  if (x) x.page = to;
+  else { const base = 'pg-' + b.id + '-' + d; x = { id: day.some(x => x.id === base) ? base + '-' + uid() : base, kind:'page', bookId: b.id, title: b.title, date: d, from: was, page: to }; }
+  x.at = it.at || now; x.updated = now;
+  b.page = to; b.pageAt = d; b.updated = now;
+  await rest(c, 'seoga_reads', { method:'POST', body: JSON.stringify([{ id: x.id, data: x, updated_at: now }]) });
+  await rest(c, 'seoga_books', { method:'POST', body: JSON.stringify([{ id: b.id, data: b, updated_at: now }]) });
+}
+let flushing = false;
+async function flush(){
+  if (flushing || !S.out.length || !sconf()) return; flushing = true;
+  try{ while (S.out.length){ await applyPage(S.out[0]); S.out.shift(); store(); } }
+  catch(e){ /* 다음에 */ }
+  finally{ flushing = false; stat(); }
+}
+
+/* ── 단축어 · 소리 ── */
+const scUrl = (n, min) => 'shortcuts://run-shortcut?name=' + enc(n) + (min != null ? '&input=text&text=' + enc(String(min)) : '');
+function runSc(k, min){ const n = nm(S.dev.sc[k]); if (!n) return ''; try{ location.href = scUrl(n, min); }catch(e){ return ''; } return n; }
+let AC;
+function unlock(){ try{ AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); }catch(e){} }
+function bell(){   // 반납 시각: 열람실 탁상종 세 번
+  if (!S.dev.snd) return; unlock(); if (!AC) return;
+  [0, .55, 1.1].forEach(dt => { const t = AC.currentTime + .02 + dt;
+    [[1568, .5], [2350, .22], [3920, .1]].forEach(([f, v]) => { const o = AC.createOscillator(), g = AC.createGain(); o.frequency.value = f; o.type = 'sine';
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v * .5, t + .005); g.gain.exponentialRampToValueAtTime(.0001, t + 1.4); o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + 1.5); }); });
+}
+function thunk(){   // 도장
+  if (!S.dev.snd) return; unlock(); if (!AC) return;
+  const t = AC.currentTime + .01, o = AC.createOscillator(), g = AC.createGain(); o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(50, t + .12);
+  g.gain.setValueAtTime(.6, t); g.gain.exponentialRampToValueAtTime(.001, t + .16); o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + .2);
+}
+
+/* ── 하는 일 ── */
+const dueOf = c => c.at + c.min * 60000;
+function lend(){
+  const it = items().find(x => x.tid === S.dev.pick); const min = +S.dev.min;
+  if (!it){ toast('빌릴 책을 고르세요.'); return; }
+  if (!(min >= 1 && min <= 600)){ toast('기간을 분으로 고르세요.'); return; }
+  unlock(); thunk();
+  S.cur = { id: uid(), tid: it.tid, bookId: it.book ? it.book.id : '', title: it.title, min, at: Date.now(), from: it.book ? it.book.page : 0, total: it.book ? it.book.total : 0, rang: false };
+  store(); draw();
+  const n = runSc('go', min);
+  toast(n ? `${dur(min)} 빌렸습니다. 단축어 「${n}」을 부릅니다.` : `${dur(min)} 빌렸습니다. 반납은 ${hm(dueOf(S.cur))}입니다.`);
+}
+function giveBack(){
+  const c = S.cur; if (!c) return;
+  const v = Math.round(+($('#toPg') || {}).value || 0), to = v > 0 ? v : 0;
+  if (to && c.total && to > c.total + 5 && !confirm(`이 책은 ${c.total}쪽입니다. ${to}쪽으로 적을까요?`)) return;
+  const end = Date.now(), used = Math.max(1, Math.round((end - c.at) / 60000));
+  const e = { id: c.id, tid: c.tid, bookId: c.bookId, title: c.title, min: c.min, at: c.at, end, used, from: c.from, to: to && to !== c.from ? to : 0, early: end < dueOf(c) };
+  S.log[e.id] = e; S.cur = null;
+  let msg = `반납했습니다 · ${dur(e.used)}`;
+  if (e.to){
+    if (c.bookId){ S.out.push({ bookId: c.bookId, to: e.to, date: today(), at: new Date(end).toISOString() }); msg += ` · ${e.to}쪽을 서가에 적습니다`;
+      const b = (S.cache.books || []).find(x => x.id === c.bookId); if (b) b.page = e.to; }
+    else msg += ' · 서가에서 이 책을 찾지 못해 쪽은 여기에만 남깁니다';
+  }
+  store(); thunk(); runSc('end'); draw(); toast(msg); flush();
+}
+function cancelLoan(){ if (!S.cur || !confirm('이 대출을 없던 것으로 합니다. 기록에 남지 않습니다.')) return; S.cur = null; store(); draw(); }
+
+/* ── 그리기 ── */
+const typing = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); };
+function stat(){ const el = $('#st'); if (!el) return; const c = conf();
+  el.textContent = !c ? '연결 없음 · 설정에서' : (S.out.length ? `서가에 못 보낸 쪽 ${S.out.length} · ` : '') + (statMsg || '');
+  el.classList.toggle('err', !c || statErr); }
+function bookLogs(bookId, title){ return Object.values(S.log).filter(e => !e.del && (bookId ? e.bookId === bookId : e.title === title)).sort((a, z) => z.at - a.at); }
+function histRows(list, withTitle){
+  return list.map(e => `<tr><td class="d">${md(e.at)}</td>${withTitle ? `<td class="t">${esc(e.title)}</td>` : `<td>${hm(e.at)}–${hm(e.end)}</td>`}<td>${dur(e.used)}</td><td class="p">${e.to ? (e.from ? e.from + '→' : '') + e.to + '쪽' : '–'}<button class="x" data-del="${esc(e.id)}">지움</button></td></tr>`).join('');
+}
+function draw(){
+  document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+  const m = $('#main');
+  if (tab === 'set'){ m.innerHTML = setHtml(); fillSet(); stat(); return; }
+  if (tab === 'log'){ m.innerHTML = logHtml(); stat(); return; }
+  m.innerHTML = S.cur ? loanHtml() : deskHtml(); tick(); stat();
+}
+function deskHtml(){
+  const its = items(); if (its.length && !its.some(x => x.tid === S.dev.pick)) S.dev.pick = its[0].tid;
+  const pk = its.find(x => x.tid === S.dev.pick);
+  const list = its.length ? `<ul class="books">${its.map(x => `<li class="${x.tid === S.dev.pick ? 'on' : ''}"><button class="pick" data-pick="${esc(x.tid)}" aria-label="${esc(x.title)} 고르기"></button>
+      <a class="ttl" href="${esc(seogaHref(x.book, x.title))}" title="서가 폰에서 이 책을 엽니다 — 코멘트와 밑줄">${esc(x.title)}</a><span class="pg">${x.book ? (x.book.page ? x.book.page + '쪽' : '대기') : '서가에 없음'}</span></li>`).join('')}</ul>`
+    : `<p class="empty">${conf() ? (S.cache.at ? '방점에 「읽기」 태그를 단 일이 없습니다. 방점에서 읽을 책에 읽기 태그를 다세요.' : '받아 오는 중입니다.') : '설정에서 방점 연결을 적으면 방점의 읽기 일이 여기에 옵니다.'}</p>`;
+  const mins = S.dev.mins.map(n => `<button data-min="${n}" aria-pressed="${+S.dev.min === n}">${n}분</button>`).join('');
+  const own = S.dev.mins.includes(+S.dev.min) ? '' : S.dev.min;
+  const hist = pk ? bookLogs(pk.book && pk.book.id, pk.title).slice(0, 6) : [];
+  return `<section class="card"><h2>읽을 책</h2><hr class="hrule">${list}</section>
+    <section class="card"><h2>대출 기간</h2><hr class="hrule">
+      <div class="mins">${mins}<input id="own" type="number" inputmode="numeric" min="1" max="600" placeholder="직접" value="${esc(own)}" aria-label="기간 직접 넣기(분)"></div>
+      <button class="go" id="lend"${pk ? '' : ' disabled'}>대출</button>
+      <p class="hint">${pk ? `「${esc(pk.title)}」 · 반납 ${hm(Date.now() + S.dev.min * 60000)}` : ''}</p></section>
+    ${hist.length ? `<section class="card"><h2>이 책의 대출 카드</h2><table class="hist"><tr><th>날짜</th><th>시각</th><th>읽은 시간</th><th style="text-align:right">쪽</th></tr>${histRows(hist, false)}</table></section>` : ''}`;
+}
+function loanHtml(){
+  const c = S.cur, b = c.bookId ? (S.cache.books || []).find(x => x.id === c.bookId) : null, over = Date.now() >= dueOf(c);
+  return `<section class="card loan"><h2>대출 중</h2><hr class="hrule">
+    <a class="bt" href="${esc(seogaHref(b || (c.bookId ? { id: c.bookId } : null), c.title))}" title="서가 폰에서 이 책을 엽니다 — 코멘트와 밑줄">${esc(c.title)}</a>
+    <div class="meta">${b && b.author ? esc(b.author) + ' · ' : ''}${c.from ? c.from + '쪽부터' : '처음부터'}${c.total ? ' · 전체 ' + c.total + '쪽' : ''}</div>
+    <dl class="slip"><dt>대출</dt><dd>${md(c.at)} ${hm(c.at)}</dd><dt>반납</dt><dd><span class="stampd${over ? ' late' : ''}">${md(dueOf(c))} ${hm(dueOf(c))}</span></dd></dl>
+    <p class="left${over ? ' over' : ''}" id="left"></p>
+    <div class="ret"><label for="toPg">몇 쪽까지 읽었나요</label>
+      <div class="row"><input id="toPg" type="number" inputmode="numeric" min="1" placeholder="${c.from || ''}"><span>쪽</span><span class="of">${c.from ? '빌릴 때 ' + c.from + '쪽' : ''}</span></div>
+      <div class="btns"><button class="btn main" id="back">반납</button><button class="lnk" id="cancel">대출 취소</button></div>
+      <p class="hint">쪽을 비우고 반납하면 시간만 남습니다. 코멘트와 밑줄은 제목을 눌러 서가 폰에서 적습니다.</p></div></section>`;
+}
+function tick(){
+  const c = S.cur, el = $('#left'); if (!c) return;
+  const left = dueOf(c) - Date.now();
+  if (left <= 0 && !c.rang){ c.rang = true; store(); if (document.visibilityState === 'visible') bell(); if (el && !el.classList.contains('over')) { draw(); return; } }
+  if (el) el.textContent = left > 0 ? ms(left) : `반납할 때입니다 · ${ms(-left)} 지남`;
+}
+function logHtml(){
+  const all = Object.values(S.log).filter(e => !e.del).sort((a, z) => z.at - a.at);
+  if (!all.length) return `<section class="card"><h2>대출 기록</h2><hr class="hrule"><p class="empty">아직 빌린 적이 없습니다.</p></section>`;
+  const td = today(), wk = Date.now() - 7 * 86400000, sumM = l => l.reduce((s, e) => s + e.used, 0), sumP = l => l.reduce((s, e) => s + (e.to && e.from && e.to > e.from ? e.to - e.from : 0), 0);
+  const tdl = all.filter(e => keyOf(new Date(e.at)) === td), wkl = all.filter(e => e.at >= wk);
+  return `<section class="card"><h2>대출 기록</h2><hr class="hrule">
+    <p class="sum">오늘 ${dur(sumM(tdl))} · ${sumP(tdl)}쪽<br>최근 7일 ${dur(sumM(wkl))} · ${sumP(wkl)}쪽 · ${wkl.length}번</p>
+    <table class="hist"><tr><th>날짜</th><th>책</th><th>시간</th><th style="text-align:right">쪽</th></tr>${histRows(all.slice(0, 60), true)}</table></section>`;
+}
+function setHtml(){
+  return `<section class="card set"><h2>설정</h2><hr class="hrule">
+    <label for="m0">대출 기간 (분, 셋)</label>
+    <div class="mins"><input id="m0" type="number" inputmode="numeric"><input id="m1" type="number" inputmode="numeric"><input id="m2" type="number" inputmode="numeric"></div>
+    <label for="scGo">빌릴 때 부르는 단축어</label><input id="scGo" type="text" autocomplete="off" autocapitalize="off" placeholder="대출">
+    <p>분을 글로 넘깁니다. 단축어에서 그 분만큼 타이머를 맞추면 반납 시각에 알람이 울립니다. 비우면 부르지 않습니다.</p>
+    <label for="scEnd">반납할 때 부르는 단축어</label><input id="scEnd" type="text" autocomplete="off" autocapitalize="off" placeholder="비워 두면 부르지 않습니다">
+    <label class="chk"><input type="checkbox" id="snd"> 도장 소리와 반납 종(이 화면이 열려 있을 때)</label>
+  </section>
+  <section class="card set"><h2>연결</h2><hr class="hrule">
+    <p>비워 두면 같은 주소의 방점 설정과 서가 설정을 빌립니다. 홈 화면에 올린 앱처럼 저장소가 따로인 곳에서는 방점 설정의 주소와 키를 여기에 적습니다. 이 기기에만 저장됩니다.</p>
+    <label for="bjUrl">수파베이스 주소</label><input id="bjUrl" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://xxxx.supabase.co">
+    <label for="bjKey">anon 키</label><input id="bjKey" type="password" autocomplete="off">
+    <label for="bjList">방점 목록 이름</label><input id="bjList" type="text" autocomplete="off" autocapitalize="off" placeholder="bangjeom">
+    <div class="btns"><button class="btn" id="pullNow">다시 받기</button></div>
+  </section>`;
+}
+function fillSet(){ S.dev.mins.forEach((n, i) => $('#m' + i).value = n); $('#scGo').value = S.dev.sc.go; $('#scEnd').value = S.dev.sc.end; $('#snd').checked = !!S.dev.snd;
+  const b = S.dev.bj || {}; $('#bjUrl').value = b.url || ''; $('#bjKey').value = b.key || ''; $('#bjList').value = b.list || ''; }
+let toastT;
+function toast(s){ const t = $('#toast'); t.innerHTML = `<div class="toast" role="status">${esc(s)}</div>`; clearTimeout(toastT); toastT = setTimeout(() => t.innerHTML = '', 4200); }
+
+/* ── 손 ── */
+document.addEventListener('click', e => {
+  const t = e.target.closest('button,a'); if (!t) return;
+  if (t.dataset.tab){ tab = t.dataset.tab; draw(); return; }
+  if (t.dataset.pick){ S.dev.pick = t.dataset.pick; store(); draw(); return; }
+  if (t.dataset.min){ S.dev.min = +t.dataset.min; store(); draw(); return; }
+  if (t.dataset.del){ const x = S.log[t.dataset.del]; if (x && confirm(`${md(x.at)} 「${x.title}」 ${dur(x.used)} 기록을 지웁니다. 서가에 적은 쪽은 그대로입니다.`)){ x.del = true; store(); draw(); } return; }
+  if (t.id === 'lend') lend();
+  else if (t.id === 'back') giveBack();
+  else if (t.id === 'cancel') cancelLoan();
+  else if (t.id === 'pullNow') pull();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'toPg' && !e.isComposing){ e.preventDefault(); giveBack(); } });
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'own'){ const n = Math.round(+t.value); if (n >= 1 && n <= 600){ S.dev.min = n; store(); draw(); } }
+  else if (/^m[012]$/.test(t.id)){ const v = ['#m0','#m1','#m2'].map(s => Math.round(+$(s).value));
+    if (v.every(n => n >= 1 && n <= 600) && new Set(v).size === 3){ S.dev.mins = v.sort((a, b) => a - b); store(); } else { toast('1분에서 600분 사이의 서로 다른 세 숫자로 적어 주세요.'); fillSet(); } }
+  else if (t.id === 'scGo' || t.id === 'scEnd'){ S.dev.sc[t.id === 'scGo' ? 'go' : 'end'] = nm(t.value); store(); }
+  else if (t.id === 'snd'){ S.dev.snd = t.checked; store(); }
+  else if (/^bj(Url|Key|List)$/.test(t.id)){ S.dev.bj = { url: nm($('#bjUrl').value).replace(/\/+$/, ''), key: nm($('#bjKey').value), list: nm($('#bjList').value) }; store(); lendSeogaCfg(); pull(); }
+});
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible'){ tick(); pull(); } });
+window.addEventListener('online', () => pull());
+window.addEventListener('storage', e => { if (e.key === KEY){ const p = lsJson(KEY); if (p){ S = Object.assign(blank(), p); S.dev = Object.assign(blank().dev, p.dev || {}); } if (!typing()) draw(); } });
+setInterval(tick, 1000);
+setInterval(() => { if (document.visibilityState === 'visible') pull(); }, 180000);
+
+lendSeogaCfg();
+draw();
+pull();
+</script>
+</body>
+</html>
