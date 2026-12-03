@@ -128,7 +128,8 @@ button{cursor:pointer;background:none;border:0;padding:0}
    · 「반납」: 몇 쪽까지 읽었는지 적는다 → 서가에 쪽수를 적는다(서가 폰 apply()의 쪽 부분과 같은 줄을 남긴다. 서가의 규칙을 바꾸면 이것도 고친다).
    · 책 제목을 누르면 서가 폰(seoga-phone.html#읽기=<책 id 또는 제목>&돌아갈곳=daechul.html)이 그 책을 펴서 연다 — 코멘트와 밑줄은 거기서 적는다.
    방점의 목록(표 bangjeom)은 읽기만 한다. 방점에는 아무것도 보내지 않는다.
-   저장: localStorage 'daechul.v1' = {cur 지금 빌린 것, log 대출 기록 {id:{...}}, out 서가에 못 보낸 쪽, cache 받은 목록, dev 이 기기의 설정}. 기록은 이 기기에만 남는다(쪽수는 서가에 남는다).
+   저장: localStorage 'daechul.v1' = {cur 지금 빌린 것, curAt 그것을 바꾼 때, log 대출 기록 {id:{...}}, out 서가에 못 보낸 쪽, cache 받은 목록, dev 이 기기의 설정}.
+   기기 사이 맞추기(2026년 12월 3일, 작가가 정함 — 대출증만의 표): Supabase 표 daechul의 한 줄(id 'main')에 {v, log, cur, curAt}. 설정의 SQL을 한 번 실행해야 한다. out·cache·dev는 이 기기에만.
    주소와 열쇠는 파일에 없다 — 같은 주소의 방점 설정(bangjeom.cfg)·서가(seoga.sb)를 빌리거나 설정에 적는다 */
 const KEY = 'daechul.v1';
 const $ = s => document.querySelector(s);
@@ -145,7 +146,7 @@ const md = t => { const x = new Date(t); return (x.getMonth() + 1) + '/' + x.get
 const ms = v => { v = Math.max(0, Math.round(v / 1000)); const h = Math.floor(v / 3600), m = Math.floor(v % 3600 / 60), s = v % 60; return (h ? h + ':' + pad(m) : pad(m)) + ':' + pad(s); };
 const dur = m => m >= 60 ? Math.floor(m / 60) + '시간' + (m % 60 ? ' ' + m % 60 + '분' : '') : m + '분';
 
-const blank = () => ({ v:1, cur:null, log:{}, out:[], cache:{ tasks:[], books:[], at:0 }, dev:{ mins:[15,30,60], min:30, pick:'', sc:{ go:'대출', end:'' }, snd:true, bj:{} } });
+const blank = () => ({ v:1, cur:null, curAt:0, log:{}, out:[], cache:{ tasks:[], books:[], at:0 }, dev:{ mins:[15,30,60], min:30, pick:'', sc:{ go:'대출', end:'' }, snd:true, bj:{} } });
 let S = blank();
 (function load(){ const p = lsJson(KEY); if (!p) return; S = Object.assign(blank(), p); S.dev = Object.assign(blank().dev, p.dev || {}); S.dev.sc = Object.assign(blank().dev.sc, (p.dev || {}).sc || {}); })();
 function store(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
@@ -190,6 +191,7 @@ async function pull(){
     statMsg = '받음 ' + hm(Date.now()); statErr = false;
   }catch(e){ statMsg = '받지 못함 · ' + (e.status ? 'HTTP ' + e.status : '연결'); statErr = true; }
   finally{ pulling = false; stat(); if (!typing()) draw(); }
+  sync();
 }
 /* 방점의 읽기 일 → 서가의 책: 건 책(ref.id) → 제목의 <책> → 일 제목과 같은 책 이름 */
 function bookOf(t){
@@ -203,6 +205,58 @@ function items(){
   return (S.cache.tasks || []).map(t => { const b = bookOf(t); return { tid: t.id, text: t.text, title: b ? b.title : (bookInTitle(t.text) || (t.ref && t.ref.name) || t.text), book: b }; });
 }
 const seogaHref = (b, title) => 'seoga-phone.html#' + enc('읽기') + '=' + enc(b ? b.id : title) + '&' + enc('돌아갈곳') + '=daechul.html';
+
+/* ── 기기 사이 맞추기: 표 daechul의 한 줄 'main' = {v, log, cur, curAt} ──
+   log는 기록마다 고친 때(fat, 없으면 end)가 늦은 쪽이 이긴다(지운 것은 del 표시로 남아 되살아나지 않는다).
+   cur(지금 빌린 것)는 curAt이 늦은 쪽. 반납한 대출(id가 log에 있다)은 다른 기기에서도 내려간다 — 아이폰에서 빌리고 맥에서 반납할 수 있다 */
+const ROW = 'main', DEV = /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'ios' : 'mac';
+const SQL = `create table if not exists daechul (
+  id text primary key,
+  data jsonb not null,
+  device text,
+  updated_at timestamptz not null default now()
+);
+alter table daechul enable row level security;
+drop policy if exists "anon read"  on daechul;
+drop policy if exists "anon write" on daechul;
+drop policy if exists "anon edit"  on daechul;
+create policy "anon read"  on daechul for select using (true);
+create policy "anon write" on daechul for insert with check (true);
+create policy "anon edit"  on daechul for update using (true) with check (true);`;
+const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, kk) => (o[kk] = x[kk], o), {}) : x);
+const doc = () => ({ v:1, log: S.log, cur: S.cur, curAt: +S.curAt || 0 });
+const fatOf = e => +(e && (e.fat || e.end)) || 0;
+function merge(a, b){
+  if (!b) return a;
+  const log = Object.assign({}, b.log || {});
+  Object.keys(a.log || {}).forEach(id => { const x = a.log[id], y = log[id]; if (!y || fatOf(x) >= fatOf(y)) log[id] = x; });
+  let cur = a.cur, curAt = a.curAt;
+  if ((+b.curAt || 0) > (+a.curAt || 0)){ cur = b.cur || null; curAt = +b.curAt; if (cur && a.cur && a.cur.id === cur.id) cur = Object.assign({}, cur, { rang: !!a.cur.rang }); }
+  if (cur && log[cur.id]) cur = null;
+  return { v:1, log, cur, curAt };
+}
+let syncT = null, syncing = false, syncMsg = '';
+function syncSoon(){ clearTimeout(syncT); syncT = setTimeout(sync, 1200); }
+async function sync(){
+  const c = conf();
+  if (!c){ syncMsg = ''; stat(); return; }
+  if (syncing) return; syncing = true;
+  try{
+    const h = { apikey: c.key, Authorization: 'Bearer ' + c.key };
+    const r = await fetch(c.url + '/rest/v1/daechul?select=data&id=eq.' + ROW, { headers: h });
+    if (!r.ok){ syncMsg = r.status === 404 ? '기기 맞추기 꺼짐 · 설정의 SQL' : `맞추기 실패 (HTTP ${r.status})`; return; }
+    const rows = await r.json(), remote = (rows && rows[0] && rows[0].data) || null;
+    const before = canon(doc()), m = merge(doc(), remote), after = canon(m);
+    if (after !== before){ S.log = m.log; S.cur = m.cur; S.curAt = m.curAt; store(); if (!typing()) draw(); }
+    if (!remote || canon(merge({ v:1, log:{}, cur:null, curAt:0 }, remote)) !== after){
+      const p = await fetch(c.url + '/rest/v1/daechul', { method:'POST', headers: { ...h, 'Content-Type':'application/json', Prefer:'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({ id: ROW, data: m, device: DEV, updated_at: new Date().toISOString() }) });
+      if (!p.ok){ syncMsg = `올리기 실패 (HTTP ${p.status})`; return; }
+    }
+    syncMsg = '기기 맞춤 ' + hm(Date.now());
+  }catch(e){ syncMsg = '연결이 없어 이 기기에만 적었습니다'; }
+  finally{ syncing = false; stat(); }
+}
 
 /* ── 서가에 쪽 적기 — 서가 폰 apply()의 쪽 부분과 같다: seoga_reads kind:'page' 한 줄(같은 날 같은 책은 'pg-<책id>-<날짜>'를 덮어쓴다, end가 붙은 줄은 두고 새 줄), seoga_books의 page·pageAt ── */
 async function applyPage(it){
@@ -254,7 +308,7 @@ function lend(){
   if (!(min >= 1 && min <= 600)){ toast('기간을 분으로 고르세요.'); return; }
   unlock(); thunk();
   S.cur = { id: uid(), tid: it.tid, bookId: it.book ? it.book.id : '', title: it.title, min, at: Date.now(), from: it.book ? it.book.page : 0, total: it.book ? it.book.total : 0, rang: false };
-  store(); draw();
+  S.curAt = Date.now(); store(); draw(); syncSoon();
   const n = runSc('go', min);
   toast(n ? `${dur(min)} 빌렸습니다. 단축어 「${n}」을 부릅니다.` : `${dur(min)} 빌렸습니다. 반납은 ${hm(dueOf(S.cur))}입니다.`);
 }
@@ -263,22 +317,22 @@ function giveBack(){
   const v = Math.round(+($('#toPg') || {}).value || 0), to = v > 0 ? v : 0;
   if (to && c.total && to > c.total + 5 && !confirm(`이 책은 ${c.total}쪽입니다. ${to}쪽으로 적을까요?`)) return;
   const end = Date.now(), used = Math.max(1, Math.round((end - c.at) / 60000));
-  const e = { id: c.id, tid: c.tid, bookId: c.bookId, title: c.title, min: c.min, at: c.at, end, used, from: c.from, to: to && to !== c.from ? to : 0, early: end < dueOf(c) };
-  S.log[e.id] = e; S.cur = null;
+  const e = { id: c.id, tid: c.tid, bookId: c.bookId, title: c.title, min: c.min, at: c.at, end, used, from: c.from, to: to && to !== c.from ? to : 0, early: end < dueOf(c), fat: end };
+  S.log[e.id] = e; S.cur = null; S.curAt = end;
   let msg = `반납했습니다 · ${dur(e.used)}`;
   if (e.to){
     if (c.bookId){ S.out.push({ bookId: c.bookId, to: e.to, date: today(), at: new Date(end).toISOString() }); msg += ` · ${e.to}쪽을 서가에 적습니다`;
       const b = (S.cache.books || []).find(x => x.id === c.bookId); if (b) b.page = e.to; }
     else msg += ' · 서가에서 이 책을 찾지 못해 쪽은 여기에만 남깁니다';
   }
-  store(); thunk(); runSc('end'); draw(); toast(msg); flush();
+  store(); thunk(); runSc('end'); draw(); toast(msg); flush(); syncSoon();
 }
-function cancelLoan(){ if (!S.cur || !confirm('이 대출을 없던 것으로 합니다. 기록에 남지 않습니다.')) return; S.cur = null; store(); draw(); }
+function cancelLoan(){ if (!S.cur || !confirm('이 대출을 없던 것으로 합니다. 기록에 남지 않습니다.')) return; S.cur = null; S.curAt = Date.now(); store(); draw(); syncSoon(); }
 
 /* ── 그리기 ── */
 const typing = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); };
 function stat(){ const el = $('#st'); if (!el) return; const c = conf();
-  el.textContent = !c ? '연결 없음 · 설정에서' : (S.out.length ? `서가에 못 보낸 쪽 ${S.out.length} · ` : '') + (statMsg || '');
+  el.textContent = !c ? '연결 없음 · 설정에서' : (S.out.length ? `서가에 못 보낸 쪽 ${S.out.length} · ` : '') + [statMsg, syncMsg].filter(Boolean).join(' · ');
   el.classList.toggle('err', !c || statErr); }
 function bookLogs(bookId, title){ return Object.values(S.log).filter(e => !e.del && (bookId ? e.bookId === bookId : e.title === title)).sort((a, z) => z.at - a.at); }
 function histRows(list, withTitle){
@@ -349,6 +403,11 @@ function setHtml(){
     <label for="bjKey">anon 키</label><input id="bjKey" type="password" autocomplete="off">
     <label for="bjList">방점 목록 이름</label><input id="bjList" type="text" autocomplete="off" autocapitalize="off" placeholder="bangjeom">
     <div class="btns"><button class="btn" id="pullNow">다시 받기</button></div>
+  </section>
+  <section class="card set"><h2>기기 사이 맞추기</h2><hr class="hrule">
+    <p>대출 기록과 지금 빌린 책을 모든 기기에서 같게 합니다. 수파베이스(방점의 프로젝트) → SQL Editor에 아래를 붙여 넣고 Run을 한 번 누릅니다. 지금: ${esc(syncMsg || '아직 맞추지 않았습니다')}</p>
+    <pre id="sql" style="white-space:pre-wrap;font-family:var(--mono);font-size:.72rem;background:rgba(255,255,255,.35);padding:.6rem;border-radius:2px;margin:.6rem 0 0">${esc(SQL)}</pre>
+    <div class="btns"><button class="btn" id="copySql">SQL 복사</button></div>
   </section>`;
 }
 function fillSet(){ S.dev.mins.forEach((n, i) => $('#m' + i).value = n); $('#scGo').value = S.dev.sc.go; $('#scEnd').value = S.dev.sc.end; $('#snd').checked = !!S.dev.snd;
@@ -362,11 +421,12 @@ document.addEventListener('click', e => {
   if (t.dataset.tab){ tab = t.dataset.tab; draw(); return; }
   if (t.dataset.pick){ S.dev.pick = t.dataset.pick; store(); draw(); return; }
   if (t.dataset.min){ S.dev.min = +t.dataset.min; store(); draw(); return; }
-  if (t.dataset.del){ const x = S.log[t.dataset.del]; if (x && confirm(`${md(x.at)} 「${x.title}」 ${dur(x.used)} 기록을 지웁니다. 서가에 적은 쪽은 그대로입니다.`)){ x.del = true; store(); draw(); } return; }
+  if (t.dataset.del){ const x = S.log[t.dataset.del]; if (x && confirm(`${md(x.at)} 「${x.title}」 ${dur(x.used)} 기록을 지웁니다. 서가에 적은 쪽은 그대로입니다.`)){ x.del = true; x.fat = Date.now(); store(); draw(); syncSoon(); } return; }
   if (t.id === 'lend') lend();
   else if (t.id === 'back') giveBack();
   else if (t.id === 'cancel') cancelLoan();
   else if (t.id === 'pullNow') pull();
+  else if (t.id === 'copySql'){ try{ navigator.clipboard.writeText($('#sql').textContent).then(() => toast('SQL을 복사했습니다.')); }catch(err){ toast('복사하지 못했습니다. 글을 골라 복사해 주세요.'); } }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'toPg' && !e.isComposing){ e.preventDefault(); giveBack(); } });
 document.addEventListener('change', e => {
