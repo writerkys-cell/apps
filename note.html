@@ -240,6 +240,15 @@ async function bjFlush(){
   finally{ bjFlushing = false; stat(); }
 }
 
+/* 하루로 보내는 기록(2026년 12월 3일, 작가가 정함): bangjeom_act의 kind 'log' 한 줄 = 하루의 기록 하나(하루가 적은 것과 같은 꾸러미).
+   dev는 비운다(하루가 줄 끝에 기기 이름을 붙이지 않게 — 글 앞에 앱 이름을 붙였다). auto = 보낸 앱. fin = 방점의 일을 끝낸 기록 —
+   방점 일지의 「하루 기록」에서 뺀다(「끝낸 일」과 겹친다). 고치거나 지울 때는 같은 target으로 한 줄 더 보낸다(v가 큰 것이 이긴다 —
+   하루 · 방점 · 다녀올게가 모두 그렇게 읽는다). 쪽지와 같은 줄에 서서 차례로 간다 */
+const logId = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, ch => { const r = Math.random() * 16 | 0; return (ch === 'x' ? r : (r & 3 | 8)).toString(16); });
+const haruPack = L => JSON.stringify({ at: L.at, tag: '기록', t: L.t, dev: '', v: Date.now(), auto: 'note', ...(L.fin ? { fin: 1 } : {}), ...(L.del ? { del: 1 } : {}) });
+function haruLog(t, fin){ const L = { id: logId(), at: Date.now(), t, ...(fin ? { fin: 1 } : {}) }; bjSend('log', L.id, haruPack(L)); return L; }
+function haruRe(L){ if (L && L.id) bjSend('log', L.id, haruPack(L)); }
+
 /* ── 기기 사이 맞추기: 표 note의 한 줄 'main' = {v, log, cur, curAt} — 대출증과 같은 법 ──
    log는 기록마다 fat(고친 때, 없으면 end)이 늦은 쪽, cur는 curAt이 늦은 쪽. 끝낸 필기(id가 log에 있다)는 다른 기기에서도 내려간다 */
 const ROW = 'main', DEV = /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'ios' : 'mac';
@@ -332,14 +341,18 @@ function stop(finish){
   S.log[e.id] = e; S.cur = null; S.curAt = end;
   bjSend('line', c.tid, `— ${md(end)} ${hm(end)} · 노트 ${dur(used)}${chars ? ' · ' + chars + '자' : ''}${line ? ' · ' + line : ''}`);   // 방점의 그 프리 페이지에 한 줄(끝내기 전에 보낸다)
   if (finish) bjSend('done', c.tid);
+  e.hl = haruLog(noteLine(e, finish), finish);   // 하루에 한 줄(e.hl — 완료 취소 때 고친다)
   store(); tick1(); runSc('end'); draw(); syncSoon();
   toast(`${finish ? '완료했습니다' : '필기를 끝냈습니다'} · ${dur(used)}${chars ? ' · ' + chars + '자' : ''}${finish ? ' · 방점의 프리를 끝냅니다' : ''}`);
 }
+function noteLine(e, fin){ return `노트 · ${e.title} ${e.used}분${e.chars ? ' · ' + e.chars + '자' : ''}${e.line ? ' · 다음: ' + e.line : ''}${fin ? ' · 완료' : ''}`; }
 function cancelRun(){ if (!S.cur || !confirm('이 필기를 없던 것으로 합니다. 기록에 남지 않습니다.')) return; S.cur = null; S.curAt = Date.now(); store(); draw(); syncSoon(); }
 function unfinish(id){
   const e = S.log[id]; if (!e || !e.fin || e.unfin) return;
   if (keyOf(new Date(e.end)) !== today()){ toast('날이 지나 방점의 일은 이미 매듭으로 넘어갔습니다. 방점에서 다시 넣으세요.'); return; }
-  e.unfin = true; e.fat = Date.now(); bjSend('undo', e.tid); store(); draw(); syncSoon();
+  e.unfin = true; e.fat = Date.now(); bjSend('undo', e.tid);
+  if (e.hl){ e.hl = Object.assign({}, e.hl, { t: noteLine(e, false) }); delete e.hl.fin; haruRe(e.hl); }   // 하루의 그 줄은 필기 끝으로 고친다
+  store(); draw(); syncSoon();
   toast('완료를 취소했습니다. 방점의 프리를 되살립니다.');
 }
 

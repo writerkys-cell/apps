@@ -319,6 +319,14 @@ function tidy(){
 }
 /* 쪽지: 차례대로 보낸다(방점은 만든 시각 차례로 받는다). 못 보내면 남겨 두었다가 다시 */
 function send(kind, target, text){ S.out.push({ kind, target: String(target), text: text == null ? null : String(text) }); store(); stat(); flush(); }
+/* 하루로 보내는 기록(2026년 12월 3일, 작가가 정함): bangjeom_act의 kind 'log' 한 줄 = 하루의 기록 하나(하루가 적은 것과 같은 꾸러미).
+   dev는 비운다(하루가 줄 끝에 기기 이름을 붙이지 않게 — 글 앞에 앱 이름을 붙였다). auto = 보낸 앱. fin = 방점의 일을 끝낸 기록 —
+   방점 일지의 「하루 기록」에서 뺀다(「끝낸 일」과 겹친다). 고치거나 지울 때는 같은 target으로 한 줄 더 보낸다(v가 큰 것이 이긴다 —
+   하루 · 방점 · 다녀올게가 모두 그렇게 읽는다). 쪽지와 같은 줄에 서서 차례로 간다 */
+const logId = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, ch => { const r = Math.random() * 16 | 0; return (ch === 'x' ? r : (r & 3 | 8)).toString(16); });
+const haruPack = L => JSON.stringify({ at: L.at, tag: '기록', t: L.t, dev: '', v: Date.now(), auto: 'sai', ...(L.fin ? { fin: 1 } : {}), ...(L.del ? { del: 1 } : {}) });
+function haruLog(t, fin){ const L = { id: logId(), at: Date.now(), t, ...(fin ? { fin: 1 } : {}) }; send('log', L.id, haruPack(L)); return L; }
+function haruRe(L){ if (L && L.id) send('log', L.id, haruPack(L)); }
 let flushing = false;
 async function flush(){
   const c = conf(); if (!c || flushing || !S.out.length) return;
@@ -393,6 +401,7 @@ function unpick(id){ if (S.hl[id]){ delete S.hl[id]; S.hlOff[id] = Date.now(); s
 const rowOf = el => { const li = el.closest('.row'); return li ? L.find(t => t.id === li.dataset.id) : null; };
 function finish(t){
   S.done[t.id] = { id: t.id, text: t.text, grp: t.grp, rep: !!t.rep, prev: t.prev || '', day: dayKey(), at: Date.now() };
+  S.done[t.id].hl = haruLog('사이 · ' + t.text, true);   // 하루에 한 줄(되살리면 지운다)
   unpick(t.id); delete S.undo[t.id]; store(); draw();
   send('done', t.id, null);
 }
@@ -403,6 +412,7 @@ function revive(t){
   if (t.rep) S.undo[t.id] = dayKey();                          // 방점이 되살림을 받을 때까지 받아 온 목록의 '오늘 끝냄'을 가린다
   delete S.done[t.id]; store(); draw();
   send('undo', t.id, JSON.stringify({ p: d.prev || '' }));
+  if (d.hl) haruRe(Object.assign({}, d.hl, { del: 1 }));   // 하루의 그 줄을 지운다
 }
 function remove(t){
   S.del[t.id] = Date.now(); unpick(t.id); delete S.done[t.id]; delete S.add[t.id]; store();

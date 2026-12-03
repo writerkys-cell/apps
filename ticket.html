@@ -659,7 +659,7 @@ function finToggle(name){
   }
 }
 /* 방점에 보내는 쪽지: 이 기기의 S.dev.out에 줄 세워 차례로 보낸다. 못 보내면 남겨 두었다가 다음 맞추기 때 다시 */
-function bjSend(kind, target){ (S.dev.out = S.dev.out || []).push({ kind, target: String(target) }); store(); bjFlush(); }
+function bjSend(kind, target, text){ (S.dev.out = S.dev.out || []).push({ kind, target: String(target), ...(text == null ? {} : { text: String(text) }) }); store(); bjFlush(); }
 let bjFlushing = false;
 async function bjFlush(){
   const c = conf(), q = S.dev.out || []; if (!c || bjFlushing || !q.length) return;
@@ -668,13 +668,22 @@ async function bjFlush(){
     while (q.length){
       const x = q[0];
       const r = await fetch(c.url + '/rest/v1/bangjeom_act', { method: 'POST', headers: { apikey: c.key, Authorization: 'Bearer ' + c.key, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-        body: JSON.stringify({ list: c.list, kind: x.kind, target: x.target, text: null, device: 'ticket' }) });
+        body: JSON.stringify({ list: c.list, kind: x.kind, target: x.target, text: x.text == null ? null : x.text, device: 'ticket' }) });
       if (!r.ok) break;
       q.shift(); store();
     }
   }catch(e){ /* 연결이 없으면 다음에 */ }
   finally{ bjFlushing = false; }
 }
+/* 하루로 보내는 기록(2026년 12월 3일, 작가가 정함): bangjeom_act의 kind 'log' 한 줄 = 하루의 기록 하나(하루가 적은 것과 같은 꾸러미).
+   dev는 비운다(하루가 줄 끝에 기기 이름을 붙이지 않게 — 글 앞에 앱 이름을 붙였다). auto = 보낸 앱. fin = 방점의 일을 끝낸 기록 —
+   방점 일지의 「하루 기록」에서 뺀다(「끝낸 일」과 겹친다). 고치거나 지울 때는 같은 target으로 한 줄 더 보낸다(v가 큰 것이 이긴다 —
+   하루 · 방점 · 다녀올게가 모두 그렇게 읽는다). 쪽지와 같은 줄에 서서 차례로 간다 */
+const logId = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, ch => { const r = Math.random() * 16 | 0; return (ch === 'x' ? r : (r & 3 | 8)).toString(16); });
+const haruPack = L => JSON.stringify({ at: L.at, tag: '기록', t: L.t, dev: '', v: Date.now(), auto: 'ticket', ...(L.fin ? { fin: 1 } : {}), ...(L.del ? { del: 1 } : {}) });
+function haruLog(t, fin){ const L = { id: logId(), at: Date.now(), t, ...(fin ? { fin: 1 } : {}) }; bjSend('log', L.id, haruPack(L)); return L; }
+function haruRe(L){ if (L && L.id) bjSend('log', L.id, haruPack(L)); }
+
 /* 발권기에서 연 할일의 장부에 처음 적을 때 갈래를 적어 둔다 */
 const ledPatch = () => ledKind && ledKind !== 'write' && (S.W[ledName] || {}).kind !== ledKind ? { kind: ledKind } : {};
 
@@ -805,6 +814,8 @@ function file(){
   S.T[c.id] = { id: c.id, work: c.work, src: c.src || c.work, kind: c.kind || 'write', tid: c.tid, stage: c.stage, min: c.min, at: c.at, end: c.end, used: u >= 1 && u <= 600 ? u : c.used,
     valid: c.valid, why: c.why, tr: c.tr, memo: nm($('#memo').value), stuck: $('#stuck').checked, dev: DEV, fat: Date.now() };
   S.cur = null; save(); draw();
+  const T = S.T[c.id];   // 하루에 한 줄(묶음에 넣을 때 — 고친 실제 시간과 막힘이 함께 간다)
+  haruLog(`티켓 · ${c.src || c.work} ${T.used}분${T.stuck ? ' · 막힘' : ''}${T.valid === false ? ' · 무효' + (T.why ? '(' + T.why + ')' : '') : ''}${T.memo ? ' · 다음: ' + T.memo : ''}`);
   if (c.valid) toast('같은 일의 표를 10분 안에 이어서 끊으면 환승으로 찍힙니다.');
 }
 

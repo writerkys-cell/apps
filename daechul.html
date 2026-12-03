@@ -327,6 +327,7 @@ function giveBack(finish){
   S.log[e.id] = e; S.cur = null; S.curAt = end;
   let msg = `${finish ? '완독했습니다' : '반납했습니다'} · ${dur(e.used)}`;
   if (finish){ bjSend('done', c.tid); msg += ' · 방점의 읽기 일을 끝냅니다'; }
+  e.hl = haruLog(daechulLine(e, finish), finish);   // 하루에 한 줄(e.hl = 그 기록 — 완독 취소 때 고친다)
   if (e.to){
     if (c.bookId){ S.out.push({ bookId: c.bookId, to: e.to, date: today(), at: new Date(end).toISOString() }); msg += ` · ${e.to}쪽을 서가에 적습니다`;
       const b = (S.cache.books || []).find(x => x.id === c.bookId); if (b) b.page = e.to; }
@@ -337,11 +338,22 @@ function giveBack(finish){
 function unfinish(id){
   const e = S.log[id]; if (!e || !e.fin || e.unfin) return;
   if (keyOf(new Date(e.end)) !== today()){ toast('날이 지나 방점의 일은 이미 매듭으로 넘어갔습니다. 방점에서 다시 넣으세요.'); return; }
-  e.unfin = true; e.fat = Date.now(); bjSend('undo', e.tid); store(); draw(); syncSoon();
+  e.unfin = true; e.fat = Date.now(); bjSend('undo', e.tid);
+  if (e.hl){ e.hl = Object.assign({}, e.hl, { t: daechulLine(e, false) }); delete e.hl.fin; haruRe(e.hl); }   // 하루의 그 줄은 반납으로 고친다
+  store(); draw(); syncSoon();
   toast('완독을 취소했습니다. 방점의 읽기 일을 되살립니다. 서가에 적은 쪽은 그대로입니다.');
 }
 /* 방점에 보내는 쪽지: 이 기기의 S.bjOut에 줄 세워 차례로 보낸다(티켓의 bjSend와 같다). 못 보내면 열 때·받을 때 다시 */
-function bjSend(kind, target){ (S.bjOut = S.bjOut || []).push({ kind, target: String(target) }); store(); bjFlush(); }
+function bjSend(kind, target, text){ (S.bjOut = S.bjOut || []).push({ kind, target: String(target), ...(text == null ? {} : { text: String(text) }) }); store(); bjFlush(); }
+/* 하루로 보내는 기록(2026년 12월 3일, 작가가 정함): bangjeom_act의 kind 'log' 한 줄 = 하루의 기록 하나(하루가 적은 것과 같은 꾸러미).
+   dev는 비운다(하루가 줄 끝에 기기 이름을 붙이지 않게 — 글 앞에 앱 이름을 붙였다). auto = 보낸 앱. fin = 방점의 일을 끝낸 기록 —
+   방점 일지의 「하루 기록」에서 뺀다(「끝낸 일」과 겹친다). 고치거나 지울 때는 같은 target으로 한 줄 더 보낸다(v가 큰 것이 이긴다 —
+   하루 · 방점 · 다녀올게가 모두 그렇게 읽는다). 쪽지와 같은 줄에 서서 차례로 간다 */
+const logId = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, ch => { const r = Math.random() * 16 | 0; return (ch === 'x' ? r : (r & 3 | 8)).toString(16); });
+const haruPack = L => JSON.stringify({ at: L.at, tag: '기록', t: L.t, dev: '', v: Date.now(), auto: 'daechul', ...(L.fin ? { fin: 1 } : {}), ...(L.del ? { del: 1 } : {}) });
+function haruLog(t, fin){ const L = { id: logId(), at: Date.now(), t, ...(fin ? { fin: 1 } : {}) }; bjSend('log', L.id, haruPack(L)); return L; }
+function haruRe(L){ if (L && L.id) bjSend('log', L.id, haruPack(L)); }
+
 let bjFlushing = false;
 async function bjFlush(){
   const c = conf(), q = S.bjOut || []; if (!c || bjFlushing || !q.length) return;
@@ -350,12 +362,16 @@ async function bjFlush(){
     while (q.length){
       const x = q[0];
       const r = await fetch(c.url + '/rest/v1/bangjeom_act', { method:'POST', headers:{ apikey:c.key, Authorization:'Bearer ' + c.key, 'Content-Type':'application/json', Prefer:'return=minimal' },
-        body: JSON.stringify({ list: c.list, kind: x.kind, target: x.target, text: null, device: 'daechul' }) });
+        body: JSON.stringify({ list: c.list, kind: x.kind, target: x.target, text: x.text == null ? null : x.text, device: 'daechul' }) });
       if (!r.ok) break;
       q.shift(); store();
     }
   }catch(e){ /* 다음에 */ }
   finally{ bjFlushing = false; }
+}
+function daechulLine(e, fin){
+  const pg = e.to ? (e.from ? ` ${e.from}→${e.to}쪽` : ` ${e.to}쪽까지`) : '';
+  return `대출증 · 『${e.title}』${pg} ${e.used}분${fin ? ' · 완독' : ''}`;
 }
 function cancelLoan(){ if (!S.cur || !confirm('이 대출을 없던 것으로 합니다. 기록에 남지 않습니다.')) return; S.cur = null; S.curAt = Date.now(); store(); draw(); syncSoon(); }
 
