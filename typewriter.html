@@ -75,6 +75,7 @@ body.typing #bar:hover,body.typing #bar:focus-within{opacity:1}
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 #titleView.none{color:var(--ink-3)}
+#titleView .gn{color:var(--ink-3)}
 /* 위쪽 줄의 단추(2026년 12월 1일, 작가가 정함): 종이 · 쓰기 · 보내기 세 묶음, 드물게 쓰는 것은 ⋯ 안에. 저장 단추는 뺐다(⌘S와 저절로 저장).
    2026년 12월 2일: 인쇄와 잠금도 ⋯ 안으로 — 위쪽 줄은 새 종이 · 서랍 | 타이핑 음악 | 다리로 | ⋯ */
 .tools{display:flex;align-items:center;gap:16px}
@@ -670,9 +671,23 @@ function place(hold){
     desk.scrollTop=Math.max(0,Math.min(max,desk.scrollTop+(cr.top-(dr.top+dr.height*0.4))));
   }
 }
+/* 제목줄의 글 이름(2026-12-03): 펴 놓은 종이가 방점에서 어느 글에 걸렸는지 「식물 소설 · 어떤 식물?」처럼 보인다.
+   서랍의 묶음과 같은 규칙(drawGroups)으로 찾는다. 방점의 저장소는 종이를 바꿀 때·창으로 돌아올 때만 다시 읽는다 */
+let GN={id:null,name:''};
+function groupNameOf(id){
+  if(GN.id===id) return GN.name;
+  let name='';
+  try{
+    const d=id?DB.docs.find(x=>x.id===id):null;
+    if(d){ const g=drawGroups().find(g=>g.docs.some(x=>x.d===d)); name=g?g.name:''; }
+  }catch(e){}
+  GN={id,name}; return name;
+}
+addEventListener('focus',()=>{ GN.id=null; try{ showTitle(); }catch(e){} });
+addEventListener('storage',e=>{ if(e.key==='bangjeom.state'){ GN.id=null; try{ showTitle(); }catch(e){} } });
 function showTitle(){
-  const t=docTitle(S.cells), el=$('#titleView');
-  el.textContent=t||'제목 없음';
+  const t=docTitle(S.cells), el=$('#titleView'), g=groupNameOf(S.id);
+  el.innerHTML=(g?'<span class="gn">'+esc(g)+' · </span>':'')+esc(t||'제목 없음');
   el.classList.toggle('none',!t);
 }
 function gauge(){
