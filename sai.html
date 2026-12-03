@@ -110,7 +110,9 @@ dialog.set::backdrop{background:rgba(29,42,71,.4)}
 .set label{display:block;font-size:.85rem;margin-top:.7rem}
 .set input{display:block;width:100%;margin-top:.25rem;border:1.5px solid var(--rule);border-radius:.4rem;background:#fff;padding:.55rem .6rem;font-size:1rem}
 .set p{font-size:.8rem;color:var(--pencil);line-height:1.5;margin:.7rem 0 0}
-.set .acts{display:flex;justify-content:flex-end;margin-top:1rem}
+.set .acts{display:flex;justify-content:flex-end;gap:.5rem;margin-top:1rem}
+.set pre{white-space:pre-wrap;font-size:.62rem;line-height:1.35;background:#fff;border:1px solid var(--rule);border-radius:.4rem;padding:.5rem;margin:.5rem 0 0;max-height:8rem;overflow:auto}
+.set .acts button.lite{background:transparent;color:var(--ink);border:1.5px solid var(--ink)}
 .set .acts button{min-height:2.6rem;border:0;border-radius:.5rem;background:var(--ink);color:var(--paper);padding:0 1.2rem;font-weight:500}
 
 #toast{position:fixed;left:50%;bottom:calc(5.2rem + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:9;width:max-content;max-width:calc(100vw - 2rem)}
@@ -148,7 +150,9 @@ dialog.set::backdrop{background:rgba(29,42,71,.4)}
   <label>anon 키 <input id="bjKey" type="password" autocomplete="off"></label>
   <label>목록 이름 <input id="bjList" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="bangjeom"></label>
   <p>세 칸을 비워 두면 같은 브라우저에 적어 둔 방점의 연결을 빌려 씁니다. 목록이 뜨지 않으면 방점 설정과 같은 값을 여기에 적습니다. 이 기기에만 적어 둡니다.</p>
-  <div class="acts"><button type="button" data-act="setshut">닫는다</button></div>
+  <p>고른 일을 모든 기기에서 같게 하려면 수파베이스(방점의 프로젝트) → SQL Editor에 아래를 붙여 넣고 Run을 한 번 누릅니다. 표가 없으면 고른 일은 이 기기에만 남습니다. <span id="syncSt"></span></p>
+  <pre id="sql"></pre>
+  <div class="acts"><button type="button" data-act="sqlcopy" class="lite">SQL 복사</button><button type="button" data-act="setshut">닫는다</button></div>
 </dialog>
 <div id="toast"></div>
 
@@ -156,7 +160,7 @@ dialog.set::backdrop{background:rgba(29,42,71,.4)}
 /* ══════════ 사이 ══════════
    일하지 않는 시간에 하는 일 — 방점의 할 일 가운데 돈과 관련이 없는 것(태그 없는 할일 · 오늘 차례인 반복 일)을. 읽기 일은 2026년 12월 3일(작가가 정함)부터 대출증(daechul.html)이 맡아 여기서 뺐다 아이폰에서 본다.
    돈을 받는 일(쓰기·개정·강연·기타)은 티켓이 맡는다. 방점의 점·고르기는 쓰지 않는다 — 그냥 목록이다(2026년 12월 2일, 작가가 정함).
-   · 왼쪽 동그라미: 고르기(형광펜). 이 기기에만 남는다.
+   · 왼쪽 동그라미: 고르기(형광펜). 표 sai가 있으면 기기끼리 맞춘다(2026년 12월 3일).
    · 오른쪽으로 밀기: 끝냄(줄). 줄 그은 일은 그날 동안 남고, 왼쪽으로 밀면 되살아난다.
    · 오른쪽 ×: 한 번 누르면 「지움」, 한 번 더 누르면 지운다.
    · 링크를 붙인 일은 제목을 누르면 그 링크가 열린다.
@@ -178,9 +182,9 @@ const hm = t => { const x = new Date(t); return pad(x.getHours()) + ':' + pad(x.
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 const KEY = 'sai.v1';
-const blank = () => ({ v:1, hl:{}, done:{}, undo:{}, del:{}, add:{}, out:[], bj:{}, cache:null });
+const blank = () => ({ v:1, hl:{}, hlOff:{}, done:{}, undo:{}, del:{}, add:{}, out:[], bj:{}, cache:null });
 let S = blank();
-function load(){ const p = lsJson(KEY); S = Object.assign(blank(), p && typeof p === 'object' ? p : {}); ['hl','done','undo','del','add','bj'].forEach(k => { if (!S[k] || typeof S[k] !== 'object') S[k] = {}; }); if (!Array.isArray(S.out)) S.out = []; }
+function load(){ const p = lsJson(KEY); S = Object.assign(blank(), p && typeof p === 'object' ? p : {}); ['hl','hlOff','done','undo','del','add','bj'].forEach(k => { if (!S[k] || typeof S[k] !== 'object') S[k] = {}; }); if (!Array.isArray(S.out)) S.out = []; }
 function store(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
 load();
 
@@ -271,7 +275,7 @@ function drawNow(){
 function stat(){
   const el = $('#stat'), n = S.out.length;
   if (!conf()) el.innerHTML = '방점과 이어져 있지 않습니다. <button type="button" data-act="set">잇기</button>';
-  else el.textContent = (statMsg || (S.cache ? '방점에서 받음 ' + hm(S.cache.at) : '')) + (n ? ` · 보낼 것 ${n}` : '');
+  else el.textContent = (statMsg || (S.cache ? '방점에서 받음 ' + hm(S.cache.at) : '')) + (n ? ` · 보낼 것 ${n}` : '') + (syncMsg ? ' · ' + syncMsg : '');
 }
 let toastT; function toast(s){ $('#toast').innerHTML = `<div role="status">${esc(s)}</div>`; clearTimeout(toastT); toastT = setTimeout(() => $('#toast').innerHTML = '', 3400); }
 
@@ -310,6 +314,7 @@ function tidy(){
     if (d.day === k) return;                                                                           // 오늘 것은 줄 그은 채로 둔다
     if (d.rep || !t || t.done || old(d.at)) delete S.done[id]; });                                      // 어제 것: 방점이 받았거나, 반복 일이면 치운다
   Object.keys(S.hl).forEach(id => { if (!by[id] && !S.add[id]) delete S.hl[id]; });
+  Object.keys(S.hlOff).forEach(id => { if ((!by[id] && !S.add[id]) || old(S.hlOff[id])) delete S.hlOff[id]; });
   Object.keys(S.undo).forEach(id => { const t = by[id]; if (S.undo[id] !== k || !t || t.repLast !== k) delete S.undo[id]; });   // 방점이 되살림을 받았거나 날이 지났다
 }
 /* 쪽지: 차례대로 보낸다(방점은 만든 시각 차례로 받는다). 못 보내면 남겨 두었다가 다시 */
@@ -330,11 +335,65 @@ async function flush(){
   finally{ flushing = false; stat(); }
 }
 
+/* ── 기기 맞추기(2026년 12월 3일, 작가가 정함 — 사이만의 표) ──
+   고른 일(hl)과 푼 것(hlOff)을 Supabase 표 sai의 한 줄(id 'main')에 {v, hl, off}로 둔다. 설정의 SQL을 한 번 실행해야 한다.
+   일마다 늦게 한 쪽이 이긴다: 고른 시각(hl)과 푼 시각(off) 가운데 큰 것. 방점에는 보내지 않는다(방점의 점과 무관).
+   표가 없으면(404) 전처럼 이 기기에만. 끝냄·지움·새 일은 여전히 쪽지로 방점에 간다 */
+const ROW = 'main', DEV = /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'ios' : 'mac';
+const SQL = `create table if not exists sai (
+  id text primary key,
+  data jsonb not null,
+  device text,
+  updated_at timestamptz not null default now()
+);
+alter table sai enable row level security;
+drop policy if exists "anon read"  on sai;
+drop policy if exists "anon write" on sai;
+drop policy if exists "anon edit"  on sai;
+create policy "anon read"  on sai for select using (true);
+create policy "anon write" on sai for insert with check (true);
+create policy "anon edit"  on sai for update using (true) with check (true);`;
+const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, kk) => (o[kk] = x[kk], o), {}) : x);
+const pickDoc = () => ({ v:1, hl: S.hl, off: S.hlOff });
+function pickMerge(a, b){
+  if (!b) return a;
+  const hl = {}, off = {}, A = { hl: a.hl || {}, off: a.off || {} }, B = { hl: b.hl || {}, off: b.off || {} };
+  const ids = new Set([A, B].flatMap(x => Object.keys(x.hl).concat(Object.keys(x.off))));
+  ids.forEach(id => {
+    const on = Math.max(+A.hl[id] || 0, +B.hl[id] || 0), of = Math.max(+A.off[id] || 0, +B.off[id] || 0);
+    if (on > of) hl[id] = on; else if (of) off[id] = of;
+  });
+  return { v:1, hl, off };
+}
+let syncT = null, syncing = false, syncMsg = '';
+function syncSoon(){ clearTimeout(syncT); syncT = setTimeout(sync, 1200); }
+async function sync(){
+  const c = conf(); if (!c || syncing) return;
+  syncing = true;
+  try{
+    const h = { apikey: c.key, Authorization: 'Bearer ' + c.key };
+    const r = await fetch(c.url + '/rest/v1/sai?select=data&id=eq.' + ROW, { headers: h, cache: 'no-store' });
+    if (!r.ok){ syncMsg = r.status === 404 ? '기기 맞추기 꺼짐' : `맞추기 실패 (HTTP ${r.status})`; return; }
+    const rows = await r.json(), remote = (rows && rows[0] && rows[0].data) || null;
+    const before = canon(pickDoc()), m = pickMerge(pickDoc(), remote), after = canon(m);
+    if (after !== before){ S.hl = m.hl; S.hlOff = m.off; store(); if (!typing()) draw(); }
+    if (!remote || canon(pickMerge({ v:1, hl:{}, off:{} }, remote)) !== after){
+      const p = await fetch(c.url + '/rest/v1/sai', { method:'POST', headers: { ...h, 'Content-Type':'application/json', Prefer:'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({ id: ROW, data: m, device: DEV, updated_at: new Date().toISOString() }) });
+      if (!p.ok){ syncMsg = `올리기 실패 (HTTP ${p.status})`; return; }
+    }
+    syncMsg = '';
+  }catch(e){ /* 연결이 없으면 다음에 */ }
+  finally{ syncing = false; stat(); }
+}
+
 /* ── 하는 일 ── */
+/* 고르기 풀기 — 푼 시각을 남겨 다른 기기의 옛 고르기가 되살아나지 않게 한다(기기 맞추기, 2026년 12월 3일) */
+function unpick(id){ if (S.hl[id]){ delete S.hl[id]; S.hlOff[id] = Date.now(); syncSoon(); } }
 const rowOf = el => { const li = el.closest('.row'); return li ? L.find(t => t.id === li.dataset.id) : null; };
 function finish(t){
   S.done[t.id] = { id: t.id, text: t.text, grp: t.grp, rep: !!t.rep, prev: t.prev || '', day: dayKey(), at: Date.now() };
-  delete S.hl[t.id]; delete S.undo[t.id]; store(); draw();
+  unpick(t.id); delete S.undo[t.id]; store(); draw();
   send('done', t.id, null);
 }
 function revive(t){
@@ -346,7 +405,7 @@ function revive(t){
   send('undo', t.id, JSON.stringify({ p: d.prev || '' }));
 }
 function remove(t){
-  S.del[t.id] = Date.now(); delete S.hl[t.id]; delete S.done[t.id]; delete S.add[t.id]; store();
+  S.del[t.id] = Date.now(); unpick(t.id); delete S.done[t.id]; delete S.add[t.id]; store();
   send('del', t.id, null);
 }
 function addNew(text, todo){
@@ -367,7 +426,7 @@ document.addEventListener('click', e => {
     setTimeout(draw, 240); return;
   }
   const pick = e.target.closest('[data-pick]');
-  if (pick){ const t = rowOf(pick); if (!t || t.done) return; if (S.hl[t.id]) delete S.hl[t.id]; else S.hl[t.id] = Date.now(); store(); draw(); return; }   // 값은 고른 시각 — 지금 하는 일 칸이 마지막에 고른 것을 보인다
+  if (pick){ const t = rowOf(pick); if (!t || t.done) return; if (S.hl[t.id]) unpick(t.id); else { S.hl[t.id] = Date.now(); delete S.hlOff[t.id]; syncSoon(); } store(); draw(); return; }   // 값은 고른 시각 — 지금 하는 일 칸이 마지막에 고른 것을 보인다
   const go = e.target.closest('[data-go]');
   if (go){ if (moved) e.preventDefault(); return; }
   const add = e.target.closest('[data-add]');
@@ -380,13 +439,14 @@ document.addEventListener('click', e => {
     return;
   }
   const act = e.target.closest('[data-act]');
-  if (act && act.dataset.act === 'set'){ const b = S.bj || {}; $('#bjUrl').value = b.url || ''; $('#bjKey').value = b.key || ''; $('#bjList').value = b.list || ''; $('#set').showModal(); }
+  if (act && act.dataset.act === 'set'){ const b = S.bj || {}; $('#bjUrl').value = b.url || ''; $('#bjKey').value = b.key || ''; $('#bjList').value = b.list || ''; $('#sql').textContent = SQL; $('#syncSt').textContent = syncMsg ? '지금: ' + syncMsg : ''; $('#set').showModal(); }
   else if (act && act.dataset.act === 'setshut') $('#set').close();
+  else if (act && act.dataset.act === 'sqlcopy'){ try{ navigator.clipboard.writeText(SQL).then(() => toast('SQL을 복사했습니다'), () => toast('복사하지 못했습니다. 글을 골라 복사해 주세요')); }catch(err){ toast('복사하지 못했습니다. 글을 골라 복사해 주세요'); } }
 });
 $('#txt').addEventListener('input', () => $('#write').classList.toggle('has', !!$('#txt').value.trim()));
 $('#write').addEventListener('submit', e => { e.preventDefault(); document.querySelector('[data-add=todo]').click(); });
 $('#set').addEventListener('input', e => { const t = e.target; if (/^bj(Url|Key|List)$/.test(t.id)){ S.bj = S.bj || {}; S.bj[t.id.slice(2).toLowerCase()] = nm(t.value); store(); } });
-$('#set').addEventListener('close', () => { statMsg = ''; draw(); pull(); flush(); });
+$('#set').addEventListener('close', () => { statMsg = ''; draw(); pull(); flush(); sync(); });
 $('#set').addEventListener('click', e => { if (e.target.id === 'set') e.target.close(); });
 
 /* 밀기 — 오른쪽으로 밀면 끝냄, 줄 그은 일을 왼쪽으로 밀면 되살림. 위아래로 움직이면 화면을 굴리는 것으로 본다 */
@@ -411,12 +471,12 @@ document.addEventListener('pointercancel', () => { if (sw){ sw.row.classList.rem
 
 /* 받는 때: 열 때, 화면으로 돌아올 때, 보이는 동안 1분마다. 자정이 지나면 다시 그린다 */
 let shownDay = dayKey();
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible'){ pull(); flush(); } });
-setInterval(() => { if (document.visibilityState !== 'visible') return; if (shownDay !== dayKey()){ shownDay = dayKey(); tidy(); store(); if (!typing()) draw(); } pull(); flush(); }, 60000);
-window.addEventListener('online', () => { pull(); flush(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible'){ pull(); flush(); sync(); } });
+setInterval(() => { if (document.visibilityState !== 'visible') return; if (shownDay !== dayKey()){ shownDay = dayKey(); tidy(); store(); if (!typing()) draw(); } pull(); flush(); sync(); }, 60000);
+window.addEventListener('online', () => { pull(); flush(); sync(); });
 window.addEventListener('storage', e => { if (e.key === KEY){ load(); if (!typing()) draw(); } });
 
-tidy(); draw(); pull(); flush();
+tidy(); draw(); pull(); flush(); sync();
 </script>
 </body>
 </html>
