@@ -561,7 +561,10 @@ function book(){
 function stat(){ $('#stat').textContent = syncMsg; }
 function draw(fx){ keys(); lcd(); out(fx); book(); stat(); }
 const typing = () => { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) || $('#led').open || $('#ask').open; };
-let toastT; function toast(s){ $('#toast').innerHTML = `<div class="toast" role="status">${esc(s)}</div>`; clearTimeout(toastT); toastT = setTimeout(() => $('#toast').innerHTML = '', 4200); }
+let toastT; function toast(s){   /* 장부 창이 열려 있으면 그 안에 띄운다 — 밖에 두면 창에 가린다(2026년 12월 3일) */
+  document.querySelectorAll('.toast').forEach(x => x.remove()); clearTimeout(toastT);
+  const el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status'); el.textContent = s;
+  (document.querySelector('dialog[open]') || $('#toast')).appendChild(el); toastT = setTimeout(() => el.remove(), 4200); }
 
 /* ── 장부: 작품 하나(name) 또는 전체(null). 긴 영수증 한 장 ── */
 /* 묶음별 견줌: 묶음마다 정산한 장부들의 든 시간·받은 돈·1시간 값, 아직 돈을 받지 않은 장부들의 시간. 1시간 값이 큰 차례 */
@@ -630,6 +633,47 @@ function ledger(name, kind){
     <div class="acts">${name == null ? '' : `<button class="btn ghost sm" data-act="fin">${w.fin ? '완성 표시를 지운다' : '완성으로 표시한다'}</button>`}<button class="btn sm" data-act="shut">닫는다</button></div>
   </div>`;
   if (!$('#led').open) $('#led').showModal();
+}
+/* 완성 표시와 방점(2026년 12월 3일, 작가가 정함): 완성으로 표시하면 방점의 그 일(끝내지 않은 것 모두)에 「끝」 쪽지를,
+   표시를 지우면 「되살림」 쪽지를 보낸다(bangjeom_act의 done · undo — 사이와 같은 길). 되살림은 완성 표시를 한 그날에만 보낸다.
+   방점은 매듭(늦어도 자정)을 지으면 끝낸 일을 목록에서 기록으로 옮겨 되살리지 못하기 때문이다. 날이 지났으면 알리기만 한다.
+   W[이름].finIds = 끝을 보낸 방점 일 id들, finDay = 표시한 날. 다른 기기와 함께 맞춘다 */
+function bjIdsOf(name, kind){
+  return (bjTasks() || []).filter(t => t && !t.done && !t.echo && !t.gam && (kind === 'write'
+    ? WRITE[t.kind] && nm(t.ref && nm(t.ref.name) ? t.ref.name : t.text) === name
+    : t.kind === kind && ledgerOf(kind, nm(t.text)) === name)).map(t => String(t.id));
+}
+function finToggle(name){
+  const w = S.W[name] || {}, k = ledKind || w.kind || 'write', td = dayKey(Date.now());
+  if (!w.fin){
+    const ids = bjIdsOf(name, k);
+    setW(name, Object.assign({ fin: true, finIds: ids, finDay: td }, ledPatch()));
+    ids.forEach(id => bjSend('done', id));
+    return (ids.length ? `완성으로 표시했습니다. 방점의 일 ${ids.length}개를 끝냅니다.` : '완성으로 표시했습니다. 방점에 끝낼 일이 없습니다(이미 끝냈거나 찾지 못했습니다).');
+  } else {
+    const ids = w.finIds || [], same = w.finDay === td;
+    setW(name, { fin: false, finIds: [], finDay: '' });
+    if (ids.length && same){ ids.forEach(id => bjSend('undo', id)); return `완성 표시를 지웠습니다. 방점의 일 ${ids.length}개를 되살립니다.`; }
+    if (ids.length) return ('완성 표시를 지웠습니다. 방점의 일은 이미 매듭으로 넘어가 되살리지 못합니다. 방점에서 다시 넣으세요.');
+    return '완성 표시를 지웠습니다.';
+  }
+}
+/* 방점에 보내는 쪽지: 이 기기의 S.dev.out에 줄 세워 차례로 보낸다. 못 보내면 남겨 두었다가 다음 맞추기 때 다시 */
+function bjSend(kind, target){ (S.dev.out = S.dev.out || []).push({ kind, target: String(target) }); store(); bjFlush(); }
+let bjFlushing = false;
+async function bjFlush(){
+  const c = conf(), q = S.dev.out || []; if (!c || bjFlushing || !q.length) return;
+  bjFlushing = true;
+  try{
+    while (q.length){
+      const x = q[0];
+      const r = await fetch(c.url + '/rest/v1/bangjeom_act', { method: 'POST', headers: { apikey: c.key, Authorization: 'Bearer ' + c.key, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify({ list: c.list, kind: x.kind, target: x.target, text: null, device: 'ticket' }) });
+      if (!r.ok) break;
+      q.shift(); store();
+    }
+  }catch(e){ /* 연결이 없으면 다음에 */ }
+  finally{ bjFlushing = false; }
 }
 /* 발권기에서 연 할일의 장부에 처음 적을 때 갈래를 적어 둔다 */
 const ledPatch = () => ledKind && ledKind !== 'write' && (S.W[ledName] || {}).kind !== ledKind ? { kind: ledKind } : {};
@@ -798,7 +842,7 @@ document.addEventListener('click', e => {
   else if (a === 'timedel'){ const t = S.T[v]; if (!t || !t.manual || !confirm(`${dayY(t.at)}에 더한 ${dur(t.used)}을 지웁니다.`)) return;
     S.T[v] = Object.assign({}, t, { del: true, fat: Date.now() }); save(); ledger(ledName); }   // 지운 표시만 남긴다 — 다른 기기에서 되살아나지 않게
   else if (a === 'askshut'){ $('#ask').close(); }
-  else if (a === 'fin'){ setW(ledName, Object.assign({ fin: !(S.W[ledName] || {}).fin }, ledPatch())); ledger(ledName); }
+  else if (a === 'fin'){ const m = finToggle(ledName); ledger(ledName); toast(m); }   // 장부를 다시 그린 뒤에 알린다(다시 그리면 창 안의 알림이 지워진다)
   else if (a === 'copysql'){ try{ navigator.clipboard.writeText($('#sql').textContent).then(() => toast('SQL을 복사했습니다.')); }catch(err){ toast('복사하지 못했습니다. 글을 골라 복사해 주세요.'); } }
 });
 $('#led').addEventListener('click', e => { if (e.target.id === 'led'){ e.target.close(); draw(); } });
@@ -885,7 +929,8 @@ async function sync(){
 }
 let lastSeen = Date.now();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible'){ lcd(); if (Date.now() - lastSeen > 60000){ lastSeen = Date.now(); pullBj(); sync(); } } });
-setInterval(() => { if (document.visibilityState === 'visible'){ lastSeen = Date.now(); pullBj(); sync(); } }, 180000);
+setInterval(() => { if (document.visibilityState === 'visible'){ lastSeen = Date.now(); pullBj(); sync(); bjFlush(); } }, 180000);
+setTimeout(bjFlush, 1500);   // 못 보낸 쪽지가 남아 있으면 열 때 보낸다
 /* 다른 창이 고쳤으면 따라간다(같은 브라우저의 티켓이나 방점) */
 window.addEventListener('storage', e => { if (e.key === KEY){ load(); if (!typing()){ setInputs(); draw(); } } else if (e.key === 'bangjeom.state' && !typing()) draw(); });
 
