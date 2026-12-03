@@ -438,8 +438,20 @@ function go(a){
 
 /* ── 카드의 수: 같은 브라우저의 방점 목록에서(읽기만) ── */
 const MONEY = ['write', 'rev', 'lecture', 'etc'];
+/* 방점 목록을 수파베이스에서(2026년 12월 3일): 홈 화면에 올린 마당은 방점을 연 적이 없으면 bangjeom.state가 없어 수가 비었다(아이패드).
+   열쇠 꾸러미의 미래와 목록 이름으로 표 bangjeom의 그 줄에서 data.tasks만 읽는다(1분에 한 번까지). 받은 것을 먼저, 없으면 같은 저장소의 bangjeom.state */
+let BJV = { tasks: null, at: 0 }, bjBusy = false;
+async function pullBang(force){
+  if (bjBusy || !(K.mr && K.mr.url && K.mr.key) || (!force && Date.now() - BJV.at < 60000)) return;
+  bjBusy = true;
+  try{
+    const r = await fetch(K.mr.url + '/rest/v1/bangjeom?id=eq.' + encodeURIComponent((K.list || '').trim() || 'bangjeom') + '&select=tasks:data->tasks', { headers:{ apikey: K.mr.key, Authorization:'Bearer ' + K.mr.key }, cache:'no-store' });
+    if (r.ok){ const j = await r.json(), t = j && j[0] && j[0].tasks; if (Array.isArray(t)){ BJV = { tasks: t, at: Date.now() }; drawCounts(); } }
+  }catch(e){ /* 끊겼으면 다음에 */ }
+  finally{ bjBusy = false; }
+}
 function drawCounts(){
-  const st = lsJson('bangjeom.state'), T = st && Array.isArray(st.tasks) ? st.tasks : null;
+  const st = lsJson('bangjeom.state'), T = BJV.tasks || (st && Array.isArray(st.tasks) ? st.tasks : null);
   const put = (id, n, word) => { const el = $('#' + id); el.textContent = n ? n + word : ''; };
   if (!T){ ['cBang','cTicket','cRead','cFree','cSai'].forEach(id => $('#' + id).textContent = ''); $('#cntnote').textContent = ''; return; }
   const live = t => t && !t.done && !t.echo && !t.hold;
@@ -449,6 +461,7 @@ function drawCounts(){
   put('cRead', T.filter(t => ready(t) && t.kind === 'read').length, '');
   put('cFree', T.filter(t => ready(t) && t.kind === 'free').length, '');
   put('cSai', T.filter(t => ready(t) && !t.kind && !t.rep).length, '');
+  if (BJV.tasks){ $('#cntnote').textContent = '카드의 수는 수파베이스의 방점 목록에서 셉니다 (' + hm(BJV.at) + '에 받음).'; return; }
   let at = 0; try{ at = +(st.savedAt || st.at || 0); }catch(e){}
   $('#cntnote').textContent = '카드의 수는 이 브라우저에 남은 방점 목록에서 셉니다' + (at ? ' (' + hm(at) + ')' : '') + '. 방점을 열면 새로워집니다.';
 }
@@ -516,7 +529,7 @@ function applyKeys(){
   const f = readForm();
   if (!okUrl(f.mr.url) || !f.mr.key){ msg('미래 프로젝트의 주소(https://….supabase.co)와 공개 키를 적어 주세요.', true); return; }
   if ((f.bt.url || f.bt.key) && (!okUrl(f.bt.url) || !f.bt.key)){ msg('다시 프로젝트는 주소와 키를 둘 다 적거나 둘 다 비워 주세요.', true); return; }
-  K = f; CALV.at = 0; setTimeout(memoSync, 0);
+  K = f; CALV.at = 0; BJV.at = 0; setTimeout(memoSync, 0); setTimeout(() => pullBang(true), 0);
   const mr = { url: K.mr.url, key: K.mr.key }, L = listOf();
   lsSet(KKEY, K);
   lsSet('bangjeom.cfg', Object.assign({}, lsJson('bangjeom.cfg') || {}, mr, { list: L }));
@@ -762,11 +775,11 @@ $('#memoList').addEventListener('click', e => {
 $('#memoSql').textContent = MEMO_SQL;
 window.addEventListener('online', memoSync);
 
-function refresh(){ drawDay(); drawCounts(); drawWarn(); pullCalView(); memoSync(); }
+function refresh(){ drawDay(); drawCounts(); drawWarn(); pullCalView(); memoSync(); pullBang(); }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
 window.addEventListener('focus', refresh);
 window.addEventListener('storage', e => { if (!e.key || e.key === 'bangjeom.state' || e.key === KKEY) { if (e.key === KKEY){ K = Object.assign(blankKeys(), lsJson(KKEY) || {}); CALV.at = 0; } refresh(); } else if (e.key === 'sijak.cal') drawCal(); else if (e.key === MEMO_KEY){ M = Object.assign({ v:1, notes:{}, off:{} }, lsJson(MEMO_KEY) || {}); if (!memoTyping()) drawMemo(); } });
-setInterval(() => { if (document.visibilityState === 'visible'){ drawDay(); pullCalView(); memoSync(); } }, 60000);
+setInterval(() => { if (document.visibilityState === 'visible'){ drawDay(); pullCalView(); memoSync(); pullBang(); } }, 60000);
 
 if (gather()) setTimeout(() => toast('이 브라우저에 있던 연결을 열쇠 꾸러미에 모았습니다'), 400);
 drawMemo();
