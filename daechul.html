@@ -85,6 +85,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .btns{display:flex;gap:.6rem;align-items:center;margin-top:1rem;flex-wrap:wrap}
 .btn{border:1.5px solid var(--ink);border-radius:2px;padding:.55rem 1.1rem;font-size:.95rem;background:rgba(255,255,255,.3)}
 .btn.main{background:var(--ink);color:var(--card)}
+a.btn{display:inline-block;color:var(--ink);text-decoration:none}
 .lnk{color:var(--ink-soft);font-size:.85rem;text-decoration:underline;text-underline-offset:3px}
 
 /* 대출 기록 — 책마다 한 장, 날짜 도장이 줄마다 */
@@ -127,7 +128,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
      이 화면이 열려 있으면 반납 시각에 종도 친다. 시간은 빌린 시각에서 잰다(닫았다 열어도 이어진다).
    · 「반납」: 몇 쪽까지 읽었는지 적는다 → 서가에 쪽수를 적는다(서가 폰 apply()의 쪽 부분과 같은 줄을 남긴다. 서가의 규칙을 바꾸면 이것도 고친다).
    · 책 제목을 누르면 서가 폰(seoga-phone.html#읽기=<책 id 또는 제목>&돌아갈곳=daechul.html)이 그 책을 펴서 연다 — 코멘트와 밑줄은 거기서 적는다.
-   방점의 목록(표 bangjeom)은 읽기만 한다. 방점에는 아무것도 보내지 않는다.
+   방점의 목록(표 bangjeom)은 읽기만 한다. 방점에는 완독의 쪽지(done · 그날 안의 undo)만 보낸다.
    저장: localStorage 'daechul.v1' = {cur 지금 빌린 것, curAt 그것을 바꾼 때, log 대출 기록 {id:{...}}, out 서가에 못 보낸 쪽, cache 받은 목록, dev 이 기기의 설정}.
    기기 사이 맞추기(2026년 12월 3일, 작가가 정함 — 대출증만의 표): Supabase 표 daechul의 한 줄(id 'main')에 {v, log, cur, curAt}. 설정의 SQL을 한 번 실행해야 한다. out·cache·dev는 이 기기에만.
    주소와 열쇠는 파일에 없다 — 같은 주소의 방점 설정(bangjeom.cfg)·서가(seoga.sb)를 빌리거나 설정에 적는다 */
@@ -191,7 +192,7 @@ async function pull(){
     statMsg = '받음 ' + hm(Date.now()); statErr = false;
   }catch(e){ statMsg = '받지 못함 · ' + (e.status ? 'HTTP ' + e.status : '연결'); statErr = true; }
   finally{ pulling = false; stat(); if (!typing()) draw(); }
-  sync();
+  sync(); bjFlush();
 }
 /* 방점의 읽기 일 → 서가의 책: 건 책(ref.id) → 제목의 <책> → 일 제목과 같은 책 이름 */
 function bookOf(t){
@@ -202,7 +203,8 @@ function bookOf(t){
   return null;
 }
 function items(){
-  return (S.cache.tasks || []).map(t => { const b = bookOf(t); return { tid: t.id, text: t.text, title: b ? b.title : (bookInTitle(t.text) || (t.ref && t.ref.name) || t.text), book: b }; });
+  const fin = new Set(Object.values(S.log).filter(e => e.fin && !e.unfin && !e.del).map(e => e.tid));   // 완독한 일은 방점이 받기 전에도 빼 둔다
+  return (S.cache.tasks || []).filter(t => !fin.has(t.id)).map(t => { const b = bookOf(t); return { tid: t.id, text: t.text, title: b ? b.title : (bookInTitle(t.text) || (t.ref && t.ref.name) || t.text), book: b }; });
 }
 const seogaHref = (b, title) => 'seoga-phone.html#' + enc('읽기') + '=' + enc(b ? b.id : title) + '&' + enc('돌아갈곳') + '=daechul.html';
 
@@ -312,20 +314,48 @@ function lend(){
   const n = runSc('go', min);
   toast(n ? `${dur(min)} 빌렸습니다. 단축어 「${n}」을 부릅니다.` : `${dur(min)} 빌렸습니다. 반납은 ${hm(dueOf(S.cur))}입니다.`);
 }
-function giveBack(){
+/* 완독(2026년 12월 3일, 작가가 정함): 반납과 같고, 더해서 방점의 그 읽기 일에 「끝」 쪽지(bangjeom_act done — 티켓의 완성 표시와 같은 길)를 보낸다.
+   쪽을 비우면 그 책의 마지막 쪽(서가의 total)으로 적는다. 기록에 fin:true. 대출대 목록에서 바로 빠지고(finTids), 그날 동안 대출대 위에
+   「서가에서 완독 정리하기」(서가의 완독 — 남기기·처분은 서가에서 묻는다)와 「완독 취소」(방점에 undo — 매듭 전, 그날 안에만)가 뜬다 */
+function giveBack(finish){
   const c = S.cur; if (!c) return;
-  const v = Math.round(+($('#toPg') || {}).value || 0), to = v > 0 ? v : 0;
+  const v = Math.round(+($('#toPg') || {}).value || 0), to = v > 0 ? v : (finish && c.total ? c.total : 0);
   if (to && c.total && to > c.total + 5 && !confirm(`이 책은 ${c.total}쪽입니다. ${to}쪽으로 적을까요?`)) return;
   const end = Date.now(), used = Math.max(1, Math.round((end - c.at) / 60000));
   const e = { id: c.id, tid: c.tid, bookId: c.bookId, title: c.title, min: c.min, at: c.at, end, used, from: c.from, to: to && to !== c.from ? to : 0, early: end < dueOf(c), fat: end };
+  if (finish) e.fin = true;
   S.log[e.id] = e; S.cur = null; S.curAt = end;
-  let msg = `반납했습니다 · ${dur(e.used)}`;
+  let msg = `${finish ? '완독했습니다' : '반납했습니다'} · ${dur(e.used)}`;
+  if (finish){ bjSend('done', c.tid); msg += ' · 방점의 읽기 일을 끝냅니다'; }
   if (e.to){
     if (c.bookId){ S.out.push({ bookId: c.bookId, to: e.to, date: today(), at: new Date(end).toISOString() }); msg += ` · ${e.to}쪽을 서가에 적습니다`;
       const b = (S.cache.books || []).find(x => x.id === c.bookId); if (b) b.page = e.to; }
     else msg += ' · 서가에서 이 책을 찾지 못해 쪽은 여기에만 남깁니다';
   }
   store(); thunk(); runSc('end'); draw(); toast(msg); flush(); syncSoon();
+}
+function unfinish(id){
+  const e = S.log[id]; if (!e || !e.fin || e.unfin) return;
+  if (keyOf(new Date(e.end)) !== today()){ toast('날이 지나 방점의 일은 이미 매듭으로 넘어갔습니다. 방점에서 다시 넣으세요.'); return; }
+  e.unfin = true; e.fat = Date.now(); bjSend('undo', e.tid); store(); draw(); syncSoon();
+  toast('완독을 취소했습니다. 방점의 읽기 일을 되살립니다. 서가에 적은 쪽은 그대로입니다.');
+}
+/* 방점에 보내는 쪽지: 이 기기의 S.bjOut에 줄 세워 차례로 보낸다(티켓의 bjSend와 같다). 못 보내면 열 때·받을 때 다시 */
+function bjSend(kind, target){ (S.bjOut = S.bjOut || []).push({ kind, target: String(target) }); store(); bjFlush(); }
+let bjFlushing = false;
+async function bjFlush(){
+  const c = conf(), q = S.bjOut || []; if (!c || bjFlushing || !q.length) return;
+  bjFlushing = true;
+  try{
+    while (q.length){
+      const x = q[0];
+      const r = await fetch(c.url + '/rest/v1/bangjeom_act', { method:'POST', headers:{ apikey:c.key, Authorization:'Bearer ' + c.key, 'Content-Type':'application/json', Prefer:'return=minimal' },
+        body: JSON.stringify({ list: c.list, kind: x.kind, target: x.target, text: null, device: 'daechul' }) });
+      if (!r.ok) break;
+      q.shift(); store();
+    }
+  }catch(e){ /* 다음에 */ }
+  finally{ bjFlushing = false; }
 }
 function cancelLoan(){ if (!S.cur || !confirm('이 대출을 없던 것으로 합니다. 기록에 남지 않습니다.')) return; S.cur = null; S.curAt = Date.now(); store(); draw(); syncSoon(); }
 
@@ -336,7 +366,7 @@ function stat(){ const el = $('#st'); if (!el) return; const c = conf();
   el.classList.toggle('err', !c || statErr); }
 function bookLogs(bookId, title){ return Object.values(S.log).filter(e => !e.del && (bookId ? e.bookId === bookId : e.title === title)).sort((a, z) => z.at - a.at); }
 function histRows(list, withTitle){
-  return list.map(e => `<tr><td class="d">${md(e.at)}</td>${withTitle ? `<td class="t">${esc(e.title)}</td>` : `<td>${hm(e.at)}–${hm(e.end)}</td>`}<td>${dur(e.used)}</td><td class="p">${e.to ? (e.from ? e.from + '→' : '') + e.to + '쪽' : '–'}<button class="x" data-del="${esc(e.id)}">지움</button></td></tr>`).join('');
+  return list.map(e => `<tr><td class="d">${md(e.at)}</td>${withTitle ? `<td class="t">${esc(e.title)}</td>` : `<td>${hm(e.at)}–${hm(e.end)}</td>`}<td>${dur(e.used)}${e.fin && !e.unfin ? ' <b style="color:var(--stamp)">완독</b>' : ''}</td><td class="p">${e.to ? (e.from ? e.from + '→' : '') + e.to + '쪽' : '–'}<button class="x" data-del="${esc(e.id)}">지움</button></td></tr>`).join('');
 }
 function draw(){
   document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
@@ -354,7 +384,11 @@ function deskHtml(){
   const mins = S.dev.mins.map(n => `<button data-min="${n}" aria-pressed="${+S.dev.min === n}">${n}분</button>`).join('');
   const own = S.dev.mins.includes(+S.dev.min) ? '' : S.dev.min;
   const hist = pk ? bookLogs(pk.book && pk.book.id, pk.title).slice(0, 6) : [];
-  return `<section class="card"><h2>읽을 책</h2><hr class="hrule">${list}</section>
+  const fins = Object.values(S.log).filter(e => e.fin && !e.unfin && !e.del && !e.finSeen && keyOf(new Date(e.end)) === today());
+  const finCard = fins.map(e => `<section class="card"><h2>오늘 완독</h2><hr class="hrule"><p style="margin:.6rem 0 0;font-weight:700">${esc(e.title)}</p>
+      <div class="btns">${e.bookId ? `<a class="btn" href="seoga.html#${enc('읽기')}=${enc(e.bookId)}">서가에서 완독 정리하기</a>` : ''}<button class="lnk" data-unfin="${esc(e.id)}">완독 취소</button><button class="lnk" data-seen="${esc(e.id)}">닫기</button></div>
+      <p class="hint">남길지 처분할지는 서가의 완독에서 묻습니다. 맥의 서가에서 해도 됩니다.</p></section>`).join('');
+  return `${finCard}<section class="card"><h2>읽을 책</h2><hr class="hrule">${list}</section>
     <section class="card"><h2>대출 기간</h2><hr class="hrule">
       <div class="mins">${mins}<input id="own" type="number" inputmode="numeric" min="1" max="600" placeholder="직접" value="${esc(own)}" aria-label="기간 직접 넣기(분)"></div>
       <button class="go" id="lend"${pk ? '' : ' disabled'}>대출</button>
@@ -370,8 +404,8 @@ function loanHtml(){
     <p class="left${over ? ' over' : ''}" id="left"></p>
     <div class="ret"><label for="toPg">몇 쪽까지 읽었나요</label>
       <div class="row"><input id="toPg" type="number" inputmode="numeric" min="1" placeholder="${c.from || ''}"><span>쪽</span><span class="of">${c.from ? '빌릴 때 ' + c.from + '쪽' : ''}</span></div>
-      <div class="btns"><button class="btn main" id="back">반납</button><button class="lnk" id="cancel">대출 취소</button></div>
-      <p class="hint">쪽을 비우고 반납하면 시간만 남습니다. 코멘트와 밑줄은 제목을 눌러 서가 폰에서 적습니다.</p></div></section>`;
+      <div class="btns"><button class="btn main" id="back">반납</button><button class="btn" id="finish">완독</button><button class="lnk" id="cancel">대출 취소</button></div>
+      <p class="hint">쪽을 비우고 반납하면 시간만 남습니다. 완독은 방점의 이 읽기 일도 끝냅니다(쪽을 비우면 마지막 쪽으로). 코멘트와 밑줄은 제목을 눌러 서가 폰에서 적습니다.</p></div></section>`;
 }
 function tick(){
   const c = S.cur, el = $('#left'); if (!c) return;
@@ -423,12 +457,15 @@ document.addEventListener('click', e => {
   if (t.dataset.min){ S.dev.min = +t.dataset.min; store(); draw(); return; }
   if (t.dataset.del){ const x = S.log[t.dataset.del]; if (x && confirm(`${md(x.at)} 「${x.title}」 ${dur(x.used)} 기록을 지웁니다. 서가에 적은 쪽은 그대로입니다.`)){ x.del = true; x.fat = Date.now(); store(); draw(); syncSoon(); } return; }
   if (t.id === 'lend') lend();
-  else if (t.id === 'back') giveBack();
+  else if (t.id === 'back') giveBack(false);
+  else if (t.id === 'finish'){ if (confirm(`「${S.cur ? S.cur.title : ''}」을 다 읽었습니까? 방점의 이 읽기 일을 끝냅니다.`)) giveBack(true); }
+  else if (t.dataset.unfin) unfinish(t.dataset.unfin);
+  else if (t.dataset.seen){ const x = S.log[t.dataset.seen]; if (x){ x.finSeen = true; x.fat = Date.now(); store(); draw(); syncSoon(); } }
   else if (t.id === 'cancel') cancelLoan();
   else if (t.id === 'pullNow') pull();
   else if (t.id === 'copySql'){ try{ navigator.clipboard.writeText($('#sql').textContent).then(() => toast('SQL을 복사했습니다.')); }catch(err){ toast('복사하지 못했습니다. 글을 골라 복사해 주세요.'); } }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'toPg' && !e.isComposing){ e.preventDefault(); giveBack(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'toPg' && !e.isComposing){ e.preventDefault(); giveBack(false); } });
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'own'){ const n = Math.round(+t.value); if (n >= 1 && n <= 600){ S.dev.min = n; store(); draw(); } }
