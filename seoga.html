@@ -610,8 +610,13 @@ let drawId=null;
 function dariSrc(x){
   const b=x.bookId===JAR?null:book(x.bookId), read=x.kind==='read';
   return {kind:(isQuote(x)||x.bookId===JAR)?'quote':'comment', title:b?b.title:(x.bookId===JAR?'':(x.title||'')), author:b&&b.author?b.author:'',
-          page:read?0:(x.page||0), text:String((read?x.memory:x.text)||'').trim()};
+          page:read?0:(x.page||0), text:String((read?x.memory:x.text)||'').trim(), cmt:read?'':String(x.cmt||'').trim()};
 }
+/* 코멘트 칸(2026년 12월 4일, 작가가 정함) — 모델 문장에는 「왜 좋은가」, 아이디어에는 「코멘트」를 따로 적는다. 기록의 cmt. 비워도 된다.
+   다리로 보내면 src.cmt로 따라가서, 모델 문장은 메모함 파일의 「코멘트」 절에, 아이디어는 정리를 거쳐 메모함의 내용에 들어간다(글감통이 모델 문장을 고를 때 이유로 읽는다) */
+const cmtName=q=>q?'왜 좋은가':'코멘트';
+const cmtPh=q=>q?'왜 좋은가 · 짜임, 리듬, 시점, 시간의 흐름… · 비워도 됩니다':'코멘트 · 어디에 쓸지, 무엇과 이어지는지 · 비워도 됩니다';
+function cmtVal(id){ const e=document.getElementById(id); return e?e.value.trim():''; }
 function toDari(rid,quiet){
   const x=R.reads.find(r=>r.id===rid&&!r.gone); if(!x) return false;
   const src=dariSrc(x); if(!src.text){ toast('보낼 글이 없습니다'); return false; }
@@ -671,7 +676,7 @@ function addJar(){
   if(!t){ toast('모델 문장을 적어주세요'); i.focus(); return; }
   ensureJar(); const now=new Date().toISOString();
   const id=uid(); R.reads.push({id,kind:'mark',bookId:JAR,title:'밑줄들',page:0,text:t,date:today(),at:now,updated:now}); jarLast=id;
-  saveR(); toast('밑줄들에 적었습니다'); render();
+  saveR(); const sent=toDari(id,true); toast('밑줄들에 적었습니다'+(sent?' · 다리로도 보냈습니다':'')); render();   /* 모델 문장은 적으면 늘 다리로(2026년 12월 4일) */
 }
 /* 코멘트 찾기: 내가 쓴 글(코멘트·스캔한 코멘트·한 줄)만 찾는다. 『밑줄들』은 빼고, 책 글자(제목·지은이)도 보지 않는다. 결과는 코멘트가 주인이고 그 아래 책·자리·쪽 한 줄. 누르면 목록에서 그 책이 펼쳐져 그 기록이 표시된다. */
 let cq='', cShown=20, hiMark=null;
@@ -1036,7 +1041,7 @@ function scanTag(title){ return (title||'').replace(/[^\p{L}\p{N}_-]/gu,''); }
 function scanWhere(x){ if(x.kind!=='scan') return ''; const b=book(x.bookId);
   return `<div class="lr where">애플 메모 ‘${esc(R.settings.scanFolder||'스캔')}’ 폴더 · #${esc(scanTag(b?b.title:x.title))}${x.page?' · '+x.page+'쪽':''}</div>`; }
 function markLI(x,k){ return `<li id="rec-${x.id}"${hiMark===x.id?' class="hi"':''}><div class="lr">${markHead(x)}</div>
-      <div class="lt${x.kind==='scan'&&!x.text?' soft':''}">${x.text?hl(x.text,k):'코멘트 없이 스캔했습니다'}</div>${scanWhere(x)}
+      <div class="lt${x.kind==='scan'&&!x.text?' soft':''}">${x.text?hl(x.text,k):'코멘트 없이 스캔했습니다'}</div>${x.cmt?`<div class="lr">${cmtName(x.bookId===JAR||x.quote)} · ${hl(x.cmt,k)}</div>`:''}${scanWhere(x)}
       <div class="la"><button class="linkish" onclick="editMark('${x.id}')">고치기</button><button class="linkish" onclick="dropMark('${x.id}')">지우기</button></div></li>`; }
 function marksList(b){
   const ms=markItems(b.id); if(!ms.length) return '';
@@ -1055,6 +1060,7 @@ function markAddBlock(b){
   return `<div class="markbox" onclick="event.stopPropagation()"><label>아이디어 적기</label>
       <div class="markrow"><div class="pg"><input type="number" inputmode="numeric" id="ma-page" value="${markAddPage||''}" placeholder="쪽" aria-label="쪽"></div>
         <div class="tx"><textarea id="ma-text" rows="2" placeholder="이 쪽에서 떠오른 생각" aria-label="아이디어" onkeydown="${enter}"></textarea></div></div>
+      <div class="markrow"><div class="pg"></div><div class="tx"><textarea id="ma-cmt" rows="1" placeholder="${cmtPh(false)}" aria-label="코멘트" onkeydown="${enter}"></textarea></div></div>
       <div class="markfoot"><div class="hint" id="ma-n">${markHint(markAddN)}</div>
         <button class="ghost" style="padding:7px 16px" onclick="addMarkTo('${b.id}')">적기</button></div>
       <div class="markscan"><button class="toggle${markAddScanWanted(b)?' on':''}" onclick="toggleMarkAddScan('${b.id}')"><span class="box"></span>이 쪽을 스캔한다${borrowedNow(b)?' · 빌린 책':''}</button></div></div>`;
@@ -1070,7 +1076,8 @@ function addMarkTo(id){
   const b=book(id), i=document.getElementById('ma-text'); if(!b||!i) return; const t=i.value.trim();
   if(!t){ toast('아이디어를 적어주세요'); i.focus(); return; }
   const page=pageVal('ma-page'), now=new Date().toISOString(), scan=markAddScanWanted(b);
-  R.reads.push({id:uid(),kind:scan?'scan':'mark',bookId:b.id,title:b.title,page,text:t,date:today(),at:now,updated:now});
+  const rec={id:uid(),kind:scan?'scan':'mark',bookId:b.id,title:b.title,page,text:t,date:today(),at:now,updated:now}, cm=cmtVal('ma-cmt'); if(cm) rec.cmt=cm;
+  R.reads.push(rec);
   if(scan) markAddN.scans++; else markAddN.marks++;
   if(page) markAddPage=page; saveR();
   if(view==='list') refreshList(); else render(); focusMarkAdd();
@@ -1084,6 +1091,8 @@ function editMark(rid){
   const t=v.trim(); if(!t&&x.kind==='mark'){ dropMark(rid); return; }
   if(x.bookId!==JAR){ const pv=prompt('쪽 번호',x.page?String(x.page):'');
     if(pv!==null){ const n=parseInt(pv,10); x.page=n>0?n:0; } }
+  const cq=x.bookId===JAR||x.quote, cv=prompt(cmtName(cq)+' · 비우면 지웁니다',x.cmt||'');
+  if(cv!==null){ const c=cv.trim(); if(c) x.cmt=c; else delete x.cmt; }
   x.text=t; x.updated=new Date().toISOString(); saveR(); toast('고쳤습니다'); view==='list'?refreshList():render();
 }
 /* fromDraw: 밑줄 뽑기에서 지울 때. 지운 뒤 다음 밑줄을 뽑는다. */
@@ -1099,10 +1108,10 @@ function dropMark(rid,fromDraw){
 function copyMarks(id){
   const b=book(id), ms=markItems(id); if(!ms.length) return;
   const title=b?b.title:(ms[0].title||'');
-  if(b&&b.jar){ navigator.clipboard.writeText(['#밑줄들','',...ms.map(x=>x.text+'\n('+x.date+')\n')].join('\n').trim())
+  if(b&&b.jar){ navigator.clipboard.writeText(['#밑줄들','',...ms.map(x=>x.text+(x.cmt?'\n왜 좋은가 · '+x.cmt:'')+'\n('+x.date+')\n')].join('\n').trim())
     .then(()=>toast(ms.length+'개를 복사했습니다'),()=>toast('복사할 수 없습니다')); return; }
   const t=['#'+title.replace(/[^\p{L}\p{N}_-]/gu,''), title+(b&&b.author?' / '+b.author:''), '',
-    ...ms.map(x=>(x.page?x.page+'쪽':'쪽 없음')+(x.quote?' · 모델 문장':'')+(x.kind==='scan'?' · 스캔 · 애플 메모 ‘'+(R.settings.scanFolder||'스캔')+'’ 폴더':'')+'\n'+(x.text||'코멘트 없음')+'\n')].join('\n').trim();
+    ...ms.map(x=>(x.page?x.page+'쪽':'쪽 없음')+(x.quote?' · 모델 문장':'')+(x.kind==='scan'?' · 스캔 · 애플 메모 ‘'+(R.settings.scanFolder||'스캔')+'’ 폴더':'')+'\n'+(x.text||'코멘트 없음')+(x.cmt?'\n'+cmtName(x.quote)+' · '+x.cmt:'')+'\n')].join('\n').trim();
   navigator.clipboard.writeText(t).then(()=>toast('복사했습니다'),()=>toast('복사할 수 없습니다'));
 }
 /* 책 주소 #책=…로 온 책(writerKYS의 책 링크)은 펼친 자리 맨 위에 쪽수 칸이 뜬다. 2026년 11월 19일부터 여기서 적는 쪽도 여느 쪽수 기록과 같아서
@@ -1682,9 +1691,10 @@ function readPanel(b,reading){
     <div class="markbox"><div class="choices seg"><button class="choice${readQuote?'':' on'}" data-c="next" onclick="setReadQuote(false)" title="떠오른 생각 — 다리로 보내면 400자로 키워 정리 → 메모함의 아이디어(idea)로">아이디어</button><button class="choice${readQuote?' on':''}" data-c="best" onclick="setReadQuote(true)" title="본보기로 삼을 책의 문장 — 다리로 보내면 「모델로 저장」으로 바로 메모함의 모델(model)로">모델 문장</button></div>
       <div class="markrow"><div class="pg"><input type="number" inputmode="numeric" id="rm-page" placeholder="쪽" aria-label="쪽"></div>
         <div class="tx"><textarea id="rm-text" rows="2" placeholder="${readQuote?'본보기로 삼을 책의 문장':'이 쪽에서 떠오른 생각 · 그냥 밑줄도 여기에'}" aria-label="${readQuote?'모델 문장':'아이디어'}" onkeydown="${ent('readAddMark')}"></textarea></div></div>
+      <div class="markrow"><div class="pg"></div><div class="tx"><textarea id="rm-cmt" rows="1" placeholder="${cmtPh(readQuote)}" aria-label="${cmtName(readQuote)}" onkeydown="${ent('readAddMark')}"></textarea></div></div>
       <div class="markfoot"><div class="hint">적은 쪽이 현재 쪽보다 뒤이면 현재 쪽도 함께 올라갑니다</div>
-        <span class="twobtn"><button class="linkish" onclick="readAddMark('${b.id}',true)" title="책에 적고, 같은 글을 다리로도 보냅니다. 아이디어는 다리에서 400자로 키워 정리 → 메모함(아이디어)으로, 모델 문장은 다리의 「모델로 저장」으로 바로 메모함(모델)으로 갑니다">적고 다리로</button>
-        <button class="ghost" style="padding:7px 16px" onclick="readAddMark('${b.id}')">적기</button></span></div>
+        <span class="twobtn">${readQuote?'':`<button class="linkish" onclick="readAddMark('${b.id}',true)" title="책에 적고, 같은 글을 다리로도 보냅니다. 아이디어는 다리에서 400자로 키워 정리 → 메모함(아이디어)으로, 모델 문장은 다리의 「모델로 저장」으로 바로 메모함(모델)으로 갑니다">적고 다리로</button>`}
+        <button class="ghost" style="padding:7px 16px" onclick="readAddMark('${b.id}')"${readQuote?' title="서가에 적고 다리로도 보냅니다 · 다리에서 「모델로 저장」을 누르면 메모함의 모델로 갑니다"':''}>적기</button></span></div>
       <div class="markscan"><button class="toggle${readScanWanted(b)?' on':''}" onclick="toggleReadScan('${b.id}')"><span class="box"></span>이 쪽을 스캔한다${borrowedNow(b)?' · 빌린 책':''}</button></div></div>
     ${reading?`<div class="acts"><button onclick="finishRead('${b.id}')">완독</button><button onclick="quitRead('${b.id}')">그만 읽기</button></div>`
       :`<div class="acts"><button onclick="toBang('${b.id}')" title="방점에 이 책을 건 읽기 일을 만듭니다 · 대출증에 뜹니다 · 한 쪽이라도 적으면 읽는 중이 됩니다">방점으로${b.bjAt?' · '+esc(mdLabel(b.bjAt))+' 보냄':''}</button>${b.reread?`<button onclick="stopReread('${b.id}')">다시 읽기 그만</button>`:''}${b.location?`<span class="m" style="margin-left:8px">자리 ${esc(b.location)}</span>`:''}</div>`}
@@ -1692,8 +1702,8 @@ function readPanel(b,reading){
 }
 function toggleRead(id){ readOpen=readOpen===id?null:id; readScan=null; readQuote=false; render(); }
 /* 코멘트 / 밑줄 선택(2026년 11월 19일): 밑줄은 책의 문장이다. 같은 기록(kind:'mark'|'scan')에 quote:true만 더 붙고, 한눈에 탭의 밑줄 뽑기에 나온다. 적고 나면 코멘트로 돌아간다. */
-function keepReadInputs(fn){ const p=document.getElementById('rm-page'), t=document.getElementById('rm-text'), pv=p?p.value:'', tv=t?t.value:''; fn();
-  const p2=document.getElementById('rm-page'), t2=document.getElementById('rm-text'); if(p2) p2.value=pv; if(t2){ t2.value=tv; t2.focus(); } }
+function keepReadInputs(fn){ const p=document.getElementById('rm-page'), t=document.getElementById('rm-text'), pv=p?p.value:'', tv=t?t.value:'', cv=cmtVal('rm-cmt'); fn();
+  const p2=document.getElementById('rm-page'), t2=document.getElementById('rm-text'), c2=document.getElementById('rm-cmt'); if(p2) p2.value=pv; if(c2) c2.value=cv; if(t2){ t2.value=tv; t2.focus(); } }
 function setReadQuote(on){ keepReadInputs(()=>{ readQuote=!!on; render(); }); }
 function readSetPage(id){
   const b=book(id), el=document.getElementById('rp-page'); if(!b||!el) return;
@@ -1703,18 +1713,17 @@ function readSetPage(id){
   toast(to?to+'쪽':'쪽을 지웠습니다 · 원래 있던 곳으로 돌아갑니다'); render();
 }
 function toggleReadScan(id){
-  const p=document.getElementById('rm-page'), t=document.getElementById('rm-text'), pv=p?p.value:'', tv=t?t.value:'';
-  readScan=!readScanWanted(book(id)); render();
-  const p2=document.getElementById('rm-page'), t2=document.getElementById('rm-text'); if(p2) p2.value=pv; if(t2){ t2.value=tv; t2.focus(); }
+  keepReadInputs(()=>{ readScan=!readScanWanted(book(id)); render(); });
 }
 /* 읽기 탭에서 적는 코멘트: 목록 탭의 '코멘트 적기'와 같은 기록(kind:'mark'|'scan')을 남기고, 적은 쪽이 현재 쪽보다 뒤이면 현재 쪽도 올린다.
    목록 탭에서 적는 코멘트(addMarkTo)는 지금처럼 쪽을 건드리지 않는다(훑으며 적는 것은 독서가 아니다). */
 function readAddMark(id,dari){
   const b=book(id), i=document.getElementById('rm-text'); if(!b||!i) return; const t=i.value.trim();
-  const qt=readQuote, what=qt?'모델 문장':'아이디어';   /* 2026년 12월 4일(작가가 정함): 화면의 이름 밑줄 → 모델 문장, 코멘트 → 아이디어. 저장 모양(quote)은 그대로 */
+  const qt=readQuote, what=qt?'모델 문장':'아이디어'; if(qt) dari=true;   /* 모델 문장은 적으면 늘 다리로(2026년 12월 4일, 작가가 정함) — 키울 일이 없어 인박스에 일감이 쌓이지 않는다. 아이디어는 고른다 */   /* 2026년 12월 4일(작가가 정함): 화면의 이름 밑줄 → 모델 문장, 코멘트 → 아이디어. 저장 모양(quote)은 그대로 */
   if(!t){ toast(qt?'모델 문장을 적어주세요':'아이디어를 적어주세요'); i.focus(); return; }
   const page=pageVal('rm-page'), now=new Date().toISOString(), scan=readScanWanted(b);
   const rec={id:uid(),kind:scan?'scan':'mark',bookId:b.id,title:b.title,page,text:t,date:today(),at:now,updated:now}; if(qt) rec.quote=true;
+  const cm=cmtVal('rm-cmt'); if(cm) rec.cmt=cm;
   R.reads.push(rec); readQuote=false;
   if(page>(b.page||0)){ logPage(b,page); save(); }
   saveR(); const sent=dari?toDari(rec.id,true):false; render();
