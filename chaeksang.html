@@ -156,7 +156,9 @@ function state(){
 const KIND_STAGE = {free:'프리', write:'쓰기', bon:'쓰기', gae:'쓰기'};   // 방점의 태그(2026년 12월 2일: 초고·본고·개정이 쓰기 하나로 합쳐졌다. bon·gae는 옮겨지기 전의 옛 일)
 const STAGES = ['초고', '본고', '개정'], CLS = {'프리':'f', '초고':'w', '본고':'b', '개정':'g', '떠들기':'t'};
 const isLive = t => !!t && !t.echo && !t.gam && !!KIND_STAGE[t.kind] && nm(t.text);
-const isMine = t => isLive(t) && !t.done;
+/* 2026년 12월 4일(작가가 정함) — 프리는 책상의 글 안에서만 쓴다. 글을 걸지 않은 프리(옛 「프리」 문 하나짜리 줄)는 띄우지 않는다. 방점에도 보이지 않으니 그런 프리는 만들지 않는다 */
+const looseFree = t => !!t && t.kind === 'free' && !(t.ref && (t.ref.id || nm(t.ref.name)));
+const isMine = t => isLive(t) && !t.done && !looseFree(t);
 async function pull(){
   const cfg = lsJson('bangjeom.cfg');
   if(!cfg || !cfg.url || !cfg.key || !cfg.list) return;
@@ -174,7 +176,7 @@ const IN_KEY = 'bangjeom.in';
 function inboxFrees(){
   const a = lsJson(IN_KEY);
   return (Array.isArray(a) ? a : []).filter(x => x && x.kind === 'free' && nm(x.text))
-    .map(x => ({id:'ln' + x.id, text:nm(x.text), kind:'free', done:false, pending:true, ref:x.ref && x.ref.id ? {id:String(x.ref.id), name:String(x.ref.name || '')} : null}));
+    .map(x => ({id:'ln' + x.id, text:nm(x.text), kind:'free', done:false, pending:true, ref:x.ref && (x.ref.id || nm(x.ref.name)) ? {id:String(x.ref.id || ''), name:String(x.ref.name || '')} : null}));
 }
 
 /* 끝·지움(2026년 12월 2일, 작가가 정함) — 책상은 방점의 목록을 고치지 않는다. 받은편지함에 {act:'done'|'del', target:<프리 일의 id>}를 넣어 부탁하고,
@@ -247,7 +249,7 @@ function rowsOf(list, doneFrees){
     r.main = r.tasks.find(t => t.kind !== 'free') || null;   // 이 글의 쓰는 일 — 문제 없이 여는 프리 종이는 이 일의 종이
     /* 새 프리에 걸 작품 — 끝내지 않은 초고 작품(건진 글감이 초고의 새 원고가 된다), 없으면 이 줄의 일에 걸려 있던 것 */
     const dw = r.st['본고'] && !r.st['본고'].done ? r.st['본고'].w : r.st['초고'] && !r.st['초고'].done ? r.st['초고'].w : null, tr = r.tasks.map(t => t.ref).find(x => x && x.id);
-    r.ref = dw ? {id:dw.id, name:nm(dw.title)} : tr ? {id:String(tr.id), name:r.name} : null;
+    r.ref = dw ? {id:dw.id, name:nm(dw.title)} : tr ? {id:String(tr.id), name:r.name} : !r.solo ? {id:'', name:r.name} : null;   // 이름만 건 글(첫 스케치 단계)도 새 프리를 그 이름으로 건다 — 타이핑에 글이 생기면 방점이 잇는다(2026년 12월 4일)
     r.freeDone.sort((a, b) => String(b.doneAt || '').localeCompare(String(a.doneAt || '')));
     r.hold = r.tasks.every(t => t.hold);
   });
@@ -351,7 +353,7 @@ function newFree(key, text){
   if(!r || !v) return false;
   const xid = 'cs' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const it = {id:xid, text:v, origin:'chaeksang', kind:'free', created_at:Date.now()};
-  if(r.ref && r.ref.id) it.ref = {id:r.ref.id, name:r.ref.name};
+  if(r.ref && (r.ref.id || r.ref.name)) it.ref = {id:r.ref.id || '', name:r.ref.name};
   let arr = lsJson(IN_KEY); if(!Array.isArray(arr)) arr = [];
   arr.push(it);
   try{ localStorage.setItem(IN_KEY, JSON.stringify(arr)); }catch(e){ toast('방점에 넣지 못했습니다'); return false; }
@@ -452,7 +454,7 @@ function render(){
   const all = ((st && st.tasks) || []);
   const live = all.filter(isMine), ids = {}; live.forEach(t => { ids[t.id] = 1; });
   const got = {}; all.forEach(t => { if(t && t.id) got[t.id] = 1; });
-  inboxFrees().forEach(t => { if(!got[t.id]) live.push(t); });
+  inboxFrees().forEach(t => { if(!got[t.id] && !looseFree(t)) live.push(t); });
   /* 끝낸 프리 — 방점의 목록에 남은 것(매듭 전)과, 방점의 프리 대장(st.frees — 매듭 뒤에도 남는다. 2026년 12월 2일)에 끝낸 때가 적힌 것.
      대장의 줄은 {t: 제목, g: 건 글의 이름, d: 끝낸 때, x: 지운 때, w: 쓰기 일}. 지운 것(x)과 쓰기 일(w)은 넣지 않는다. 책상은 읽기만 한다 */
   const doneFrees = all.filter(t => isLive(t) && t.done && t.kind === 'free');
