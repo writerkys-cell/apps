@@ -136,7 +136,11 @@ const ua = navigator.userAgent;
    아이폰: 프리 · 아이패드: 프리 · 초고 · 맥: 프리 · 초고 · 본고(와, 열어 둔 글에만 개정). 아이패드의 사파리는 맥이라고 밝히므로 손가락 수로 가린다 */
 const PHONE = /iPhone|iPod/.test(ua);
 const PAD = !PHONE && (/iPad/.test(ua) || (/Macintosh/.test(ua) && (navigator.maxTouchPoints || 0) > 1));
-const DOORS = PHONE ? ['프리'] : PAD ? ['프리', '초고'] : ['프리', '초고', '본고', '개정'];
+/* 2026년 12월 4일(작가가 정함) — 옛 초고(글감 다듬기) 문을 뺐다. 글감은 정리에서 데본씽크로 가서 끝난다.
+   실제로 쓰는 글(타이핑의 저장 값 '본고')을 「초고」라고 부른다 — 속의 열쇠는 '본고' 그대로, 보이는 이름만 LABEL로 바꾼다.
+   그 문은 스크리브너가 아니라 타이핑의 진행 탭을 연다(#진행=<글 이름>). 이름으로 찾으므로 아이패드에서도 열린다 */
+const DOORS = PHONE ? ['프리'] : PAD ? ['프리', '본고'] : ['프리', '본고', '개정'];
+const LABEL = sg => sg === '본고' ? '초고' : sg === '초고' ? '옛 초고' : sg;
 let toastT = null;
 function toast(m){ const el = $('#toast'); el.textContent = m; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 3600); }
 
@@ -242,7 +246,7 @@ function rowsOf(list, doneFrees){
     r.free = r.tasks.filter(t => t.kind === 'free');
     r.main = r.tasks.find(t => t.kind !== 'free') || null;   // 이 글의 쓰는 일 — 문제 없이 여는 프리 종이는 이 일의 종이
     /* 새 프리에 걸 작품 — 끝내지 않은 초고 작품(건진 글감이 초고의 새 원고가 된다), 없으면 이 줄의 일에 걸려 있던 것 */
-    const dw = r.st['초고'] && !r.st['초고'].done ? r.st['초고'].w : null, tr = r.tasks.map(t => t.ref).find(x => x && x.id);
+    const dw = r.st['본고'] && !r.st['본고'].done ? r.st['본고'].w : r.st['초고'] && !r.st['초고'].done ? r.st['초고'].w : null, tr = r.tasks.map(t => t.ref).find(x => x && x.id);
     r.ref = dw ? {id:dw.id, name:nm(dw.title)} : tr ? {id:String(tr.id), name:r.name} : null;
     r.freeDone.sort((a, b) => String(b.doneAt || '').localeCompare(String(a.doneAt || '')));
     r.hold = r.tasks.every(t => t.hold);
@@ -272,11 +276,11 @@ function scrivWork(r, w, word){
   const m = b || us[0] || null, sv = /^(x-scrivener-item|scrivener):/i;
   const link = m ? nm(m.scrivLink) : '', folder = nm(w.draftLink), u = sv.test(link) ? link : sv.test(folder) ? folder : '';
   if(!u){
-    toast(`'${r.name}'의 ${wStage(w)} 폴더 링크가 없습니다 · 타이핑에서 링크를 넣어 주세요`);
+    toast(`'${r.name}'의 ${LABEL(wStage(w))} 폴더 링크가 없습니다 · 타이핑에서 링크를 넣어 주세요`);
     openApp(appUrl('taiping.html') + '#' + enc('폴더링크') + '=' + enc(w.id), 'taiping'); return;
   }
   const a = document.createElement('a'); a.href = u; document.body.appendChild(a); a.click(); a.remove();
-  toast(u === link ? `스크리브너에서 '${r.name} › ${nm(m.title)}'을 엽니다` : `스크리브너의 ${word} 폴더를 엽니다`);
+  toast(u === link ? `스크리브너에서 '${r.name} › ${nm(m.title)}'을 엽니다` : `스크리브너의 ${LABEL(word)} 폴더를 엽니다`);
 }
 function scrivGo(r, sg, tpOk){
   if(sg === '개정' && !r.st['개정'] && r.rev){ scrivWork(r, r.rev.w, wStage(r.rev.w)); return; }   // 끝난 글의 개정 회차 — 그 글의 본고(없으면 초고) 폴더에서 고친다
@@ -331,9 +335,11 @@ function go(key, door, freeId){
     const t = (freeId && r.tasks.concat(r.freeDone).find(x => x.id === freeId)) || r.main || r.free[0] || r.tasks[0];
     openApp(freeUrl(r, t), 'typewriter'); return;
   }
-  if(door === '초고'){
-    if(TP_OK && !r.st['초고']) toast(r.solo ? '작품을 걸지 않은 일입니다 · 타이핑을 엽니다' : `타이핑에 '${r.name}'의 초고가 없습니다 · '새 원고'의 '새 글 만들기'로 만듭니다`);
-    openApp(draftUrl(r), 'taiping'); return;
+  if(door === '본고'){   /* 초고(값 '본고') — 타이핑의 진행 탭 */
+    const e = r.st['본고'], w = e && e.w;
+    if(r.solo){ toast('작품을 걸지 않은 일입니다 · 타이핑을 엽니다'); openApp(appUrl('taiping.html'), 'taiping'); return; }
+    if(TP_OK && !w) toast(`타이핑에 '${r.name}'의 초고가 없습니다 · '새 원고'의 '새 글 만들기'로 만듭니다`);
+    openApp(appUrl('taiping.html') + '#' + enc('진행') + '=' + enc(r.name) + (w && w.id ? '&' + enc('진행id') + '=' + enc(w.id) : ''), 'taiping'); return;
   }
   scrivGo(r, door, TP_OK);
 }
@@ -373,11 +379,11 @@ const toList = () => { try{ history.replaceState(null, '', location.pathname + l
 /* ── 그리기 ────────────────────────────────────────── */
 /* 떠들기(2026년 12월 2일, 작가가 정함) — 글 하나를 띄운 화면에만 있는 문. 초고와 본고 사이에 놓는다: 떠들면서 원고의 방향을 잡는다. 어느 기기에서나 보인다 */
 const TALK = '떠들기';
-const TIP = {'떠들기':'떠들기(tteodeulgi)를 엽니다 — 떠들면서 원고의 방향을 잡습니다', '프리':'타자기에서 이 글의 프리라이팅 종이를 엽니다', '초고':'타이핑에서 초고의 마지막으로 손본 원고(400자)를 엽니다', '본고':'스크리브너에서 본고의 마지막으로 손본 원고를 엽니다', '개정':'스크리브너에서 고치는 글을 엽니다'};
+const TIP = {'떠들기':'떠들기(tteodeulgi)를 엽니다 — 떠들면서 원고의 방향을 잡습니다', '프리':'타자기에서 이 글의 프리라이팅 종이를 엽니다', '본고':'타이핑의 진행 탭에서 이 글의 초고를 엽니다 — 400자씩 다시 써 2,667자 단위를 채웁니다', '개정':'스크리브너에서 고치는 글을 엽니다'};
 function subOf(r){
   const sub = [];
   /* 이 글이 어디까지 왔나 — 타이핑에 있는 작품과 원고 수. 타이핑을 읽지 못한 줄은 방점의 태그만 */
-  STAGES.forEach(sg => { const e = r.st[sg]; if(e) sub.push(`<b class="${CLS[sg]}">${sg}</b> ${e.done ? '완성' : e.n + '편'}`); });
+  STAGES.forEach(sg => { const e = r.st[sg]; if(e && sg !== '초고') sub.push(`<b class="${CLS[sg]}">${LABEL(sg)}</b> ${e.done ? '완성' : e.n + '편'}`); });   // 옛 초고는 보이지 않는다
   if(r.rev) sub.push(`<b class="g">개정</b> ${r.rev.no}차`);
   if(!sub.length && r.kinds['쓰기']) sub.push('<b class="w">쓰기</b>');   // 타이핑을 읽지 못한 줄(아이폰·아이패드, 작품을 걸지 않은 일)
   if(r.solo && r.kinds['프리'] && !sub.length) sub.push('<b class="f">프리</b>');
@@ -390,10 +396,10 @@ function subOf(r){
 }
 function doorsHtml(r, one){
   const ds = doorsOf(r).slice();
-  if(one){ const i = ds.indexOf('초고'), j = ds.indexOf('본고'); ds.splice(i >= 0 ? i + 1 : j >= 0 ? j : ds.length, 0, TALK); }   // 초고 뒤(초고 문이 없는 기기에서는 본고 앞, 그것도 없으면 끝)
+  if(one){ const j = ds.indexOf('본고'); ds.splice(j >= 0 ? j : ds.length, 0, TALK); }   // 초고 뒤(초고 문이 없는 기기에서는 본고 앞, 그것도 없으면 끝)
   return ds.map(sg => {
     const e = r.st[sg], fin = e && e.done;
-    return `<button type="button" class="door ${CLS[sg]}${fin ? ' fin' : ''}" data-row="${esc(r.key)}" data-door="${sg}" title="${TIP[sg]}${fin ? ' · 완성한 작품입니다' : ''}">${sg}</button>`;
+    return `<button type="button" class="door ${CLS[sg]}${fin ? ' fin' : ''}" data-row="${esc(r.key)}" data-door="${sg}" title="${TIP[sg]}${fin ? ' · 완성한 작품입니다' : ''}">${LABEL(sg)}</button>`;
   }).join('');
 }
 let ACTS = {};   // 받은편지함에 넣어 두고 방점이 아직 하지 않은 끝·지움 — 프리 일의 id → 'done' | 'del'

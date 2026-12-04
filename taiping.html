@@ -938,7 +938,7 @@ h2:first-child{margin-top:0}
         <button class="lnk" id="tpToRight" type="button" hidden>오른쪽 창으로</button>
         <button class="lnk" id="tpVersBtn" type="button" title="이 원고에 쌓인 판본 목록">판본</button>
         <button class="lnk" id="tpRefs" type="button" hidden title="이 원고의 자료 — 데본씽크 항목이나 웹 주소. 누르면 목록이 뜨고, 거기서 열고 더하고 뺍니다">자료</button>
-        <button class="lnk" id="tpDraft" type="button" hidden title="이 원고에 스크리브너 링크가 없습니다. 작품의 스크리브너 폴더(초고·본고·개정 폴더)를 엽니다 — 새 문서를 만들고, 그 문서의 링크를 복사해 옆의 '링크 넣기'에 넣습니다">초고 폴더 열기</button>
+        <button class="lnk" id="tpDraft" type="button" hidden title="이 원고에 스크리브너 링크가 없습니다. 작품의 스크리브너 폴더(초고·개정 폴더)를 엽니다 — 새 문서를 만들고, 그 문서의 링크를 복사해 옆의 '링크 넣기'에 넣습니다">초고 폴더 열기</button>
         <button class="lnk" id="tpLink" type="button" hidden title="스크리브너 문서의 링크를 붙여 넣어 이 원고와 잇습니다">링크 넣기</button>
         <button class="lnk" id="tpFixes" type="button" title="이 작품에 대한 의견을 적어 두는 메모장 — 앞뒤가 안 맞는 곳, 통일할 표기, 고칠 것. 작품 전체에 붙습니다(원고 탭의 작품 머리에서도 엽니다). 아이폰의 타이핑에서 적은 의견도 여기로 들어옵니다">의견</button>
         <button class="lnk" id="tpIdea" type="button" title="쓰다가 막히면 프리라이팅으로 풀 문제를 한 줄 적습니다. 방점 목록 끝에 이 작품을 건 프리 일로 들어가고, 타자기에 그 제목의 종이가 바로 열립니다. 거기서 건진 문장은 다리와 정리를 거쳐 이 작품의 새 원고로 돌아옵니다. 입력창에서 글자를 골라 놓고 누르면 그 글이 미리 들어갑니다. 고칠 것은 400자 탭의 「의견」에 적습니다">새 프리</button>
@@ -1262,7 +1262,17 @@ function boxWork(make){
   return w;
 }
 /* 작품을 고르는 목록에 보이는 이름 — "이름 · 종류". 글상자는 이름만 */
-function workLabel(w){ return isBox(w) ? (w.title || BOX_TITLE) : w.title + (w.kind ? " · " + w.kind : ""); }
+function workLabel(w){ return isBox(w) ? (w.title || BOX_TITLE) : w.title + (w.kind ? " · " + kindName(w.kind) : ""); }
+/* ---------- 초고 하나로 (2026년 12월 4일, 작가가 정함) ----------
+   글감은 정리에서 데본씽크로 가서 끝나고 타이핑으로 오지 않는다. 그래서 옛 초고(글감 다듬기)와 글상자를 감추고,
+   실제로 쓰는 글(저장 값 '본고')을 화면에서 「초고」라고 부른다. **저장 값과 구름의 work_kind는 '본고' 그대로다** —
+   곁·글·방점·책상·떠들기·아이폰 타이핑이 그 값을 읽는다. 쓰는 곳도 바뀌었다: 400자 탭에서 400자씩 다시 써 2,667자 단위를 채운다(진행 탭).
+   kindName — 화면에 보이는 종류 이름. gone — 감추는 작품(끝나지 않은 옛 초고와 글상자. 끝낸 옛 초고는 '완성한 작품'에 남는다).
+   지우지 않는다. 원고 탭 맨 아래 「감춘 옛 초고 · 글상자 보기」(showGone, 저장하지 않음)로 다시 볼 수 있다 */
+function kindName(k){ return k === "본고" ? "초고" : k === "초고" ? "옛 초고" : k; }
+var showGone = false;
+function gone(w){ return !!w && (isBox(w) || (w.kind !== "개정" && w.kind !== "본고" && !workDone(w))); }
+function hid(w){ return !showGone && gone(w); }
 /* ---------- 글 (2026년 12월 2일) — 같은 글의 초고·본고 작품을 묶는 표 w.pid. 표가 없는 작품은 이름이 같은 것끼리 묶는다(전부터 있던 작품, 구름에서 받은 작품).
    한 번 묶이면 이름이 달라져도 풀리지 않는다. 글상자와 '이름 없는 작품'은 묶지 않는다 ---------- */
 function nmT(v){ return String(v || "").replace(/\s+/g, " ").trim(); }
@@ -1539,7 +1549,7 @@ function load(){
     tidyParts(w);
   });
   if(!d.mss.length){
-    var w0 = newWork("이름 없는 작품", "", null); d.works.push(w0);
+    var w0 = newWork("이름 없는 작품", "본고", null); d.works.push(w0);
     d.mss.push(newMs("이름 없는 작품 · 1", w0.id, 1));
   }
   ["days","net","hit","adv","advBon"].forEach(function(k){ if(!d[k] || typeof d[k] !== "object") d[k] = {}; });   /* advBon — 날마다 본고에서 늘어난 글자(2026년 12월 2일) */
@@ -1833,7 +1843,7 @@ function takeNoteReqs(){
 function cur(){
   var m = S.mss.filter(function(m){ return m.id===S.current && !m.folded; })[0] || S.mss.filter(function(x){ return !x.folded && !workDone(workOf(x)); })[0] || S.mss.filter(function(x){ return !x.folded; })[0];
   if(!m){   /* 원고가 하나도 없으면 새 작품과 첫 원고를 만든다 */
-    var w = newWork("이름 없는 작품", "", null); S.works.push(w);
+    var w = newWork("이름 없는 작품", "본고", null); S.works.push(w);
     m = newMs("이름 없는 작품 · 1", w.id, 1); S.mss.push(m);
   }
   if(S.current !== m.id) S.current = m.id;
@@ -2064,10 +2074,10 @@ function clearSel(){
 /* ---------- 그리기 ---------- */
 function renderHead(){
   elMsSel.innerHTML = "";
-  if(!openUnit(cur())){
-    var open = S.mss.filter(openUnit);
+  if(!openUnit(cur()) || hid(workOf(cur()))){   /* 감춘 작품(옛 초고·글상자)에 머물지 않는다 */
+    var open = S.mss.filter(function(m){ return openUnit(m) && !hid(workOf(m)); });
     if(!open.length){
-      var w0 = newWork("이름 없는 작품", "", null); S.works.push(w0);
+      var w0 = newWork("이름 없는 작품", "본고", null); S.works.push(w0);
       open = [nextUnit(w0)];
     }
     S.current = open[0].id; S.sel = null; save();
@@ -2076,6 +2086,7 @@ function renderHead(){
   var cw = workOf(cur());
   S.works.forEach(function(w){
     if(!workActive(w)) return;
+    if(hid(w)) return;
     if(!unitsOf(w).length) return;
     var o = document.createElement("option");
     o.value = w.id; o.textContent = workLabel(w) + (workDone(w) && curRev(w) ? " · " + revLabel(curRev(w)) : "");
@@ -3853,7 +3864,7 @@ function handOver(m){
    새로 만드는 작품·글상자는 링크가 있어야 만들어지고, 전부터 있던 작품은 원고 탭 작품 머리의 '○○ 폴더 링크 넣기'나 '작품 고치기'에서 넣는다(비어 있어도 된다).
    칸 이름(draftLink)과 함수 이름(openDraft 들)은 그대로 두었다. 이 저장소에만 둔다(구름에 올리는 작품 목록 worksObj에는 싣지 않는다) ---------- */
 function wantsDraft(w){ return !!w; }
-function folderOf(w){ return (!w || isBox(w) ? "초고" : normKind(w.kind)) + " 폴더"; }
+function folderOf(w){ return (!w || isBox(w) ? "초고" : kindName(normKind(w.kind))) + " 폴더"; }
 function draftLinkOf(w){ return w ? String(w.draftLink || "").trim() : ""; }
 var DRAFT_HOW = "스크리브너에서 그 폴더를 고르고 '편집 → 특수 복사 → 문서를 외부 링크로 복사'한 것";
 /* 대화 창의 칸에 적힌 값 — 맞으면 링크, 틀리면 알리고 null. must가 아니면 빈 값도 받는다 */
@@ -4660,7 +4671,11 @@ function sameStageWork(title, kind){
   var t = String(title || "").replace(/\s+/g, " ").trim();
   return S.works.filter(function(w){ return w && !isBox(w) && workActive(w) && normKind(w.kind) === normKind(kind) && String(w.title || "").replace(/\s+/g, " ").trim() === t; })[0] || null;
 }
-function kindOpts(){ return KINDS.map(function(k){ return [k, k === "초고" ? "초고 · 타이핑에서, 400자씩(언제든 보냄)" : k === "본고" ? "본고 · 스크리브너에서, 번호 원고(2,667자)" : "개정 · 부·장, 400자씩"]; }); }
+function kindOpts(curK){
+  var o = [["본고", "초고 · 타이핑에서 400자씩, 2,667자 단위"], ["개정", "개정 · 부·장, 400자씩"]];
+  if(curK === "초고") o.unshift(["초고", "옛 초고 (감춘 것)"]);   /* 옛 초고 작품을 고칠 때만 */
+  return o;
+}
 function maeNum(v){ var n = parseFloat(String(v).replace(/[^0-9.]/g, "")); return n > 0 ? n : null; }
 
 /* 조각(원고) 하나를 다듬어 마침 — 스크리브너에서 확인한 그 조각의 최종 글자 수를 받는다 */
@@ -4678,18 +4693,17 @@ function finishMs(m){
 }
 /* 새 원고 — 어느 작품의 다음 조각인지 고르거나, 새 작품을 만든다 */
 function newMsFlow(after){
-  var open = S.works.filter(function(w){ return !workDone(w); });
+  var open = S.works.filter(function(w){ return !workDone(w) && !hid(w); });
   var opts = open.map(function(w){ return [w.id, workLabel(w)]; });
-  if(!boxWork()) opts.push(["__box", BOX_TITLE]);
-  opts.push(["__new", "새 글 만들기 (초고와 본고)"]);
+  if(showGone && !boxWork()) opts.push(["__box", BOX_TITLE]);
+  opts.push(["__new", "새 글 만들기"]);
   var curW = workOf(cur());
   dialog("새 원고", [
-    { id:"work", label:"작품", type:"select", options:opts, value: curW && !workDone(curW) ? curW.id : "__new" },
-    /* 2026년 12월 2일 — 글을 한 번에 만든다: 이름 하나에 초고 작품과 본고 작품. 종류를 고르지 않는다(개정은 끝난 글의 '개정 시작') */
+    { id:"work", label:"작품", type:"select", options:opts, value: curW && !workDone(curW) && !hid(curW) ? curW.id : "__new" },
+    /* 2026년 12월 4일 — 새 글은 초고 작품 하나(저장 값 '본고'). 옛 초고 작품은 함께 만들지 않는다. 개정은 끝난 글의 '개정 시작' */
     { id:"title", label:"새 글 이름", type:"text", when:["work","__new"], placeholder:"처음 지은 이름을 끝까지 씁니다(가제여도 됩니다)" },
-    { id:"draft", label:"스크리브너 초고 폴더 링크", type:"text", when:["work","__new"], placeholder:"x-scrivener-item://… (꼭 넣습니다)" },
-    { id:"draftBon", label:"스크리브너 본고 폴더 링크", type:"text", when:["work","__new"], placeholder:"x-scrivener-item://… (비워 두었다가 본고의 '폴더 링크 넣기'로 넣어도 됩니다)" },
-    { id:"target", label:"본고의 목표 분량(매)", type:"number", when:["work","__new"], placeholder:"비워도 됩니다" },
+    { id:"draft", label:"스크리브너 초고 폴더 링크", type:"text", when:["work","__new"], placeholder:"x-scrivener-item://… (비워 두었다가 '폴더 링크 넣기'로 넣어도 됩니다)" },
+    { id:"target", label:"목표 분량(매)", type:"number", when:["work","__new"], placeholder:"적으면 진행 탭에 단위가 미리 놓입니다" },
     { id:"draftBox", label:"글상자의 스크리브너 초고 폴더 링크", type:"text", when:["work","__box"], placeholder:"x-scrivener-item://… (꼭 넣습니다)" },
     { id:"due", label:"마감일(넘기는 날)", type:"date", when:["work","__new"] },
     { id:"doneDue", label:"완료일(출판사)", type:"date", when:["work","__new"] }
@@ -4697,17 +4711,13 @@ function newMsFlow(after){
     var w, dl = "";
     if(v.work === "__new"){
       if(!v.title.trim()){ toast("글의 이름을 적어주세요"); return false; }
-      if(sameStageWork(v.title, "초고") || sameStageWork(v.title, "본고")){ toast("'" + v.title.trim() + "'은 이미 쓰고 있는 글입니다 — 작품 칸에서 그 글의 초고를 고르세요", 5000); return false; }
-      dl = draftLinkCheck(v.draft, true); if(dl === null) return false;   /* 초고 폴더의 링크가 있어야 만든다 */
-      var dlB = draftLinkCheck(v.draftBon, false); if(dlB === null) return false;   /* 본고 폴더는 비워 둘 수 있다 */
-      /* 초고 작품과 본고 작품을 함께 — 같은 글 표(pid). 새 원고는 초고에 놓인다. 목표와 마감은 실제로 쓰는 본고에 적는다 */
-      w = newWork(v.title.trim(), "초고", null);
-      var wB = newWork(v.title.trim(), "본고", maeNum(v.target));
-      w.pid = wB.pid = "g" + uid();
+      if(sameStageWork(v.title, "본고")){ toast("'" + v.title.trim() + "'은 이미 쓰고 있는 글입니다 — 작품 칸에서 그 글을 고르세요", 5000); return false; }
+      dl = draftLinkCheck(v.draft, false); if(dl === null) return false;   /* 폴더 링크는 비워 둘 수 있다 */
+      /* 표(pid)는 주지 않는다 — 같은 이름의 옛 초고가 있으면 bindPieces가 이름으로 묶어, 이 글을 완성할 때 함께 닫힌다 */
+      w = newWork(v.title.trim(), "본고", maeNum(v.target));
       if(dl) w.draftLink = dl;
-      if(dlB) wB.draftLink = dlB;
-      wB.due = v.due || ""; wB.doneDue = v.doneDue || "";
-      S.works.push(w); S.works.push(wB);
+      w.due = v.due || ""; w.doneDue = v.doneDue || "";
+      S.works.push(w);
       dropStubs(w.id);   /* 손대지 않은 '이름 없는 작품' 자리표는 지운다 */
     }else if(v.work === "__box"){
       dl = draftLinkCheck(v.draftBox, true); if(dl === null) return false;   /* 글상자도 초고로 본다 — 스크리브너 프로젝트가 따로 있다 */
@@ -4725,10 +4735,10 @@ function newMsFlow(after){
 }
 /* 본고 열기(2026년 12월 2일) — 전부터 있던 초고 작품에 같은 글의 본고 작품을 붙인다. 새 글은 처음부터 둘이 함께 생긴다 */
 function openBon(w){
-  if(sibOf(w, "본고", true)){ toast("이 글의 본고가 이미 열려 있습니다"); return; }
-  dialog("본고 열기 · " + w.title, [
-    { id:"draft", label:"스크리브너 본고 폴더 링크", type:"text", value:"", placeholder:"x-scrivener-item://… (비워도 됩니다)" },
-    { id:"target", label:"본고의 목표 분량(매)", type:"number", value:"", placeholder:"비워도 됩니다" }
+  if(sibOf(w, "본고", true)){ toast("이 글의 초고가 이미 열려 있습니다"); return; }
+  dialog("새 초고 열기 · " + w.title, [
+    { id:"draft", label:"스크리브너 초고 폴더 링크", type:"text", value:"", placeholder:"x-scrivener-item://… (비워도 됩니다)" },
+    { id:"target", label:"목표 분량(매)", type:"number", value:"", placeholder:"비워도 됩니다" }
   ], function(v){
     var dl = draftLinkCheck(v.draft, false); if(dl === null) return false;
     bindPieces(S.works);
@@ -4737,7 +4747,7 @@ function openBon(w){
     b.pid = w.pid; if(dl) b.draftLink = dl;
     S.works.push(b);
     save(); shareWorks(); renderHead(); renderList();
-    toast("'" + w.title + "'의 본고를 열었습니다 · 본고를 완성하면 초고도 함께 닫힙니다", 5000);
+    toast("'" + w.title + "'의 초고를 열었습니다 · 초고를 완성하면 옛 초고도 함께 닫힙니다", 5000);
   });
 }
 function editWork(w){
@@ -4745,9 +4755,9 @@ function editWork(w){
   var shown0 = plannedUnits(w) || "";
   dialog("작품", [
     { id:"title", label:"이름", type:"text", value:w.title },
-    { id:"kind", label:"종류", type:"select", options:kindOpts(), value:normKind(w.kind) },
+    { id:"kind", label:"종류", type:"select", options:kindOpts(normKind(w.kind)), value:normKind(w.kind) },
     { id:"target", label:"목표 분량(매)", type:"number", value:w.kind !== "개정" ? (w.targetMae || "") : "", placeholder:"비워도 됩니다", when:["kind","개정",true] },
-    { id:"draft", label:"스크리브너 폴더 링크 (그 종류의 폴더)", type:"text", value:draftLinkOf(w), placeholder:"초고·본고·개정 폴더 — x-scrivener-item://…" },
+    { id:"draft", label:"스크리브너 폴더 링크 (그 종류의 폴더)", type:"text", value:draftLinkOf(w), placeholder:"초고·개정 폴더 — x-scrivener-item://…" },
     { id:"newMae", label:"새 글 참고 분량(매)", type:"number", value:w.kind === "개정" ? (w.targetMae || "") : "", placeholder:"비우면 쪽수만 가늠", when:["kind","개정"] },
     { id:"units", label:"원고 개수", type:"number", value:plannedUnits(w) || "", placeholder:"비우면 매수로 계산" },
     { id:"pages", label:(curRev(w) ? revLabel(curRev(w)) + " " : "") + "전체 쪽수", type:"number", value:curRev(w) ? (curRev(w).total || "") : "", when:["kind","개정"], placeholder:curRev(w) ? "" : "책이나 프린트한 원고 · 적으면 1차 시작" },
@@ -4798,16 +4808,16 @@ function editWork(w){
   });
 }
 function moveUnit(m){
-  var opts = S.works.filter(function(w){ return !workDone(w) && w.id !== m.workId; })
+  var opts = S.works.filter(function(w){ return !workDone(w) && w.id !== m.workId && !hid(w); })
     .map(function(w){ return [w.id, workLabel(w)]; });
-  if(!boxWork()) opts.push(["__box", BOX_TITLE]);
+  if(showGone && !boxWork()) opts.push(["__box", BOX_TITLE]);
   opts.push(["__new", "새 작품 만들기"]);
   dialog("'" + m.title + "'을 다른 작품으로 옮기기", [
     { id:"work", label:"작품", type:"select", options:opts },
     { id:"title", label:"새 작품 이름", type:"text", when:["work","__new"], placeholder:"이미 있는 글의 다음 단계면 목록에서 고릅니다", list:workNames() },
     { id:"kind", label:"종류", type:"select", options:kindOpts(), when:["work","__new"] },
     { id:"chName", label:"첫 장 이름", type:"text", when:[["work","__new"],["kind","개정"]], placeholder:"이름을 적어 주세요" },
-    { id:"draft", label:"스크리브너 폴더 링크 (그 종류의 폴더)", type:"text", when:["work","__new"], placeholder:"초고·본고·개정 폴더 — x-scrivener-item://… (꼭 넣습니다)" },
+    { id:"draft", label:"스크리브너 폴더 링크 (그 종류의 폴더)", type:"text", when:["work","__new"], placeholder:"초고·개정 폴더 — x-scrivener-item://… (꼭 넣습니다)" },
     { id:"draftBox", label:"글상자의 스크리브너 초고 폴더 링크", type:"text", when:["work","__box"], placeholder:"x-scrivener-item://… (꼭 넣습니다)" }
   ], function(v){
     var w, c = null, dl = "";
@@ -5344,7 +5354,8 @@ function renderList(){
   wrap.innerHTML = "";
   foldShowCurrent();
   function last(w){ return unitsOf(w).reduce(function(a, m){ return Math.max(a, m.editedAt || m.createdAt || 0); }, w.createdAt || 0); }
-  var open = S.works.filter(function(w){ return !workDone(w); }).sort(function(a, b){ return last(b) - last(a); });
+  var goneN = S.works.filter(function(w){ return !workDone(w) && gone(w) && allOf(w).length; }).length;
+  var open = S.works.filter(function(w){ return !workDone(w) && !hid(w); }).sort(function(a, b){ return last(b) - last(a); });
   var done = S.works.filter(workDone).sort(function(a, b){ return b.finishedAt - a.finishedAt; });
   /* 같은 글의 본고와 초고는 나란히(2026년 12월 2일) — 본고가 위, 초고가 바로 아래. 글의 자리는 둘 가운데 나중에 손본 쪽을 따른다 */
   bindPieces(S.works);
@@ -5387,7 +5398,7 @@ function renderList(){
         /* 2026년 12월 1일(작가가 정함) — 초고(와 글상자)는 타이핑의 글이 스크리브너로 넘어가는 단계다. 쓰기를 누르면 서식 없는 글로 복사하고
            스크리브너 문서를 연다(원고 복사와 같은 일 — phoneCopy. ⌘A, ⌘V로 붙이면 된다). 글이 없으면 문서만 연다.
            본고와 개정은 스크리브너의 글이 타이핑으로 넘어오는 단계라 복사하지 않는다 — 옛 글로 스크리브너를 덮지 않게 */
-        var wrCopy = normKind((workOf(m) || {}).kind) === "초고" && lines(m).length > 0;
+        var wrCopy = normKind((workOf(m) || {}).kind) !== "개정" && lines(m).length > 0;   /* 12월 4일 — 초고(값 본고)도 타이핑에서 쓰므로 복사하고 연다. 개정만 문서만 연다 */
         wr.title = wrCopy ? "서식 없는 글로 복사하고 스크리브너에서 엽니다 — ⌘A, ⌘V" : "스크리브너에서 열기";
         wr.onclick = function(e){
           if(notesOf(m).length) openNotesWin(m);   /* 의견이 있으면 의견 창을 함께 연다 — 보며 타이핑하도록 */
@@ -5528,7 +5539,7 @@ function renderList(){
     foldable(head, fw, function(){ S.fold.w[w.id] = !fw; save(); renderList(); }, "작품");
     var t = document.createElement("span"); t.className = "wk-t"; t.textContent = w.title; head.appendChild(t);
     if(isBox(w)){ var kb = document.createElement("span"); kb.className = "wk-k"; kb.textContent = "어느 작품에도 속하지 않는 글"; head.appendChild(kb); }
-    else if(w.kind){ var k = document.createElement("span"); k.className = "wk-k"; k.textContent = w.kind; head.appendChild(k); }
+    else if(w.kind){ var k = document.createElement("span"); k.className = "wk-k"; k.textContent = kindName(w.kind); head.appendChild(k); }
     if(dn){ var f = document.createElement("span"); f.className = "badge fin"; f.textContent = "완성"; head.appendChild(f); }
     sec.appendChild(head);
 
@@ -5547,7 +5558,7 @@ function renderList(){
     }
     if(w.draftAt) mt.push(dayText(w.draftAt) + " 초고 완성");
     if(dn) mt.push(dayText(w.finishedAt) + " 작품 완성");
-    if(!dn && !isBox(w) && !isRevision(w) && normKind(w.kind) === "초고" && sibOf(w, "본고", true)) mt.push("본고를 완성하면 함께 닫힙니다");
+    if(!dn && !isBox(w) && !isRevision(w) && normKind(w.kind) === "초고" && sibOf(w, "본고", true)) mt.push("초고를 완성하면 함께 닫힙니다");
     var meta = document.createElement("div"); meta.className = "wk-meta"; meta.textContent = mt.join(" · ");
     sec.appendChild(meta);
     /* 개정 회차 — 지금 회차의 쪽수, 없으면 마지막 회차를 마친 것 */
@@ -5588,8 +5599,8 @@ function renderList(){
         /* 2026년 12월 2일 — 본고가 열려 있는 글의 초고에는 완성 단추가 없다(본고 완성이 함께 닫는다).
            본고가 없는 초고(전부터 있던 작품)에는 '본고 열기'와, 전처럼 '초고 완성'이 남는다 — 타이핑에서 다 쓴 옛 작품을 닫을 길 */
         var isD = !isRevision(w) && normKind(w.kind) === "초고", sB = isD ? sibOf(w, "본고", true) : null;
-        if(isD && !sB) act("본고 열기", function(){ openBon(w); });
-        if(!sB) act(isRevision(w) ? "작품 완성" : normKind(w.kind) + " 완성", function(){ finishWork(w); });
+        if(isD && !sB) act("새 초고 열기", function(){ openBon(w); });
+        if(!sB) act(isRevision(w) ? "작품 완성" : kindName(normKind(w.kind)) + " 완성", function(){ finishWork(w); });
         act("작품 지우기", function(){ deleteWork(w); });
       }
     }else{
@@ -5643,6 +5654,13 @@ function renderList(){
     var h = document.createElement("h2"); h.textContent = "완성한 작품"; h.style.marginTop = "2.6rem";
     wrap.appendChild(h);
     done.forEach(workBlock);
+  }
+  if(goneN){   /* 감춘 옛 초고·글상자 — 지우지 않았다. 여기서 다시 보고, 원고를 옮기거나 '작품 고치기'로 종류를 초고로 바꿀 수 있다 */
+    var gb = document.createElement("button");
+    gb.type = "button"; gb.className = "addp"; gb.style.marginTop = "2.6rem";
+    gb.textContent = showGone ? "옛 초고 · 글상자 다시 감추기" : "감춘 옛 초고 · 글상자 보기 (" + goneN + ")";
+    gb.onclick = function(){ showGone = !showGone; renderHead(); renderList(); };
+    wrap.appendChild(gb);
   }
 }
 
@@ -6941,6 +6959,7 @@ function openWork(id){
   save(); renderHead(); renderWrite(); renderList();
   elPrev.scrollTop = 0;
   if(tpOn()){ tpStash(); TP.cur = m.id; tpViewIdx = null; tpVersOn = false; tpShow(); }
+  if(document.getElementById("jh").classList.contains("on")) jhRender();   /* 진행 탭 — 머리줄에서 고른 작품의 표로 */
 }
 elMsSel.addEventListener("change", function(){
   if(elMsSel.value === "__new__"){
@@ -7293,7 +7312,7 @@ function tpOn(){ return tpEl.view.classList.contains("on"); }
 /* 400자 탭이 보고 있는 원고 — 없거나 접혔으면 교열의 지금 원고 */
 function tpMs(){
   var m = TP.cur ? msById(TP.cur) : null;
-  if(!m || m.folded){ m = cur(); TP.cur = m.id; }
+  if(!m || m.folded || hid(workOf(m))){ m = cur(); TP.cur = m.id; }
   return m;
 }
 function tpUnit(m){
@@ -7423,6 +7442,17 @@ function tpHashOpen(loud){
   /* 책상이 부른다(2026년 12월 2일, 작가가 정함) — 그 글의 주소가 비어 있을 때 넣는 칸을 연다.
      #폴더링크=<작품 id>: 그 작품의 스크리브너 폴더 링크 넣기 · #본고열기=<초고 작품 id>: 본고 열기.
      주소는 받은 뒤 지운다 — 같은 주소로 다시 불러도 열리게 */
+  /* 책상의 초고 문이 부른다(2026년 12월 4일) — #진행=<글 이름>(&진행id=<작품 id>): 그 글의 초고 작품(값 '본고')을 고르고 진행 탭을 연다.
+     이름으로 찾으므로 타이핑의 저장소를 읽지 못하는 아이패드의 책상에서도 된다. 원고가 하나도 없으면 첫 원고를 만든다 */
+  if(q["진행"] || q["진행id"]){
+    var jn = nmT(q["진행"]), jw = q["진행id"] ? workById(q["진행id"]) : null;
+    if(!jw || !isRewrite(jw)) jw = S.works.filter(function(x){ return isRewrite(x) && workActive(x) && nmT(x.title) === jn; })[0] || null;
+    if(!jw){ if(loud) toast("타이핑에 '" + jn + "'의 초고 작품이 없습니다 — '새 원고'에서 새 글을 만들어 주세요", 6000); return !!loud; }
+    try{ history.replaceState(null, "", location.pathname + location.search); }catch(e){}
+    if(!unitsOf(jw).length && workActive(jw)){ nextUnit(jw); save(); }
+    openWork(jw.id); showView("jh");
+    return true;
+  }
   if(q["폴더링크"] || q["본고열기"]){
     var hw = workById(q["폴더링크"] || q["본고열기"]), hLink = !!q["폴더링크"];
     if(!hw || isBox(hw)){ if(loud) toast("주소의 작품을 찾지 못했습니다"); return !!loud; }   /* 조용히 본 첫 번째에 없으면 구름에서 받은 뒤 다시 본다 */
@@ -7854,11 +7884,9 @@ function tpSend(){
    보이는 작품: 지금 원고의 작품. 본고면 같은 글의 열린 초고(초고가 타이핑에서 쓰는 쪽). 글상자·개정·청탁은 보이지 않는다 */
 function jhWork(){
   var w = workOf(cur());
-  if(!w || isBox(w) || isRevision(w) || w.kind === "청탁") return null;
-  if(isRewrite(w)){ var s = sibOf(w, "초고", true); if(s && workActive(s)) return s; }
-  return w;
+  return w && isRewrite(w) ? w : null;   /* 12월 4일 — 초고(저장 값 '본고') 작품만 */
 }
-function jhMae(w){ if(w.targetMae) return w.targetMae; var b = sibOf(w, "본고"); return b && b.targetMae ? b.targetMae : null; }
+function jhMae(w){ return w.targetMae || null; }
 function jhSpec(mae){
   if(!mae) return [];
   var P = S.piece || 2667, ex = P === 2667 ? 8000 / 3 : P, total = mae * 200;   /* 2,667자는 8000/3자 — 40매가 꼭 세 단위 */
@@ -7871,7 +7899,7 @@ function jhGoals(t){ var g = []; for(var x = TP.step; x < t; x += TP.step) g.pus
 /* 이 원고가 속한 단위의 길이 — 400자 탭의 목표가 여기서 멈춘다(tpAutoGoal). 글상자·개정·청탁은 없음 */
 function jhCap(m){
   var w = workOf(m);
-  if(!w || isBox(w) || isRevision(w) || w.kind === "청탁") return null;
+  if(!w || !isRewrite(w)) return null;
   var i = unitsOf(w).indexOf(m), sp = jhSpec(jhMae(w));
   return (i >= 0 && sp[i]) || S.piece || 2667;
 }
@@ -7899,7 +7927,7 @@ function jhRender(){
   var el = function(tag, cls, txt){ var e = document.createElement(tag); if(cls) e.className = cls; if(txt != null) e.textContent = txt; return e; };
   var w = jhWork();
   if(!w){
-    box.appendChild(el("p", "jhNote", "진행은 초고와 본고 작품에서 봅니다. 머리줄에서 작품을 골라 주세요."));
+    box.appendChild(el("p", "jhNote", "진행은 초고 작품에서 봅니다. 머리줄에서 초고 작품을 골라 주세요."));
     return;
   }
   var us = unitsOf(w), tm = jhMae(w), sp = jhSpec(tm), active = workActive(w);
