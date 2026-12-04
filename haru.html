@@ -76,6 +76,7 @@
   .ln .x .won{color:var(--y)}
   .ln .src{color:var(--gd);font-size:.8em}
   .ln .wait{color:var(--o);font-size:.75em;margin-left:.4em}
+  .ln .to{color:var(--y);font-size:.8em}
   .ln.mine{cursor:pointer}
   .ln.sel{background:rgba(57,255,122,.12)}
   .ln.mac{color:var(--gd)}
@@ -165,7 +166,7 @@ const OLD_TAG = { '먹은 것':'식사', '몸':'건강', '본 것':'예술' };  
 const tagOf = t => { t = String(t || '기록'); return OLD_TAG[t] || t; };
 const $ = id => document.getElementById(id);
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || null } catch { return null } };
-let S = Object.assign({ items:{}, out:[], first:0, mac:{} }, load() || {});
+let S = Object.assign({ items:{}, out:[], first:0, mac:{}, pick:{}, pq:[] }, load() || {});
 Object.values(S.items).forEach(e => { e.tag = tagOf(e.tag); });
 const save = () => { try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} };
 
@@ -297,6 +298,27 @@ function takeMac(rows){
   const cut = shift(dayKey(), -60);
   Object.keys(S.mac).forEach(k => { if (k < cut) delete S.mac[k]; });
 }
+/* 다리로(2026년 12월 4일, 작가가 정함) — 나날과 같은 「다리로 보냄」 표시를 bangjeom_act에 kind 'pick'으로 올린다.
+   target = 기록 열쇠(하루의 기록 id, 단축어 줄은 'sc'+줄 id — 나날의 열쇠와 같다), text = {"at":ms,"on":1|0,"t":글}.
+   나날의 표시와 달리 글(t)을 싣는다 — 다리가 어느 기기에서 열리든 이 줄을 읽어 인박스에 들인다(다리 쪽 pullHaru).
+   누를 때마다 새 줄, 같은 열쇠는 at이 큰 것이 이긴다. 나날에서 보낸 표시도 여기서 읽어 「→ 다리」로 보인다 */
+function takePick(rows){
+  const waiting = new Set(S.pq.map(x => x.target));
+  for (const r of rows){
+    let o = null; try{ o = JSON.parse(r.text); }catch(e){}
+    if (!o || !+o.at || !r.target || waiting.has(r.target)) continue;
+    const old = S.pick[r.target];
+    if (!old || +o.at >= +old.at) S.pick[r.target] = { at:+o.at, on:o.on ? 1 : 0 };
+  }
+}
+const picked = id => !!(S.pick[id] && S.pick[id].on);
+function markDari(e, on){
+  const at = Date.now();
+  S.pick[e.id] = { at, on:on ? 1 : 0 };
+  S.pq = S.pq.filter(x => x.target !== e.id);
+  S.pq.push({ target:e.id, text:JSON.stringify({ at, on:on ? 1 : 0, ...(on ? { t:e.t } : {}) }) });
+  save(); flush();
+}
 let pulling = false;
 async function pull(around){
   const c = cfg();
@@ -308,6 +330,7 @@ async function pull(around){
     takeLog(await getRows(c, 'log', from));
     if (!S.first) S.first = now;
     takeMac(await getRows(c, 'memo,away', dayStart(shift(dayKey(), -2))));
+    takePick(await getRows(c, 'pick', S.pickFirst ? now - 30*86400000 : now - 120*86400000)); S.pickFirst = 1;
     if (around && around < dayKey(now - 12*86400000)){    // 지난 날을 볼 때: 그날 앞뒤로 적은 것(늦게 보낸 것까지)
       const s = dayStart(shift(around, -1)), e = dayStart(shift(around, 10));
       takeLog(await getRows(c, 'log', s, e));
@@ -323,7 +346,7 @@ async function pull(around){
 let flushing = false;
 async function flush(){
   const c = cfg();
-  if (flushing || !S.out.length || !c){ paint(); return; }
+  if (flushing || (!S.out.length && !S.pq.length) || !c){ paint(); return; }
   flushing = true;
   try{
     while (S.out.length){
@@ -350,6 +373,14 @@ async function flush(){
       // 보내는 사이에 줄이 바뀌었을 수 있다(2026년 11월 30일): 보낸 그 id만 빼고, 그 사이 또 고쳤으면(v가 달라졌으면) 남겨서 다시 보낸다
       if (!e || e.v === v0){ const i = S.out.indexOf(id); if (i >= 0) S.out.splice(i, 1); }
       else if (S.out[0] === id && S.out.length > 1){ S.out.push(S.out.shift()); }
+      save();
+    }
+    while (S.pq.length){   // 다리로 보낸 표시
+      const x = S.pq[0];
+      const r = await fetch(`${c.url}/rest/v1/bangjeom_act`, { method:'POST', headers:hdr(c, { 'Content-Type':'application/json', Prefer:'return=minimal' }),
+        body: JSON.stringify({ list:c.list, kind:'pick', target:x.target, text:x.text, device:'haru-' + DEV }) });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const i = S.pq.indexOf(x); if (i >= 0) S.pq.splice(i, 1);
       save();
     }
     net = 'on';
@@ -409,7 +440,13 @@ function startEdit(id){
   editId = id;
   $('what').value = `${hm(e.at)} ${e.bj ? '!' : ''}${e.t}`; grow();
   $('editNote').hidden = false;
-  $('editNote').innerHTML = `${hm(e.at)}의 기록을 고치는 중 <a id="eDel" class="del">지우기</a><a id="eStop">그만</a>`;
+  const sent = picked(e.id);
+  $('editNote').innerHTML = `${hm(e.at)}의 기록을 고치는 중 ${e.bj ? '' : `<a id="eDari">${sent ? '다리로 보낸 것 거두기' : '다리로'}</a>`}<a id="eDel" class="del">지우기</a><a id="eStop">그만</a>`;
+  if ($('eDari')) $('eDari').onclick = () => {
+    if (!sent){ markDari(e, 1); toast(cfg() ? '다리로 보냈습니다' : '연결하면 다리로 보냅니다'); }
+    else { if (!confirm('다리로 보낸 것을 거둘까요?\n다리가 이미 들였으면 다리에서 지웁니다.')) return; markDari(e, 0); toast('다리로 보낸 것을 거뒀습니다'); }
+    endEdit(); $('what').value = ''; grow(); render();
+  };
   $('eDel').onclick = () => { if (confirm('이 기록을 지울까요?')){ e.del = true; e.v = Date.now(); queue(e.id); toast('지웠습니다'); endEdit(); $('what').value=''; grow(); render(); } };
   $('eStop').onclick = () => { endEdit(); $('what').value = ''; grow(); render(); };
   $('go').textContent = '고치기';
@@ -426,7 +463,7 @@ function dayLines(k){
   const waiting = new Set(S.out);
   const L = mine.map(x => ({ at:x.at, mine:true, id:x.id,
     html:(x.tag && x.tag !== '기록' ? `<span class="k">${esc(x.tag)}</span> ` : '') + moneyHtml(x) +   // 종류가 있던 때의 줄과 방점 줄만 말머리가 붙는다
-         (x.bj ? ` <span class="src">→ ${x.bjSent ? '방점으로 보냄' : '방점으로 보낼 것'}</span>` : '') + (x.dev && x.dev !== DEV ? ` <span class="src">· ${DEV_KO[x.dev] || x.dev}</span>` : '') + (waiting.has(x.id) ? '<span class="wait">못 보냄</span>' : '') }));
+         (x.bj ? ` <span class="src">→ ${x.bjSent ? '방점으로 보냄' : '방점으로 보낼 것'}</span>` : '') + (picked(x.id) ? ' <span class="to">→ 다리</span>' : '') + (x.dev && x.dev !== DEV ? ` <span class="src">· ${DEV_KO[x.dev] || x.dev}</span>` : '') + (waiting.has(x.id) ? '<span class="wait">못 보냄</span>' : '') }));
   for (const m of mac){
     if (m.kind === 'memo') L.push({ at:m.at, mac:true, html:`<span class="src">맥</span> [${esc(m.tag)}] ${esc(m.t)}${m.task ? ` <span class="src">· ${esc(m.task)} 하던 중</span>` : ''}` });
     else L.push({ at:m.at, mac:true, html:`<span class="src">맥</span> 자리 비움${m.back ? ` ${hm(m.at)}–${hm(m.back)} · ${Math.round((m.back - m.at)/60000)}분` : ''}${m.t ? ` <span class="src">· ${esc(m.t)}</span>` : ''}` });
@@ -465,7 +502,7 @@ function paint(){
   const a = $('bjLink');
   a.textContent = net === 'on' ? '연결됨' : net === 'err' ? '연결 안 됨' : cfg() ? '연결 중' : '연결 없음';
   a.className = net === 'on' ? 'on' : '';
-  $('outN').textContent = S.out.length ? `· 못 보낸 것 ${S.out.length}개` : '';
+  $('outN').textContent = (S.out.length + S.pq.length) ? `· 못 보낸 것 ${S.out.length + S.pq.length}개` : '';
   $('clock').textContent = hm(Date.now());
 }
 let tt = 0;

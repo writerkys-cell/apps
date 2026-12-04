@@ -259,7 +259,7 @@ function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(
      draft — 오른쪽에 쓰던 글. 다른 글감으로 옮겨 가도 조용히 남는다
      sentAt·card·sent — 정리로 넘긴 때, 정리의 카드 id, 넘긴 글. 넘긴 글감은 인박스에 보이지 않는다 */
 function fresh(){
-  return { items:[], gone:{}, cur:null, step:400, dim:true, lineMode:true, smart:true, split:50,
+  return { items:[], gone:{}, hr:{}, cur:null, step:400, dim:true, lineMode:true, smart:true, split:50,
            pfz:16, plh:1.9, ifz:16, ilh:1.9,
            bodyFont:"gowun",   /* 본문 글꼴 — FONTS의 열쇠, 또는 "custom"(넣은 글꼴 파일) */
            fontFile:"",        /* 넣은 글꼴 파일 이름 — 파일 자체는 IndexedDB "dari-fonts" */
@@ -391,8 +391,12 @@ function saveModel(m){
   if(!m || !m.src || m.src.kind !== "quote" || mbBusy) return;
   var text = normal(m.src.text || m.seed || m.base || ""); if(!text){ toast("저장할 문장이 없습니다"); return; }
   var more = normal(m.draft || ""), left = (m.base && m.base !== m.seed && m.base !== text) ? normal(m.base) : "";
+  /* 왜 좋은가(2026년 12월 4일, 작가가 정함) — 서가에서 적은 이유(src.cmt)를 미리 넣은 한 줄 창. 고치거나 적어서 메모함 파일의 「코멘트」 절 맨 앞에 넣는다. 취소하면 저장하지 않는다 */
+  var why = prompt("왜 좋은가 · 짜임, 리듬, 시점, 시간의 흐름… · 비워도 됩니다\n글감통이 이 문장을 본보기로 고를 때 읽습니다", m.src.cmt || "");
+  if(why === null) return;
+  why = normal(why).trim(); if(why !== (m.src.cmt || "")){ m.src.cmt = why; save(); }
   mbBusy = m.id; renderList();
-  mbSave({ title:defTitle(text), text:text, source:srcLabel(m.src), comment:[left, more].filter(Boolean).join("\n\n"), project:"모델", device:"다리", created:new Date(m.at || Date.now()).toISOString() })
+  mbSave({ title:defTitle(text), text:text, source:srcLabel(m.src), comment:[why ? "왜 좋은가 — " + why : "", left, more].filter(Boolean).join("\n\n"), project:"모델", device:"다리", created:new Date(m.at || Date.now()).toISOString() })
     .then(function(j){
       var file = (j && Array.isArray(j.files) && j.files[0]) || "";
       m.model = { at:Date.now(), file:file }; m.sentAt = Date.now(); m.sent = text; m.draft = "";
@@ -406,7 +410,7 @@ function saveModel(m){
     });
 }
 /* 타자기(typewriter.html)의 '다리로'가 넣은 글감 — 프리라이팅에서 건진 문장. tw.title은 그 종이의 제목 */
-function twLine(m){ return m && m.origin === "typewriter" ? "타자기" + (m.tw && m.tw.title ? " · " + m.tw.title : "") : ""; }
+function twLine(m){ return m && m.origin === "typewriter" ? "타자기" + (m.tw && m.tw.title ? " · " + m.tw.title : "") : m && m.origin === "haru" ? "하루의 기록" : ""; }
 function drainIn(){
   var arr = []; try{ arr = JSON.parse(localStorage.getItem(IN_KEY)) || []; }catch(e){}
   if(!Array.isArray(arr) || !arr.length) return 0;
@@ -423,7 +427,7 @@ function drainIn(){
     /* 출처(2026년 11월 25일 밤) — 서가의 "다리로"가 단 것. {kind:'quote'|'comment', title, author, page, text}. 밑줄이면 책의 문장, 코멘트면 내 글.
        정리까지 실어 나르고, 메모함에서 출처 줄과 내용이 된다 */
     if(x.src && typeof x.src === "object") it.src = { kind:x.src.kind === "quote" ? "quote" : "comment", title:String(x.src.title || ""), author:String(x.src.author || ""),
-                                                   page:+x.src.page || 0, text:String(x.src.text || t) };
+                                                   page:+x.src.page || 0, text:String(x.src.text || t), cmt:String(x.src.cmt || "").trim() };
     S.items.push(it); n++;
   });
   try{ localStorage.removeItem(IN_KEY); }catch(e){}
@@ -535,7 +539,7 @@ function tpOutgoing(){
 function tpLeftText(){ var m = cur(); if(!m) return ""; return m.fix ? (m.fixText || "") : (m.base || ""); }
 function tpRenderStrip(){
   var m = cur();
-  var se = document.getElementById("tpSrc"); if(se){ var sl = m && m.src ? srcLine(m.src) : twLine(m); se.hidden = !sl; se.textContent = sl; }
+  var se = document.getElementById("tpSrc"); if(se){ var sl = m && m.src ? srcLine(m.src) + (m.src.cmt ? " · " + (m.src.kind === "quote" ? "왜 좋은가" : "코멘트") + ": " + m.src.cmt : "") : twLine(m); se.hidden = !sl; se.textContent = sl; }
   tpEl.when.textContent = "";
   if(!m){ tpEl.tally.textContent = "글감을 고르지 않았습니다"; return; }
   var g = tpGoal(m), n = len(m.base);
@@ -754,7 +758,7 @@ function tpToJeongri(){
   arr = arr.filter(function(x){ return x && x.id !== cid; });
   arr.push({ id:cid, title:defTitle(p.t), text:p.t, seed:(m.seed && m.seed !== p.t) ? m.seed : "", left:left, origin:"dari", from:m.id, created_at:m.at || Date.now(), sent_at:Date.now(),
              work: m.work ? { id:m.work.id, name:m.work.name } : null, ms: m.ms ? { id:m.ms.id, title:m.ms.title } : null,
-             src: m.src ? { kind:m.src.kind, title:m.src.title, author:m.src.author, page:m.src.page, text:m.src.text } : null });
+             src: m.src ? { kind:m.src.kind, title:m.src.title, author:m.src.author, page:m.src.page, text:m.src.text, cmt:m.src.cmt || "" } : null });
   try{ localStorage.setItem(OUT_KEY, JSON.stringify(arr)); }
   catch(e){ toast("정리로 보내지 못했습니다 — 저장 공간을 확인하세요", 4000); return; }
   m.sent = p.t; m.draft = ""; delete m.cut;
@@ -821,7 +825,7 @@ function renderList(){
     o.onclick = function(){ tpOpen(m.id); };
     var n = len(m.base), d = len(m.draft), st = el("span", "st");
     st.innerHTML = (m.work ? '<b class="wk"></b> · ' : "") + fmt(n) + "자" + (d ? " · 쓰는 중 " + fmt(d) + "자" : "") + ((d ? d : n) >= GOAL ? ' · <span class="no">정리로 넘길 수 있음</span>' : "");
-    if(m.src){ var sb = document.createElement("b"); sb.className = "wk"; sb.textContent = srcLine(m.src); sb.title = m.src.kind === "quote" ? "서가에서 온 모델 문장 — 「모델로 저장」을 누르면 메모함의 모델로 바로 갑니다(키우고 싶으면 400자 화면에서 엽니다)" : "서가에서 온 아이디어 — 400자로 키워 정리로 넘기면 메모함에서 출처가 따라갑니다"; st.insertBefore(document.createTextNode(" · "), st.firstChild); st.insertBefore(sb, st.firstChild); }
+    if(m.src){ var sb = document.createElement("b"); sb.className = "wk"; sb.textContent = srcLine(m.src); sb.title = m.src.kind === "quote" ? "서가에서 온 모델 문장 — 「모델로 저장」을 누르면 메모함의 모델로 바로 갑니다(키우고 싶으면 400자 화면에서 엽니다)" : "서가에서 온 아이디어 — 400자로 키워 정리로 넘기면 메모함에서 출처가 따라갑니다"; if(m.src.cmt) sb.title += "\n" + (m.src.kind === "quote" ? "왜 좋은가" : "코멘트") + " · " + m.src.cmt; st.insertBefore(document.createTextNode(" · "), st.firstChild); st.insertBefore(sb, st.firstChild); }
     if(m.work){ var wk = st.querySelector(".wk"); wk.textContent = m.work.name || "작품"; wk.title = "타이핑의 '" + (m.work.name || "") + "'에서 온 쓸 거리 — 정리에서 조사한 뒤 그 작품의 새 원고로 돌아갑니다" + (m.ms && m.ms.title ? " · 적은 원고: " + m.ms.title : ""); }
     if(!m.src && twLine(m)){ var tb = document.createElement("b"); tb.className = "tw"; tb.style.fontWeight = "600"; tb.textContent = twLine(m); tb.title = "타자기의 프리라이팅에서 건진 문장"; st.insertBefore(document.createTextNode(" · "), st.firstChild); st.insertBefore(tb, st.firstChild); }
     if(m.src && m.src.kind === "quote"){   /* 모델 문장 — 400자로 키우지 않고 메모함의 모델로(2026년 12월 4일) */
@@ -1186,6 +1190,53 @@ window.addEventListener("focus", function(){ winMine(); if(!sess) sess = readSes
 window.addEventListener("pagehide", function(){ tpStash(); save(); flush(true); });
 document.addEventListener("visibilitychange", function(){ if(document.hidden){ tpStash(); save(); flush(); } else { takeIn(); syncAll(false); } });
 
+/* ---------- 하루에서 보낸 기록(2026년 12월 4일, 작가가 정함) ----------
+   하루(아이폰·아이패드)의 「다리로」는 방점의 쪽지 표 bangjeom_act에 kind 'pick'을 올린다 — 나날의 「다리로 보냄」 표시와 같은 줄이고,
+   하루의 것만 text에 글이 실린다: {"at":ms,"on":1|0,"t":글}, target = 기록 열쇠, device 'haru-…'.
+   다리는 열릴 때 · 앞으로 올 때 · 2분마다 최근 30일 치를 읽어, 아직 들이지 않은 on:1을 받은편지함(dari.in)에 넣고 들인다.
+   id는 나날과 같은 'nn'+열쇠라 같은 기록을 나날에서도 보냈으면 한 번만 들어온다. 들인 것은 S.hr[열쇠] = at로 기억한다
+   (방점이 모르는 종류의 쪽지에도 taken_at을 달기 때문에 그것에 기대지 않는다). on:0(하루에서 거둠)은 아직 들이지 않았으면 건너뛰고, 들인 뒤면 다리에 남는다.
+   연결: 같은 주소의 방점 설정(bangjeom.cfg)이 있으면 그것을, 없으면 이 앱의 수파베이스(SB_URL)와 목록 bangjeom */
+var hrBusy = false, hrLast = 0;
+function hrCfg(){
+  var b = {}; try{ b = JSON.parse(lsGet("bangjeom.cfg") || "{}") || {}; }catch(e){}
+  var url = String(b.url || SB_URL || "").replace(/\/+$/, ""), key = b.key || SB_KEY, list = b.list || "bangjeom";
+  return url && key ? { url:url, key:key, list:list } : null;
+}
+async function pullHaru(force){
+  var c = hrCfg(); if(!c || hrBusy) return 0;
+  if(!force && Date.now() - hrLast < 20000) return 0;
+  hrBusy = true; hrLast = Date.now();
+  try{
+    var since = new Date(Date.now() - 30*86400000).toISOString();
+    var r = await fetch(c.url + "/rest/v1/bangjeom_act?select=target,text,created_at&list=eq." + encodeURIComponent(c.list) +
+      "&kind=eq.pick&device=like.haru-*&created_at=gte." + encodeURIComponent(since) + "&order=created_at.asc&limit=1000",
+      { headers:{ apikey:c.key, Authorization:"Bearer " + c.key } });
+    if(!r.ok) throw new Error("HTTP " + r.status);
+    var rows = await r.json(), last = {};
+    rows.forEach(function(x){ var o = null; try{ o = JSON.parse(x.text); }catch(e){} if(!o || !x.target || !+o.at) return;
+      if(!last[x.target] || +o.at >= +last[x.target].at) last[x.target] = o; });
+    if(!S.hr) S.hr = {};
+    var add = [], changed = false;
+    Object.keys(last).forEach(function(k){
+      var o = last[k]; if(S.hr[k] && +S.hr[k] >= +o.at) return;
+      S.hr[k] = +o.at; changed = true;
+      var t = normal(String(o.t || "")); if(!o.on || !t) return;
+      add.push({ id:"nn" + k, text:t, origin:"haru", created_at:+o.at });
+    });
+    Object.keys(S.hr).forEach(function(k){ if(Date.now() - S.hr[k] > 60*86400000) delete S.hr[k]; });
+    if(add.length){ var arr = []; try{ arr = JSON.parse(localStorage.getItem(IN_KEY)) || []; }catch(e){} if(!Array.isArray(arr)) arr = [];
+      add.forEach(function(x){ if(!arr.some(function(y){ return y && y.id === x.id; })) arr.push(x); });
+      try{ localStorage.setItem(IN_KEY, JSON.stringify(arr)); }catch(e){} }
+    if(changed) store();
+    return add.length ? takeIn() : 0;
+  }catch(e){ return 0; }
+  finally{ hrBusy = false; }
+}
+window.addEventListener("focus", function(){ pullHaru(false); });
+document.addEventListener("visibilitychange", function(){ if(!document.hidden) pullHaru(false); });
+setInterval(function(){ if(!document.hidden) pullHaru(false); }, 120000);
+
 /* ---------- 시작 — 새 글감이 들어왔거나 고른 글감이 없으면 인박스부터 ---------- */
 if(S.cur && !cur()) S.cur = null;
 winMine(); applyLook();
@@ -1194,6 +1245,7 @@ renderHead();
 showView(came || !cur() ? "list" : "tp");
 if(came) toast("글감 " + came + "개가 인박스에 들어왔습니다", 2600);
 if(sess) syncAll(true);
+pullHaru(true);
 if(S.copyFont){ S.copyFont = false; save(); try{ fontFrom(["4baek-fonts"], true).catch(function(){}); }catch(e){} }
 </script>
 </body>
