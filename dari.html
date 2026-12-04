@@ -368,7 +368,43 @@ function winMine(){ try{ if(!window.name) window.name = "dari"; localStorage.set
 
 /* ---------- 받은편지함 — 방점과 정리가 적어 둔 글감을 인박스로 들인다. 같은 id가 이미 있으면(넘긴 것까지) 다시 들이지 않는다 ---------- */
 function srcLabel(c){ if(!c) return ""; var a = []; if(c.title) a.push("『" + c.title + "』"); if(c.author) a.push(c.author); if(c.page) a.push(c.page + "쪽"); return a.join(", "); }
-function srcLine(c){ if(!c) return ""; var l = srcLabel(c); return (c.kind === "quote" ? "밑줄" : "코멘트") + (l ? " · " + l : " · 밑줄들"); }
+function srcLine(c){ if(!c) return ""; var l = srcLabel(c); return (c.kind === "quote" ? "모델 문장" : "아이디어") + (l ? " · " + l : " · 밑줄들"); }   /* 2026년 12월 4일: 서가의 이름 밑줄 → 모델 문장, 코멘트 → 아이디어 */
+/* 모델로 저장(2026년 12월 4일, 작가가 정함) — 서가에서 온 모델 문장(src.kind 'quote')은 400자로 키우지 않고 바로 writerKYS의 메모함에 꼬리표 「모델」로 넣는다(→ model 폴더).
+   정리의 mbSend와 같은 서버 · 같은 모양(/api/save {title, text, source, comment, project}). 주소는 같은 브라우저의 정리 설정(jeongri.conf의 mbBase), 없으면 localhost:8790,
+   닿지 않으면 https://localhost:8791로 한 번 더. 저장하면 정리로 넘긴 것처럼 sentAt을 적어 인박스에서 뺀다(m.model = {at, file}). 서버가 없는 기기(아이패드 · 아이폰)에서는 알리고 남겨 둔다 */
+var MB_ALT = "https://localhost:8791", mbBusy = "";
+function mbBases(){ var b = "http://localhost:8790"; try{ var c = JSON.parse(localStorage.getItem("jeongri.conf") || "null"); if(c && c.mbBase) b = String(c.mbBase); }catch(e){} b = b.replace(/\/+$/, ""); return b === MB_ALT ? [b] : [b, MB_ALT]; }
+function mbSave(body){
+  var bases = mbBases(), i = 0, last = null;
+  function one(){
+    if(i >= bases.length) return Promise.reject(last || new Error("메모함 서버에 닿지 못했습니다"));
+    var base = bases[i++];
+    return fetch(base + "/api/save", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body) })
+      .then(function(r){ return r.json().catch(function(){ return null; }).then(function(j){
+        if(!r.ok || !j || !j.ok){ var e = new Error((j && j.error) || ("메모함 서버가 " + r.status + "로 답했습니다")); e.answered = true; throw e; }
+        return j; }); })
+      .catch(function(e){ last = e; if(e && e.answered) throw e; return one(); });
+  }
+  return one();
+}
+function saveModel(m){
+  if(!m || !m.src || m.src.kind !== "quote" || mbBusy) return;
+  var text = normal(m.src.text || m.seed || m.base || ""); if(!text){ toast("저장할 문장이 없습니다"); return; }
+  var more = normal(m.draft || ""), left = (m.base && m.base !== m.seed && m.base !== text) ? normal(m.base) : "";
+  mbBusy = m.id; renderList();
+  mbSave({ title:defTitle(text), text:text, source:srcLabel(m.src), comment:[left, more].filter(Boolean).join("\n\n"), project:"모델", device:"다리", created:new Date(m.at || Date.now()).toISOString() })
+    .then(function(j){
+      var file = (j && Array.isArray(j.files) && j.files[0]) || "";
+      m.model = { at:Date.now(), file:file }; m.sentAt = Date.now(); m.sent = text; m.draft = "";
+      if(S.cur === m.id) S.cur = null;
+      mbBusy = ""; save(); renderList(); renderHead();
+      toast("메모함의 모델에 넣었습니다" + (file ? " — " + file.split("/").pop() : ""), 3200);
+    })
+    .catch(function(e){
+      mbBusy = ""; renderList();
+      toast(e && e.answered ? "메모함이 받지 않았습니다: " + e.message : "메모함 서버에 닿지 못했습니다 — 이 맥에서 메모함 서버가 켜져 있는지 보세요", 4500);
+    });
+}
 /* 타자기(typewriter.html)의 '다리로'가 넣은 글감 — 프리라이팅에서 건진 문장. tw.title은 그 종이의 제목 */
 function twLine(m){ return m && m.origin === "typewriter" ? "타자기" + (m.tw && m.tw.title ? " · " + m.tw.title : "") : ""; }
 function drainIn(){
@@ -785,9 +821,16 @@ function renderList(){
     o.onclick = function(){ tpOpen(m.id); };
     var n = len(m.base), d = len(m.draft), st = el("span", "st");
     st.innerHTML = (m.work ? '<b class="wk"></b> · ' : "") + fmt(n) + "자" + (d ? " · 쓰는 중 " + fmt(d) + "자" : "") + ((d ? d : n) >= GOAL ? ' · <span class="no">정리로 넘길 수 있음</span>' : "");
-    if(m.src){ var sb = document.createElement("b"); sb.className = "wk"; sb.textContent = srcLine(m.src); sb.title = "서가에서 온 글감 — 400자로 키워 정리로 넘기면 메모함에서 출처가 따라갑니다"; st.insertBefore(document.createTextNode(" · "), st.firstChild); st.insertBefore(sb, st.firstChild); }
+    if(m.src){ var sb = document.createElement("b"); sb.className = "wk"; sb.textContent = srcLine(m.src); sb.title = m.src.kind === "quote" ? "서가에서 온 모델 문장 — 「모델로 저장」을 누르면 메모함의 모델로 바로 갑니다(키우고 싶으면 400자 화면에서 엽니다)" : "서가에서 온 아이디어 — 400자로 키워 정리로 넘기면 메모함에서 출처가 따라갑니다"; st.insertBefore(document.createTextNode(" · "), st.firstChild); st.insertBefore(sb, st.firstChild); }
     if(m.work){ var wk = st.querySelector(".wk"); wk.textContent = m.work.name || "작품"; wk.title = "타이핑의 '" + (m.work.name || "") + "'에서 온 쓸 거리 — 정리에서 조사한 뒤 그 작품의 새 원고로 돌아갑니다" + (m.ms && m.ms.title ? " · 적은 원고: " + m.ms.title : ""); }
     if(!m.src && twLine(m)){ var tb = document.createElement("b"); tb.className = "tw"; tb.style.fontWeight = "600"; tb.textContent = twLine(m); tb.title = "타자기의 프리라이팅에서 건진 문장"; st.insertBefore(document.createTextNode(" · "), st.firstChild); st.insertBefore(tb, st.firstChild); }
+    if(m.src && m.src.kind === "quote"){   /* 모델 문장 — 400자로 키우지 않고 메모함의 모델로(2026년 12월 4일) */
+      var mk = el("button", "act", mbBusy === m.id ? "저장하는 중…" : "모델로 저장"); mk.type = "button"; mk.disabled = !!mbBusy;
+      mk.title = "400자로 키우지 않고 writerKYS 메모함의 「모델」(model 폴더)에 바로 넣습니다 · 출처가 따라갑니다 · 이 맥의 메모함 서버가 켜져 있어야 합니다";
+      mk.style.color = "var(--meok)"; mk.style.marginRight = ".8rem";
+      mk.onclick = function(){ saveModel(m); };
+      r.appendChild(o); r.appendChild(st); r.appendChild(el("span", "st when", dayText(m.at || m.baseAt || Date.now()))); r.appendChild(mk);
+    }
     var del = el("button", "act", "지우기"); del.type = "button"; del.title = "이 글감을 인박스에서 지웁니다";
     del.onclick = function(){
       if(!confirm("이 글감을 지울까요? 쓰던 글도 함께 사라집니다.\n\n" + firstLine(m.base || m.seed).slice(0, 60))) return;
@@ -795,7 +838,8 @@ function renderList(){
       S.gone[m.id] = { at:Date.now(), d:1 }; delete SNAP[m.id];   /* 지운 표시 — 다른 기기에서도 지워지게 올린다 */
       save(); flushSoon(); renderList(); renderHead();
     };
-    r.appendChild(o); r.appendChild(st); r.appendChild(el("span", "st when", dayText(m.at || m.baseAt || Date.now()))); r.appendChild(del);
+    if(!r.firstChild){ r.appendChild(o); r.appendChild(st); r.appendChild(el("span", "st when", dayText(m.at || m.baseAt || Date.now()))); }
+    r.appendChild(del);
     w.appendChild(r);
   });
 }
