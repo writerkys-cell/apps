@@ -90,6 +90,12 @@
   .sent-body { padding-left: 20px; margin: 4px 0 24px; }
   .data-actions { display: flex; gap: 32px; }
   .empty { font-size: 13px; color: #d8d8d3; padding: 8px 0; }
+  .sync-msg { font-size: 14px; color: #6f6f6a; }
+  .sync-msg.bad { color: #9b2c25; }
+  .sync-sql { display: none; margin-top: 14px; }
+  .sync-sql.open { display: block; }
+  .sync-sql pre { font-size: 12px; line-height: 1.5; background: #f4f4f0; border: 1px solid #e8e8e4; padding: 12px; overflow-x: auto; white-space: pre; }
+  .sync-sql .txt-btn { margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -129,6 +135,16 @@
     </header>
 
     <div class="setting-block">
+      <div class="setting-label">기기 맞추기</div>
+      <p class="sync-msg" id="sync-msg"></p>
+      <div class="data-actions"><button class="txt-btn" onclick="syncNow(true)">지금 맞추기</button></div>
+      <div class="sync-sql" id="sync-sql">
+        <pre id="sync-sql-text"></pre>
+        <button class="txt-btn" onclick="copySql()">SQL 복사</button>
+      </div>
+    </div>
+
+    <div class="setting-block">
       <div class="setting-label">데이터</div>
       <div class="data-actions">
         <button class="txt-btn" onclick="exportData()">파일로 저장</button>
@@ -158,16 +174,42 @@
 const CATS = ['씨앗 뿌리기', '내면정화', '새로운 말', '새로운 생활'];
 const KEY = 'mirae-gieok-v1';
 
+/* 기기 맞추기(2026-12-04, 작가가 정함)
+   이 기기: mirae-gieok-v1 { v:2, sentences:[{id, cat, text, at(넣은 때), u(고친 때)}], off:{id:지운 때}, bags:{갈래:[id…]} }
+   기기끼리: 미래 수파베이스의 표 madang(마당 포스트잇과 같은 표), id 'mirae'의 data = { v:2, s:{id:{c, t, at, u}}, off }.
+   문장마다 늦게 고친 쪽이 이기고, 지운 때가 고친 때보다 늦으면 지워진 것. 같은 갈래에 같은 글이 둘이면 하나만 남긴다.
+   bags(뽑는 순서)는 기기마다 따로 — 올리지 않는다. 열쇠는 파일에 없다: 마당의 열쇠 꾸러미(madang.keys의 미래)를 읽는다. */
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
 let state = load();
 
 function load() {
+  let st = null;
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) st = JSON.parse(raw);
   } catch (e) {}
-  return { sentences: [], bags: {}, nextId: 1 };
+  if (!st || !Array.isArray(st.sentences)) st = { v: 2, sentences: [], bags: {}, off: {} };
+  if (!st.off) st.off = {};
+  if (!st.bags) st.bags = {};
+  if (st.v !== 2) {   // 옛 번호(1, 2, 3…)는 기기마다 겹치므로 겹치지 않는 번호로 바꾼다. 처음 한 번만
+    const map = {};
+    st.sentences = st.sentences.map((x, i) => { const id = newId() + i; map[x.id] = id; return { id, cat: x.cat, text: x.text, at: i + 1, u: 1 }; });
+    Object.keys(st.bags).forEach(c => { st.bags[c] = (st.bags[c] || []).map(id => map[id]).filter(Boolean); });
+    st.v = 2; delete st.nextId;
+    try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {}
+  }
+  return st;
 }
-function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+  syncSoon();
+}
+function touch(s) { s.u = Date.now(); }
+function removeId(id) {
+  state.sentences = state.sentences.filter(s => s.id !== id);
+  state.off[id] = Date.now();
+}
 
 function catSentences(cat) { return state.sentences.filter(s => s.cat === cat); }
 function shuffle(a) {
@@ -226,8 +268,8 @@ function addOne(i, cat) {
   renderHome();
 }
 function insertSentence(cat, text) {
-  const id = state.nextId++;
-  state.sentences.push({ id, cat, text });
+  const id = newId(), now = Date.now();
+  state.sentences.push({ id, cat, text, at: now, u: now });
   const bag = state.bags[cat];
   if (bag && bag.length) bag.splice(Math.floor(Math.random() * (bag.length + 1)), 0, id);
 }
@@ -260,6 +302,7 @@ function showRound() {
   sess.currentId = id;
   sess.round++;
   const s = state.sentences.find(x => x.id === id);
+  if (!s) { save(); showRound(); return; }   // 다른 기기에서 지워진 문장
   document.getElementById('sess-prog').textContent = sess.round + ' / ' + ROUNDS;
   document.getElementById('sess-original').textContent = s.text;
   const input = document.getElementById('sess-input');
@@ -273,14 +316,14 @@ function nextRound() {
   const typed = input.value.trim();
   if (!typed) { input.focus(); return; }
   const s = state.sentences.find(x => x.id === sess.currentId);
-  if (s) s.text = typed;
+  if (s && s.text !== typed) { s.text = typed; touch(s); }
   save();
   if (sess.round >= ROUNDS) endSession();
   else showRound();
 }
 
 function deleteCurrent() {
-  state.sentences = state.sentences.filter(s => s.id !== sess.currentId);
+  removeId(sess.currentId);
   save();
   if (!catSentences(sess.cat).length) { endSession(); return; }
   sess.round--;
@@ -310,7 +353,7 @@ function renderSentLists() {
       ? items.map(s => `
           <div class="sent-item">
             <span>${escapeHtml(s.text)}</span>
-            <button class="sent-del" onclick="delSentence(${s.id})">×</button>
+            <button class="sent-del" onclick="delSentence('${s.id}')">×</button>
           </div>`).join('')
       : '<div class="empty">—</div>';
     return `
@@ -334,7 +377,7 @@ function bulkAdd() {
   renderSentLists();
 }
 function delSentence(id) {
-  state.sentences = state.sentences.filter(s => s.id !== id);
+  removeId(id);
   save();
   renderSentLists();
 }
@@ -355,12 +398,17 @@ document.getElementById('import-file').addEventListener('change', e => {
     try {
       const data = JSON.parse(reader.result);
       if (!Array.isArray(data.sentences)) throw new Error();
-      state = {
-        sentences: data.sentences,
-        bags: data.bags || {},
-        nextId: data.nextId || Math.max(0, ...data.sentences.map(s => s.id)) + 1
-      };
+      // 기기 맞추기 뒤로는 바꿔치지 않고 더한다. 이미 있는 글(같은 갈래, 같은 글)은 건너뛴다
+      const have = new Set(state.sentences.map(s => s.cat + '\u0000' + s.text));
+      let n = 0;
+      data.sentences.forEach(x => {
+        if (!x || !CATS.includes(x.cat) || typeof x.text !== 'string' || !x.text.trim()) return;
+        const k = x.cat + '\u0000' + x.text;
+        if (have.has(k)) return;
+        have.add(k); insertSentence(x.cat, x.text); n++;
+      });
       save();
+      alert(n + '개 문장을 더했습니다.');
       renderSettings();
     } catch (err) {
       alert('파일을 읽을 수 없습니다.');
@@ -376,7 +424,130 @@ function escapeHtml(t) {
   return d.innerHTML;
 }
 
+/* ---------- 기기 맞추기 ---------- */
+const ROW = 'mirae';
+const DEV = (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) ? 'ios' : 'mac';
+const SQL = `create table if not exists madang (
+  id text primary key,
+  data jsonb not null,
+  device text,
+  updated_at timestamptz not null default now()
+);
+alter table madang enable row level security;
+drop policy if exists "anon read"  on madang;
+drop policy if exists "anon write" on madang;
+drop policy if exists "anon edit"  on madang;
+create policy "anon read"  on madang for select using (true);
+create policy "anon write" on madang for insert with check (true);
+create policy "anon edit"  on madang for update using (true) with check (true);`;
+
+function lsJson(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
+function lsStr(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+function sbKeys() {   // 마당의 열쇠 꾸러미(미래)가 먼저, 없으면 다른 앱이 쓰는 미래 열쇠
+  const mk = lsJson('madang.keys');
+  const c = [mk && mk.mr, lsJson('bangjeom.cfg'), lsJson('seoga.sb'), (lsJson('sijak.cfg') || {}).mr, { url: lsStr('mirae.url'), key: lsStr('mirae.key') }]
+    .find(x => x && x.url && x.key);
+  return c ? { url: String(c.url).trim().replace(/\/+$/, ''), key: String(c.key).trim() } : null;
+}
+
+function toWire(st) {
+  const s = {};
+  st.sentences.forEach(x => { s[x.id] = { c: x.cat, t: x.text, at: x.at || 0, u: x.u || 0 }; });
+  return { v: 2, s, off: st.off || {} };
+}
+const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, kk) => (o[kk] = x[kk], o), {}) : x);
+
+function mergeWire(a, b) {
+  if (!b || !b.s) return a;
+  const s = {}, off = {}, A = { n: a.s || {}, o: a.off || {} }, B = { n: b.s || {}, o: b.off || {} };
+  new Set([A, B].flatMap(x => Object.keys(x.n).concat(Object.keys(x.o)))).forEach(id => {
+    const na = A.n[id], nb = B.n[id], n = !na ? nb : !nb ? na : ((+nb.u || 0) > (+na.u || 0) ? nb : na);
+    const of = Math.max(+A.o[id] || 0, +B.o[id] || 0);
+    if (n && CATS.includes(n.c) && (+n.u || 0) > of) s[id] = n; else if (of) off[id] = of;
+  });
+  // 같은 갈래에 같은 글이 둘이면(처음 합칠 때 생긴다) 먼저 넣은 하나만
+  const seen = {};
+  Object.keys(s).sort((x, y) => (s[x].at - s[y].at) || (x < y ? -1 : 1)).forEach(id => {
+    const k = s[id].c + '\u0000' + s[id].t;
+    if (seen[k]) { off[id] = Math.max(+s[id].u || 0, Date.now()) ; delete s[id]; } else seen[k] = id;
+  });
+  const cut = Date.now() - 60 * 86400000;   // 지운 표시는 두 달 지나면 걷는다
+  Object.keys(off).forEach(id => { if (off[id] < cut) delete off[id]; });
+  return { v: 2, s, off };
+}
+function fromWire(w) {
+  state.sentences = Object.keys(w.s)
+    .map(id => ({ id, cat: w.s[id].c, text: w.s[id].t, at: w.s[id].at || 0, u: w.s[id].u || 0 }))
+    .sort((x, y) => (x.at - y.at) || (x.id < y.id ? -1 : 1));
+  state.off = w.off;
+}
+
+let syncT = null, syncBusy = false, syncAgain = false, syncState = { msg: '', bad: false, table: false, at: 0 };
+function syncSoon() { clearTimeout(syncT); syncT = setTimeout(syncNow, 1200); }
+function typingHome() { const a = document.activeElement; return !!(a && a.tagName === 'TEXTAREA' && a.closest('#view-home')); }
+function redraw() {
+  const v = document.querySelector('.view.active');
+  if (!v) return;
+  if (v.id === 'view-home' && !typingHome() && !document.querySelector('.add-area.open')) renderHome();
+  if (v.id === 'view-settings') renderSentLists();
+}
+async function syncNow(byHand) {
+  const K = sbKeys();
+  if (!K) { syncState = { msg: '이 기기에만 저장합니다. 마당의 열쇠 꾸러미에 미래 열쇠를 넣으면 기기끼리 맞춥니다.', bad: false, table: false, at: 0 }; drawSync(); return; }
+  if (syncBusy) { syncAgain = true; return; }
+  syncBusy = true;
+  if (byHand) { syncState.msg = '맞추는 중…'; drawSync(); }
+  try {
+    const h = { apikey: K.key, Authorization: 'Bearer ' + K.key };
+    const r = await fetch(K.url + '/rest/v1/madang?select=data&id=eq.' + ROW, { headers: h, cache: 'no-store' });
+    if (!r.ok) {
+      syncState = r.status === 404
+        ? { msg: '수파베이스에 표가 아직 없습니다. 아래 SQL을 미래 프로젝트의 SQL Editor에서 한 번 실행해 주세요. 그때까지는 이 기기에만 저장합니다.', bad: true, table: true, at: 0 }
+        : { msg: '맞추지 못했습니다 (HTTP ' + r.status + '). 이 기기에는 저장되어 있습니다.', bad: true, table: false, at: 0 };
+      return;
+    }
+    const rows = await r.json(), remote = (rows && rows[0] && rows[0].data) || null;
+    const local = toWire(state), m = mergeWire(local, remote || { s: {} }), after = canon(m);
+    if (after !== canon(local)) { fromWire(m); try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} redraw(); }
+    if (!remote || canon(remote) !== after) {
+      const p = await fetch(K.url + '/rest/v1/madang', {
+        method: 'POST',
+        headers: { ...h, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({ id: ROW, data: m, device: DEV, updated_at: new Date().toISOString() })
+      });
+      if (!p.ok) { syncState = { msg: '올리지 못했습니다 (HTTP ' + p.status + '). 이 기기에는 저장되어 있습니다.', bad: true, table: false, at: 0 }; return; }
+    }
+    syncState = { msg: '', bad: false, table: false, at: Date.now() };
+  } catch (e) {
+    syncState = { msg: '인터넷에 닿지 않아 맞추지 못했습니다. 이 기기에는 저장되어 있습니다.', bad: true, table: false, at: 0 };
+  } finally {
+    syncBusy = false; drawSync();
+    if (syncAgain) { syncAgain = false; syncSoon(); }
+  }
+}
+function drawSync() {
+  const el = document.getElementById('sync-msg');
+  if (!el) return;
+  let t = syncState.msg;
+  if (!t && syncState.at) {
+    const d = new Date(syncState.at);
+    t = '기기끼리 맞추었습니다 · ' + d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+  el.textContent = t;
+  el.classList.toggle('bad', !!syncState.bad);
+  document.getElementById('sync-sql').classList.toggle('open', !!syncState.table);
+}
+function copySql() {
+  try { navigator.clipboard.writeText(SQL).then(() => alert('SQL을 복사했습니다.'), () => alert('복사하지 못했습니다. 글을 골라 복사해 주세요.')); }
+  catch (e) { alert('복사하지 못했습니다. 글을 골라 복사해 주세요.'); }
+}
+document.getElementById('sync-sql-text').textContent = SQL;
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
+setInterval(() => { if (document.visibilityState === 'visible') syncNow(); }, 60000);
+
 renderHome();
+drawSync();
+syncNow();
 </script>
 </body>
 </html>
