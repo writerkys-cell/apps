@@ -371,6 +371,52 @@ function save(){
   queueSync();
 }
 function touch(b){ b.updated=new Date().toISOString(); }
+/* 방점으로(2026년 12월 4일, 작가가 정함) — 책을 펼친 칸 · 읽기 탭의 읽기 대기 칸의 「방점으로」. 방점에 그 책을 건 「읽기」 태그의 새 일을 만든다.
+   미래 프로젝트의 bangjeom_act에 kind 'add' 쪽지(사이의 「할일로 넣기」와 같은 길): target = 새 일의 id, text = {"t":제목,"k":"read","b":책 id}.
+   방점이 열릴 때 받는다 — 그 책을 건 끝내지 않은 읽기 일이 이미 있으면 새로 만들지 않는다. 대출증은 방점의 읽기 일을 읽으니 거기에 뜬다.
+   읽기 대기가 아닌 책(자료 · 미정 · 증정본 …)은 읽을 책의 맨 뒤로 옮긴다(견주기를 띄우지 않는다 — 서가가 #읽기=로 펼칠 수 있게). 읽은 책(베스트)은 옮기지 않는다(다시 읽기).
+   한 쪽이라도 적으면 읽는 중이 된다(원래 규칙: 쪽 > 0). 책에 bjAt(보낸 날)을 남긴다. 연결: seoga.sb(미래), 목록 이름은 같은 저장소의 bangjeom.cfg → 없으면 'bangjeom'.
+   보내지 못한 쪽지는 seoga.bjOut에 남겨 두었다가 다시 보낸다(연결 · 화면 돌아옴 · 다음 보냄) */
+const BJOUT='seoga.bjOut';
+function bjList(){ try{ const c=JSON.parse(localStorage.getItem('bangjeom.cfg')||'null'); if(c&&c.list) return String(c.list).trim()||'bangjeom'; }catch(e){} return 'bangjeom'; }
+let bjBusy=false;
+async function bjFlush(){
+  let q=[]; try{ q=JSON.parse(localStorage.getItem(BJOUT)||'[]')||[]; }catch(e){ q=[]; }
+  if(bjBusy||!q.length||!sbCfg.url||!sbCfg.key) return q.length;
+  bjBusy=true;
+  try{
+    while(q.length){
+      const x=q[0];
+      const r=await fetch(String(sbCfg.url).replace(/\/+$/,'')+'/rest/v1/bangjeom_act',{method:'POST',headers:{apikey:sbCfg.key,Authorization:'Bearer '+sbCfg.key,'Content-Type':'application/json',Prefer:'return=minimal'},
+        body:JSON.stringify({list:x.list,kind:'add',target:x.target,text:x.text,device:'seoga'})});
+      if(!r.ok) break;
+      q.shift(); localStorage.setItem(BJOUT,JSON.stringify(q));
+    }
+  }catch(e){ /* 다음에 */ }
+  finally{ bjBusy=false; }
+  return q.length;
+}
+async function toBang(id){
+  const b=book(id); if(!b) return;
+  if(!sbCfg.url||!sbCfg.key){ toast('서가가 미래 프로젝트에 이어져 있지 않습니다 · 설정에서 연결하거나 마당의 열쇠로 넣어 주세요'); return; }
+  if(b.bjAt&&!confirm(`‘${b.title}’은 ${mdLabel(b.bjAt)}에 방점으로 보냈습니다. 또 보낼까요? (방점에 이 책의 읽기 일이 남아 있으면 새로 만들지 않습니다)`)) return;
+  let moved=false;
+  if(b.category!=='next'&&b.category!=='best'&&!isReading(b)){
+    removeFromOrder(id); b.category='next'; b.ref=false; if(b.keep) b.keep=false; S.order.next.push(id); moved=true;
+  }
+  if(b.category==='best'&&!isReading(b)) b.reread=true;   // 다시 읽기 — 읽기 대기 맨 위에(rereadBooks)
+  b.bjAt=today(); touch(b); save();
+  const tid='sg'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  let q=[]; try{ q=JSON.parse(localStorage.getItem(BJOUT)||'[]')||[]; }catch(e){ q=[]; }
+  q.push({list:bjList(),target:tid,text:JSON.stringify({t:b.title,k:'read',b:b.id})});
+  try{ localStorage.setItem(BJOUT,JSON.stringify(q)); }catch(e){}
+  const left=await bjFlush();
+  toast((left?'방점에 보낼 쪽지를 남겼습니다 · 연결되면 보냅니다':'방점에 읽기 일로 보냈습니다 · 방점이 열리면 들어가고 대출증에 뜹니다')+(moved?' · 읽을 책의 맨 뒤로 옮겼습니다':b.reread?' · 읽기 대기 맨 위에 다시 읽기로 놓았습니다':''));
+  render();
+}
+window.addEventListener('online',()=>{ bjFlush(); });
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') bjFlush(); });
+setTimeout(()=>{ bjFlush(); },2000);
 /* 하루는 자정에 바뀐다(2026년 11월 15일부터, 전에는 새벽 4시. 시작·보태기·달리기·방점과 같게). 상수로 빼지 말 것: today()가 파일 앞부분에서 먼저 불린다. */
 function dayDate(t){ const d=new Date(t==null?Date.now():t); return d; }
 function dayOf(t){ const d=dayDate(t); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
@@ -769,16 +815,14 @@ function vAdd(){
       <button class="primary" onclick="addSave()">담기</button>
       <button class="ghost" onclick="addSave(true)">담고 이어서 한 권 더</button>
       <button class="linkish" onclick="draft.step=2;render()">뒤로</button></div>`;
-  /* 읽을 책은 자리 없이 담는다(2026년 11월 19일). 자리는 읽고 나서 남기기로 할 때 정한다. */
-  if(noLoc) return `<div style="max-width:560px">${summary()}${step2}
-    <div class="hint" style="margin-top:18px">읽을 책은 자리 없이 담습니다. 자리는 읽고 나서 남기기로 할 때 정합니다.</div>${saveBtns}</div>`;
+  /* 읽을 책은 자리 없이 담았다(2026년 11월 19일). 2026년 12월 4일(작가가 정함)부터 읽을 책도 자리를 적을 수 있다 — 읽으려 할 때 빨리 찾으려고. 비워도 담긴다 */
   const rec=recentLocations();
   const step3=`<hr class="hr"><h2 class="sec">셋째 · 자리</h2>
     <div class="field"><label>서가 위치</label>
       <input type="text" id="f-loc" value="${esc(d.location)}" placeholder="예: A-3">
       <div class="sugg" id="f-loc-sugg"></div>
       ${rec.length?`<div class="recent">${rec.map(l=>`<button onclick="setLoc(this.textContent)">${esc(l)}</button>`).join('')}</div>`:''}
-      <div class="hint">${d.borrowed?'빌린 책을 집에서 두는 곳입니다. 비워도 됩니다.':'남기기로 한 책을 꽂을 서가와 칸입니다. 비워두면 <b>자리 없는 책</b>으로 담깁니다.'}</div></div>
+      <div class="hint">${d.borrowed?'빌린 책을 집에서 두는 곳입니다. 비워도 됩니다.':noLoc?'읽을 책을 꽂아 둔 서가와 칸입니다. 읽으려 할 때 바로 찾습니다. 비워도 담깁니다.':'남기기로 한 책을 꽂을 서가와 칸입니다. 비워두면 <b>자리 없는 책</b>으로 담깁니다.'}</div></div>
     ${saveBtns}`;
   return `<div style="max-width:560px">${summary()}${step2}${step3}</div>`;
 }
@@ -849,7 +893,7 @@ function addSave(again,readIt){
   if(!d.title.trim()||d.category===null){ toast('제목과 분류가 필요합니다'); return; }
   const now=new Date().toISOString();
   const b={id:uid(),title:d.title.trim(),author:d.author.trim(),publisher:d.publisher.trim(),
-    category:d.category,ref:!!d.ref&&!d.category,gift:d.gift,received:d.gift?(d.received||today()):'',location:(d.category==='next'&&!d.borrowed)?'':d.location.trim(),
+    category:d.category,ref:!!d.ref&&!d.category,gift:d.gift,received:d.gift?(d.received||today()):'',location:d.location.trim(),
     borrowed:!!d.borrowed,library:d.borrowed?d.library.trim():'',due:d.borrowed?(d.due||''):'',returnedAt:'',
     discarded:false,toDiscard:false,discardedAt:'',page:0,pageAt:'',total:Math.max(0,parseInt(d.total,10)||0),added:now,updated:now,note:''};
   S.books.push(b);
@@ -1108,6 +1152,7 @@ function detailHTML(b){
       <button onclick="askPage('${b.id}')">${b.page?'쪽 고치기':'쪽 적기'}</button>
       ${b.category!=='best'?`<button onclick="moveTo('${b.id}','best')">읽은 책으로</button>`:''}
       ${b.category!=='next'?`<button onclick="moveTo('${b.id}','next')">읽을 책으로</button>`:''}
+      ${!b.borrowed||borrowedNow(b)?`<button onclick="toBang('${b.id}')" title="방점에 이 책을 건 읽기 일을 만듭니다 · 대출증에 뜹니다">방점으로${b.bjAt?' · '+esc(mdLabel(b.bjAt))+' 보냄':''}</button>`:''}
       ${b.category?`<button onclick="moveTo('${b.id}','')">분류 미루기</button>`:''}
       ${borrowedNow(b)&&b.category==='best'?`<button onclick="returnBook('${b.id}')">반납했다</button>`:''}
       ${b.borrowed?`<button onclick="unBorrow('${b.id}')">빌린 책 표시 떼기</button>`:`<button class="gift" onclick="toggleGiftOn('${b.id}')">${b.gift?'증정본 표시 떼기':'증정본으로 표시'}</button>`}
@@ -1582,7 +1627,7 @@ function closeOut(b,kind){
   let x=R.reads.find(r=>r.kind==='page'&&r.bookId===b.id&&r.date===d&&!r.end&&!r.gone);
   if(!x){ x={id:'pg-'+b.id+'-'+d+'-'+uid(),kind:'page',bookId:b.id,title:b.title,date:d,from:b.page||0,page:b.page||0}; R.reads.push(x); }
   x.end=kind; x.at=now; x.updated=now;
-  b.page=0; b.pageAt=''; touch(b);
+  b.page=0; b.pageAt=''; if(b.reread) delete b.reread; touch(b);
 }
 function dayPages(){ const m=new Map();
   R.reads.forEach(x=>{ if(x.gone||!x.date) return; let d;
@@ -1602,7 +1647,11 @@ function lastActs(){ const m=new Map();
 function readingBooks(){ const m=lastActs(), k=b=>m.get(b.id)||b.pageAt||'';
   return S.books.filter(isReading).sort((a,z)=>k(z).localeCompare(k(a))||a.title.localeCompare(z.title,'ko')); }
 /* 읽기 대기: 읽을 책 가운데 아직 쪽이 없는 책. 읽고 싶은 책 견주기의 순위대로. */
-function waitBooks(){ return ordered('next').filter(b=>!(b.page>0)&&!isRef(b)); }
+/* 다시 읽기(2026년 12월 4일, 작가가 정함) — 「방점으로」 보낸 읽은 책(베스트)은 첫 쪽을 적기 전까지 읽기 대기의 맨 위에 「다시 읽기」로 보인다(b.reread).
+   방점의 읽기 일을 눌러도(#읽기=) 서가가 펼칠 수 있게. 첫 쪽을 적으면 읽는 중으로, 완독 · 그만 읽기(closeOut)에서 표시를 뗀다. 견주기 · 베스트 순위는 건드리지 않는다 */
+function rereadBooks(){ return S.books.filter(b=>b&&b.reread&&b.category==='best'&&!(b.page>0)&&!b.jar&&!b.discarded&&!b.held&&!b.binAt); }
+function waitBooks(){ return rereadBooks().concat(ordered('next').filter(b=>!(b.page>0)&&!isRef(b))); }
+function stopReread(id){ const b=book(id); if(!b) return; delete b.reread; touch(b); save(); if(readOpen===id) readOpen=null; toast('다시 읽기에서 뺐습니다 · 방점의 읽기 일은 방점에서 지우세요'); render(); }
 
 let readOpen=null, readScan=null, readQuote=false, waitShown=20, leaveAsk=null; /* leaveAsk: 완독·그만 읽기 시트 {id, kind:'done'|'quit', step:'ask'|'loc'|'ref'} */
 function vRead(){
@@ -1621,7 +1670,7 @@ function vRead(){
 }
 function readLI(b,reading){
   const open=readOpen===b.id;
-  return `<li onclick="toggleRead('${b.id}')"><span>${esc(b.title)}</span>${reading?`<span class="m">${b.page}쪽</span>`:''}</li>${open?readPanel(b,reading):''}`;
+  return `<li onclick="toggleRead('${b.id}')"><span>${esc(b.title)}${!reading&&b.reread?' <span class="badge b-read">다시 읽기</span>':''}</span>${reading?`<span class="m">${b.page}쪽</span>`:''}</li>${open?readPanel(b,reading):''}`;
 }
 function readScanWanted(b){ return readScan===null? !!(b&&borrowedNow(b)) : readScan; }
 function readPanel(b,reading){
@@ -1637,7 +1686,8 @@ function readPanel(b,reading){
         <span class="twobtn"><button class="linkish" onclick="readAddMark('${b.id}',true)" title="책에 적고, 같은 글을 다리로도 보냅니다. 다리에서 400자 이상으로 키우고 정리에서 조사한 뒤 메모함으로 갑니다">적고 다리로</button>
         <button class="ghost" style="padding:7px 16px" onclick="readAddMark('${b.id}')">적기</button></span></div>
       <div class="markscan"><button class="toggle${readScanWanted(b)?' on':''}" onclick="toggleReadScan('${b.id}')"><span class="box"></span>이 쪽을 스캔한다${borrowedNow(b)?' · 빌린 책':''}</button></div></div>
-    ${reading?`<div class="acts"><button onclick="finishRead('${b.id}')">완독</button><button onclick="quitRead('${b.id}')">그만 읽기</button></div>`:''}
+    ${reading?`<div class="acts"><button onclick="finishRead('${b.id}')">완독</button><button onclick="quitRead('${b.id}')">그만 읽기</button></div>`
+      :`<div class="acts"><button onclick="toBang('${b.id}')" title="방점에 이 책을 건 읽기 일을 만듭니다 · 대출증에 뜹니다 · 한 쪽이라도 적으면 읽는 중이 됩니다">방점으로${b.bjAt?' · '+esc(mdLabel(b.bjAt))+' 보냄':''}</button>${b.reread?`<button onclick="stopReread('${b.id}')">다시 읽기 그만</button>`:''}${b.location?`<span class="m" style="margin-left:8px">자리 ${esc(b.location)}</span>`:''}</div>`}
   </li>`;
 }
 function toggleRead(id){ readOpen=readOpen===id?null:id; readScan=null; readQuote=false; render(); }

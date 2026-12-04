@@ -169,12 +169,14 @@ async function load(){
     const books=bk.map(r=>r.data).filter(b=>b&&!b.purged&&!b.jar&&!b.discarded&&!b.held&&!b.binAt);
     const last=new Map();
     rd.forEach(r=>{ const x=r.data; if(!x||x.gone||!(x.kind==='page'||x.kind==='mark'||x.kind==='scan')) return; const t=x.at||''; if(t>(last.get(x.bookId)||'')) last.set(x.bookId,t); });
-    const slim=b=>({id:b.id,title:b.title||'',author:b.author||'',page:b.page||0,total:b.total||0,lent:!!b.borrowed&&!b.returnedAt,last:last.get(b.id)||b.pageAt||''});
+    const slim=b=>({id:b.id,title:b.title||'',author:b.author||'',page:b.page||0,total:b.total||0,lent:!!b.borrowed&&!b.returnedAt,last:last.get(b.id)||b.pageAt||'',...(b.reread?{reread:true}:{})});
     const reading=books.filter(b=>b.page>0).map(slim).sort((a,z)=>z.last.localeCompare(a.last)||a.title.localeCompare(z.title,'ko'));
     const ord=((mt&&mt[0]&&mt[0].data&&mt[0].data.next)||[]), by=new Map(books.map(b=>[b.id,b]));
     /* 순위에 아직 없는 읽을 책(이 앱에서 막 담은 책)은 맨 아래에 붙인다 — 서가의 reconcile과 같다 */
     const inOrd=new Set(ord), tail=books.filter(b=>b.category==='next'&&!inOrd.has(b.id)).sort((a,z)=>(a.added||'').localeCompare(z.added||''));
-    const wait=ord.map(id=>by.get(id)).concat(tail).filter(b=>b&&b.category==='next'&&!(b.page>0)&&!b.keep&&!b.ref).map(slim);
+    /* 다시 읽기(2026년 12월 4일) — 서가에서 「방점으로」 보낸 베스트 책(reread)은 첫 쪽을 적기 전까지 읽기 대기 맨 위(서가의 rereadBooks와 같다). 대출증에서 눌러도 펼쳐진다 */
+    const rr=books.filter(b=>b.reread&&b.category==='best'&&!(b.page>0));
+    const wait=rr.concat(ord.map(id=>by.get(id)).concat(tail).filter(b=>b&&b.category==='next'&&!(b.page>0)&&!b.keep&&!b.ref)).map(slim);
     const titles=bk.map(r=>r.data).filter(b=>b&&!b.purged&&!b.jar&&b.title).map(b=>({t:b.title.trim(),s:b.discarded?'폐기함':b.held?'보류':b.category==='best'?'베스트':b.category==='next'?'읽을 책':'미정'}));
     C={reading,wait,titles,at:new Date().toISOString()}; lsSet(CACHEKEY,C);
     setState('on');
@@ -218,6 +220,7 @@ function render(){
   if(setup||!cfg.url||!cfg.key){ el.innerHTML=setupHTML(); return; }
   el.innerHTML=view==='add'&&draft?addHTML():view==='book'&&cur?bookHTML():listHTML();
   setState(state);
+  if(focusPg&&view==='book'){ focusPg=false; setTimeout(()=>{ const i=document.getElementById('pg'); if(i){ try{ i.focus(); i.select(); }catch(e){} } },80); }
 }
 function setupHTML(){
   return `<p class="note" style="margin-top:0">서가 설정에 넣은 Supabase 주소와 anon 키를 넣으면 읽는 책을 받아옵니다. 이 기기에만 저장됩니다.</p>
@@ -230,7 +233,7 @@ function saveCfg(){
   if(!/^https?:\/\/\S+$/.test(u)||!k){ toast('주소와 키를 모두 넣어주세요'); return; }
   cfg={url:u,key:k}; lsSet(SBKEY,cfg); setup=false; render(); load();
 }
-function li(b,reading){ return `<li onclick="openBook('${b.id}')"><span>${esc(b.title)}</span>${reading?`<span class="m">${b.page}쪽</span>`:''}</li>`; }
+function li(b,reading){ return `<li onclick="openBook('${b.id}')"><span>${esc(b.title)}${!reading&&b.reread?' <small style="color:var(--seal)">다시 읽기</small>':''}</span>${reading?`<span class="m">${b.page}쪽</span>`:''}</li>`; }
 function listHTML(){
   const r=C.reading, w=C.wait;
   return `<section><h2 class="sec"><span class="dot"></span>읽는 중${r.length?' · '+r.length+'권':''}</h2>
@@ -319,7 +322,7 @@ function back(){ view='list'; cur=null; render(); window.scrollTo(0,0); }
    주소 #읽기=<책 id 또는 제목>&돌아갈곳=<같은 폴더의 html>. 서가(seoga.html)의 #읽기=와 같은 이름이다. 읽는 중·읽기 대기에서 id, 없으면 제목(띄어쓰기 무시)으로 찾는다.
    목록을 아직 받지 않았으면 기다렸다가(load 끝) 연다. 돌아갈곳은 이 창의 sessionStorage에 두어 수첩에 다녀와도 「대출증으로」가 남는다. 주소의 해시는 읽은 뒤 지운다 */
 const RETKEY='seoga.phone.ret', RET_LAB={'daechul.html':'대출증으로'};
-let want='';
+let want='', focusPg=false;
 const retTo=()=>{ try{ return sessionStorage.getItem(RETKEY)||''; }catch(e){ return ''; } };
 const retLink=()=>{ const r=retTo(); return r?`<a class="linkish" href="./${esc(r)}">${esc(RET_LAB[r]||'돌아가기')}</a>`:''; };
 function fromHash(){
@@ -334,7 +337,7 @@ function openWant(final){
   if(!want) return false;
   const norm=s=>String(s||'').replace(/\s/g,'').toLowerCase(), all=C.reading.concat(C.wait);
   const b=all.find(x=>x.id===want)||all.find(x=>norm(x.title)===norm(want));
-  if(b){ want=''; cur=b.id; view='book'; scanOn=null; quoteOn=false; return true; }
+  if(b){ want=''; cur=b.id; view='book'; scanOn=null; quoteOn=false; focusPg=true; return true; }   /* 대출증에서 온 책은 쪽 칸에 커서(2026년 12월 4일) — 아이폰은 자판을 한 번 눌러야 뜰 수 있다 */
   if(final){ toast('읽는 중·읽기 대기에서 이 책을 찾지 못했습니다'); want=''; }
   return false;
 }
