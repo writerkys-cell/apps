@@ -410,7 +410,24 @@ function saveModel(m){
     });
 }
 /* 타자기(typewriter.html)의 '다리로'가 넣은 글감 — 프리라이팅에서 건진 문장. tw.title은 그 종이의 제목 */
-function twLine(m){ return m && m.origin === "typewriter" ? "타자기" + (m.tw && m.tw.title ? " · " + m.tw.title : "") : m && m.origin === "haru" ? "하루의 기록" : ""; }
+function twLine(m){ return m && m.origin === "typewriter" ? "타자기" + (m.tw && m.tw.title ? " · " + m.tw.title : "") : m && m.origin === "haru" ? "하루의 기록 · " + ymd(m.hw || m.at) : ""; }
+/* ---------- 카드 네 칸(2026년 12월 5일, 작가가 정함) ----------
+   writerKYS의 카드는 모두 요약 · 출처 · 코멘트 · 태그. 다리는 정리로 넘길 때 앞의 둘과 태그를 함께 싣는다(정리가 조사를 출처에 붙여 글감통으로 보낸다).
+   요약 = 처음 들어온 글(서가는 적은 요약 src.text, 타이핑 · 하루 · 타자기는 첫 입력 seed). 코멘트 = 다리에서 키운 글.
+   출처 = 서가는 『책』, 지은이, 쪽 / 타이핑은 작품 · 원고 / 하루는 기록한 날 / 타자기는 프리 종이. 태그 = 작품 이름(타이핑 · 타자기의 작품 꼬리표) */
+function ymd(ms){ var d = new Date(+ms || Date.now()); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+function cardSum(m){ return normal(String((m.src && m.src.text) || m.seed || "")).trim(); }
+function cardSrc(m){
+  if(m.src) return srcLabel(m.src) || "밑줄들";
+  var w = m.work && m.work.name ? m.work.name : "";
+  if(m.origin === "taiping") return ["타이핑", w, m.ms && m.ms.title ? "원고 「" + m.ms.title + "」" : ""].filter(Boolean).join(" · ");
+  if(m.origin === "typewriter") return ["타자기", w, m.tw && m.tw.title ? "프리 「" + m.tw.title + "」" : ""].filter(Boolean).join(" · ");
+  if(m.origin === "haru") return "하루 · " + ymd(m.hw || m.at);
+  if(m.origin === "bangjeom") return "방점";
+  if(m.origin === "jeongri") return "정리의 아이디어";
+  return "";
+}
+function cardTags(m){ return m.work && m.work.name ? [String(m.work.name)] : []; }
 function drainIn(){
   var arr = []; try{ arr = JSON.parse(localStorage.getItem(IN_KEY)) || []; }catch(e){}
   if(!Array.isArray(arr) || !arr.length) return 0;
@@ -420,6 +437,7 @@ function drainIn(){
     if(x.id && (itemById(x.id) || S.gone[x.id])) return;
     var at = x.created_at || Date.now();
     var it = { id:x.id || uid(), seed:t, base:t, baseAt:at, draft:"", at:at, origin:x.origin || "" };
+    if(+x.hw) it.hw = +x.hw;   /* 하루의 기록을 적은 때(2026년 12월 5일) — 카드의 출처 「하루 · 날짜」 */
     /* 작품 꼬리표(2026년 11월 25일) — 타이핑의 "아이디어 보내기"가 단 것. {id, name}은 타이핑의 작품, ms는 적은 원고.
        꼬리표가 있으면 정리에서 메모함이 아니라 타이핑의 그 작품으로(새 원고) 돌아간다 */
     if(x.work && x.work.id) it.work = { id:String(x.work.id), name:String(x.work.name || "") };
@@ -758,7 +776,8 @@ function tpToJeongri(){
   arr = arr.filter(function(x){ return x && x.id !== cid; });
   arr.push({ id:cid, title:defTitle(p.t), text:p.t, seed:(m.seed && m.seed !== p.t) ? m.seed : "", left:left, origin:"dari", from:m.id, created_at:m.at || Date.now(), sent_at:Date.now(),
              work: m.work ? { id:m.work.id, name:m.work.name } : null, ms: m.ms ? { id:m.ms.id, title:m.ms.title } : null,
-             src: m.src ? { kind:m.src.kind, title:m.src.title, author:m.src.author, page:m.src.page, text:m.src.text, cmt:m.src.cmt || "" } : null });
+             src: m.src ? { kind:m.src.kind, title:m.src.title, author:m.src.author, page:m.src.page, text:m.src.text, cmt:m.src.cmt || "" } : null,
+             sum:cardSum(m), srcTxt:cardSrc(m), tags:cardTags(m), kind0:m.origin || "" });   /* 카드 네 칸(2026년 12월 5일) — 요약 · 출처 · 태그 */
   try{ localStorage.setItem(OUT_KEY, JSON.stringify(arr)); }
   catch(e){ toast("정리로 보내지 못했습니다 — 저장 공간을 확인하세요", 4000); return; }
   m.sent = p.t; m.draft = ""; delete m.cut;
@@ -1222,7 +1241,7 @@ async function pullHaru(force){
       var o = last[k]; if(S.hr[k] && +S.hr[k] >= +o.at) return;
       S.hr[k] = +o.at; changed = true;
       var t = normal(String(o.t || "")); if(!o.on || !t) return;
-      add.push({ id:"nn" + k, text:t, origin:"haru", created_at:+o.at });
+      add.push({ id:"nn" + k, text:t, origin:"haru", created_at:+o.at, hw:+o.w || 0 });   /* w = 하루에서 그 기록을 적은 때(12월 5일부터 하루가 싣는다) */
     });
     Object.keys(S.hr).forEach(function(k){ if(Date.now() - S.hr[k] > 60*86400000) delete S.hr[k]; });
     if(add.length){ var arr = []; try{ arr = JSON.parse(localStorage.getItem(IN_KEY)) || []; }catch(e){} if(!Array.isArray(arr)) arr = [];

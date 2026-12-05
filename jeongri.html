@@ -279,27 +279,37 @@ function mbGuess(c){const n=c.tag&&c.tag.id?norm(c.tag.name):'';const ts=MB.tags
   return ts.find(t=>t===n)||ts.find(t=>n.includes(t)||t.includes(n))||ts.find(t=>t.split(' ').some(w=>w.length>=2&&!MB_COMMON.includes(w)&&ws.includes(w)))||'';}
 /* 서가에서 온 카드(2026년 12월 4일, 작가가 정함) — 아이디어는 메모함의 「아이디어」(idea), 모델 문장은 「모델」(model)로 시작한다. 보내기 전에 바꿀 수 있다 */
 const mbSrcTag=c=>c&&c.src?(c.src.kind==='quote'?'모델':'아이디어'):'';
-const mbTagOf=c=>c.mbTag!=null?c.mbTag:(mbSrcTag(c)||mbGuess(c));
+const mbTagOf=c=>c.mbTag!=null?c.mbTag:(mbSrcTag(c)||mbGuess(c)||'아이디어');   /* 2026년 12월 5일: 처음 값이 없으면 「아이디어」(writerKYS idea) */
 function mbTagOptions(c){const cur=mbTagOf(c);const ts=(MB.tags||[]).slice();if(cur&&!ts.includes(cur))ts.push(cur);
   return `<option value="" ${cur?'':'selected'}>(미정)</option>`+ts.map(t=>`<option value="${esc(t)}" ${t===cur?'selected':''}>${esc(t)}</option>`).join('');}
 /* 메모함의 내용 — "메모함의 내용" 칸의 글 + 자료 칸의 주소 가운데 그 글에 없는 것 */
 const srcLabel=x=>{if(!x)return '';const a=[];if(x.title)a.push(`『${x.title}』`);if(x.author)a.push(x.author);if(x.page)a.push(x.page+'쪽');return a.join(', ');};
 /* 독서에서 온 카드의 내용 머리 — 밑줄이면 책의 문장, 코멘트면 "출처를 읽고" 한 줄 */
 const srcHead=c=>{const x=c.src;if(!x)return '';const l=srcLabel(x);return x.kind==='quote'?String(x.text||'').trim():(l?l+'을 읽고':'');};
-function mbText(c){let t=[srcHead(c),String(c.note||'').trim()].filter(Boolean).join('\n\n');
+/* 서가에서 적은 코멘트(2026년 12월 4일, 작가가 정함) — 아이디어는 「코멘트」, 모델 문장은 「왜 좋은가」. 내용의 머리 바로 아래에 둔다 */
+const srcCmt=c=>c.src&&c.src.cmt?(c.src.kind==='quote'?'왜 좋은가 — ':'읽으며 적은 코멘트 — ')+c.src.cmt:'';
+/* 카드 네 칸(2026년 12월 5일, 작가가 정함) — 글감통(writerKYS)의 카드는 요약 · 출처 · 코멘트 · 태그.
+   요약 = 처음 들어온 글(다리의 sum, 없으면 서가의 글 · 처음 글감) / 출처 = 다리의 srcTxt(책 · 작품 · 하루의 날짜 · 프리 종이)에 조사를 붙인다:
+   조사 정리 글(c.note)과 자료 칸의 주소는 카드의 「출처 · 조사」 절(research)로 간다 / 코멘트 = 서가에서 적은 한 줄 + 다리에서 키운 본문 /
+   태그 = 작품 이름(다리의 tags, 없으면 작품 꼬리표 c.work). 옛 mbText(내용 = 머리 + 코멘트 + 조사)는 쓰지 않는다 */
+const mbSum=c=>String(c.sum||(c.src&&c.src.text)||c.seed||'').trim();
+const mbSource=c=>norm(c.srcTxt||srcLabel(c.src)||(c.work&&c.work.name?'타이핑 · '+c.work.name:''));
+function mbResearch(c){let t=String(c.note||'').trim();
   const extra=(c.srcs||[]).filter(x=>(x.u||'').trim()&&!t.includes(x.u.trim())).map(x=>`- ${norm(x.n)?norm(x.n)+' ':''}${x.u.trim()}`);
   if(extra.length)t+=(t?'\n\n':'')+'자료\n'+extra.join('\n');return t;}
+const mbComment=c=>[c.src&&c.src.cmt?(c.src.kind==='quote'?'왜 좋은가 — ':'읽으며 적은 코멘트 — ')+c.src.cmt:'',String(c.text||'').trim()].filter(Boolean).join('\n\n');
+const mbTags=c=>(Array.isArray(c.tags)&&c.tags.length)?c.tags.slice():(c.work&&c.work.name?[c.work.name]:[]);
 function paintStart(c){const st=document.getElementById('start-'+c.id);if(st)st.innerHTML=startHtml(c);const nh=document.getElementById('nh-'+c.id);if(nh)nh.innerHTML=noteHdHtml(c);}
 async function mbSend(c){
   if(MB.busy)return;const title=norm(c.title);if(bodyLen(c)<GOAL||!title)return;
   if(c.mb&&!confirm('이 카드는 이미 메모함으로 보냈습니다. 다시 보내면 인박스에 메모가 하나 더 생깁니다. 다시 보낼까요?'))return;
   MB.busy=c.id;MB.err=null;persist(true);paintStart(c);
   try{await mbLoadTags();const tag=mbTagOf(c);
-    const j=await mbFetch('/api/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title,text:mbText(c),source:srcLabel(c.src),comment:String(c.text||'').trim(),project:tag,device:'정리',created:new Date().toISOString()})});
+    const j=await mbFetch('/api/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title,text:mbSum(c),source:mbSource(c),research:mbResearch(c),comment:mbComment(c),tags:mbTags(c),project:tag,device:'정리',created:new Date().toISOString()})});
     const file=(Array.isArray(j.files)&&j.files[0])||'';const now=Date.now();
     c.mb={at:now,file,tag};c.dropped=true;c.sentAt=now;c.dropAt=now;c.why='';delete c.kept;MB.busy='';
     if(ui.open===c.id)ui.open=null;saveCards(true);renderDetail();
-    toast(`메모함의 인박스에 넣었습니다${file?' — '+file:''}. 카드는 보관으로 옮겼습니다.`);
+    toast(`글감통(writerKYS)에 넣었습니다${file?' — '+file:''}. 카드는 보관으로 옮겼습니다.`);
   }catch(e){MB.busy='';
     MB.err={id:c.id,msg:e&&e.answered?('메모함이 받지 않았습니다: '+e.message):'메모함 서버에 닿지 못했습니다. 이 맥에서 메모함 서버가 켜져 있는지, 설정의 "메모함 서버 주소"가 맞는지 확인하세요. 카드는 그대로 있습니다.'};
     paintStart(c);toast('메모함으로 보내지 못했습니다.');}
@@ -335,7 +345,9 @@ function drainCards(){let arr=[];try{arr=JSON.parse(localStorage.getItem(CARD_IN
     if(x.ms&&x.ms.id)c.wms={id:String(x.ms.id),title:String(x.ms.title||'')};
     /* 출처(2026년 11월 25일 밤) — 서가의 "다리로"에서 온 카드. src:{kind:'quote'|'comment',title,author,page,text}.
        메모함으로 보낼 때 출처 줄(source)이 되고, 밑줄이면 그 문장이 내용의 맨 앞에, 코멘트면 "…을 읽고" 한 줄이 내용의 맨 앞에 들어간다 */
-    if(x.src&&typeof x.src==='object')c.src={kind:x.src.kind==='quote'?'quote':'comment',title:String(x.src.title||''),author:String(x.src.author||''),page:+x.src.page||0,text:String(x.src.text||'')};
+    /* 카드 네 칸(2026년 12월 5일) — 다리가 실어 준 요약(sum) · 출처(srcTxt) · 태그(tags) · 처음 들어온 곳(kind0) */
+    if(x.sum)c.sum=String(x.sum);if(x.srcTxt)c.srcTxt=String(x.srcTxt);if(Array.isArray(x.tags)&&x.tags.length)c.tags=x.tags.map(String).filter(Boolean);if(x.kind0)c.kind0=String(x.kind0);
+    if(x.src&&typeof x.src==='object')c.src={kind:x.src.kind==='quote'?'quote':'comment',title:String(x.src.title||''),author:String(x.src.author||''),page:+x.src.page||0,text:String(x.src.text||''),cmt:String(x.src.cmt||'').trim()};
     db.cards.push(c);last=c;n++;});
   try{localStorage.removeItem(CARD_IN);}catch(e){}
   if(n){saveCards(true);if(!typing()){ui.pane='card';ui.tag=null;ui.open=last.id;ui.focusCard=true;MB.err=null;renderDetail();mbLoadTags();}else renderSide();
@@ -463,9 +475,15 @@ function srcRowsHtml(c){const rows=(c.srcs&&c.srcs.length)?c.srcs:[{u:'',n:''}];
 /* 메모함으로 넘기는 줄 — 400자가 차기 전에는 얼마나 남았는지, 찬 뒤에는 꼬리표 고르기와 "메모함으로 보내기".
    예전에 4baek·타이핑으로 넘겨 원고가 있는 카드는 그 원고로 가는 링크만 보인다 */
 const IS_TOUCH_APPLE=/iPhone|iPad/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const USE_DT=false;   /* 2026년 12월 5일: 데본씽크 저장 가지를 쓰지 않는다 — 모든 카드가 글감통으로 */
+/* 글감통으로 갈 카드의 네 칸을 미리 보인다(2026년 12월 5일) */
+function cardFourHtml(c){const s=mbSource(c),t=mbTags(c),u=mbSum(c);
+  return `<span class="muted">글감통 카드 — 요약: ${u?esc(u.length>40?u.slice(0,40)+'…':u):'(없음)'} · 출처: ${s?esc(s):'(없음)'}${norm(c.note)||(c.srcs||[]).some(x=>(x.u||'').trim())?' + 조사':''}${t.length?' · 태그: '+esc(t.join(', ')):''} · 코멘트: 이 본문${c.src&&c.src.cmt?'(서가의 한 줄을 앞에)':''}</span>`;}
 function startHtml(c){const n=bodyLen(c);const m=msFor(c);
   if(m)return `<span>${isOld(m)?'타이핑':'4baek'}에 이 카드의 원고가 있습니다 · ${fmtN(msChars(m))}자 · ${msState(m)}</span>${goLink(m)}`;
-  if(c.work&&c.work.id){   /* 타이핑의 작품에서 온 쓸 거리 — 조사한 것과 함께 그 작품의 새 원고로 돌아간다 */
+  /* 2026년 12월 5일(작가가 정함) — 작품 꼬리표가 있는 카드도 데본씽크로 보내지 않고 글감통(writerKYS)에 저장한다. 작품 이름은 카드의 태그가 된다.
+     아래 데본씽크 가지는 남겨 두었지만 지나가지 않는다(USE_DT=false). 데본씽크에 이미 저장한 문서는 그대로다 */
+  if(USE_DT&&c.work&&c.work.id){   /* (옛것) 타이핑의 작품에서 온 쓸 거리 — 데본씽크의 그 작품 그룹으로 */
     const wn=esc(c.work.name||'작품'),off=`<button type="button" data-act="workOff" data-id="${c.id}" title="작품 꼬리표를 뗍니다. 그러면 이 카드는 여느 글감처럼 메모함으로 넘깁니다">꼬리표 떼기</button>`;
     const from=`<span class="muted">'${wn}'의 글감${c.wms&&c.wms.title?` · 적은 원고: ${esc(c.wms.title)}`:''}</span>`;
     /* 2026년 12월 4일(작가가 정함) — 글감은 타이핑으로 가지 않는다. 조사한 것과 함께 데본씽크의 그 작품 그룹에 저장하면 흐름이 끝나고 카드는 보관으로 간다.
@@ -478,15 +496,14 @@ function startHtml(c){const n=bodyLen(c);const m=msFor(c);
       ${from}${off}
       ${norm(c.note)?'':`<span class="muted">"조사 정리 글" 칸이 비어 있습니다. 이대로 저장하면 조사 글 없이 글감만 들어갑니다${(c.leads||[]).length?'(가져온 답은 함께 갑니다)':''}.</span>`}`;
   }
-  if(n<GOAL)return `<span><b>${fmtN(n)} / ${GOAL}자</b></span><span class="muted">${fmtN(GOAL-n)}자를 더 쓰면 메모함으로 넘길 수 있습니다.</span>`;
-  if(!norm(c.title))return `<span><b>${fmtN(n)}자</b></span><span class="muted">제목을 적으면 메모함으로 넘길 수 있습니다.</span>`;
+  if(n<GOAL)return `<span><b>${fmtN(n)} / ${GOAL}자</b></span><span class="muted">${fmtN(GOAL-n)}자를 더 쓰면 글감통으로 넘길 수 있습니다.</span>`;
+  if(!norm(c.title))return `<span><b>${fmtN(n)}자</b></span><span class="muted">제목을 적으면 글감통으로 넘길 수 있습니다.</span>`;
   const busy=MB.busy===c.id;const err=MB.err&&MB.err.id===c.id?MB.err.msg:'';
   return `<span><b>${fmtN(n)}자</b> · 400자를 채웠습니다. 더 써도 됩니다.</span>
-    <select data-cf="mbTag" data-id="${c.id}" title="메모함의 꼬리표 — 어느 작품의 메모인지 알려 주는 힌트입니다. 메모는 꼬리표와 상관없이 인박스 하나로 들어갑니다">${mbTagOptions(c)}</select>
-    <button class="go" data-act="mbSend" data-id="${c.id}" ${busy?'disabled':''} title="이 본문을 코멘트로, 아래 '메모함의 내용' 칸과 자료 칸의 주소를 내용으로 메모함의 인박스에 넣습니다. 넣고 나면 이 카드는 보관으로 넘어갑니다">${busy?'보내는 중…':c.mb?'메모함으로 다시 보내기':'메모함으로 보내기'}</button>
-    ${c.mb?`<span class="muted">${dayTxt(c.mb.at)}에 메모함으로 보냈습니다${c.mb.file?' · '+esc(c.mb.file):''}</span>`:''}
-    ${c.src?`<span class="muted">서가에서 온 ${c.src.kind==='quote'?'모델 문장':'아이디어'}${srcLabel(c.src)?' · '+esc(srcLabel(c.src)):''} — 메모함의 출처 줄에 적히고, ${c.src.kind==='quote'?'그 문장이':'"…을 읽고" 한 줄이'} 내용의 맨 앞에 들어갑니다. 꼬리표는 처음부터 「${c.src.kind==='quote'?'모델':'아이디어'}」입니다.</span>`:''}
-    ${norm(c.note)||c.src?'':'<span class="muted">"메모함의 내용" 칸이 비어 있습니다. 이대로 보내면 내용 없이 코멘트만 들어갑니다.</span>'}
+    <select data-cf="mbTag" data-id="${c.id}" title="글감통의 꼬리표 — 아이디어는 writerKYS idea, 모델은 model, 초고는 chogo 폴더로 갑니다. (미정)이면 인박스로">${mbTagOptions(c)}</select>
+    <button class="go" data-act="mbSend" data-id="${c.id}" ${busy?'disabled':''} title="카드 네 칸으로 글감통(writerKYS)에 저장합니다 — 요약(처음 들어온 글) · 출처(+ 아래 조사 정리 글과 자료 주소) · 코멘트(이 본문) · 태그(작품 이름). 저장하면 이 카드는 보관으로 넘어갑니다">${busy?'보내는 중…':c.mb?'글감통으로 다시 보내기':'글감통으로 보내기'}</button>
+    ${c.mb?`<span class="muted">${dayTxt(c.mb.at)}에 글감통으로 보냈습니다${c.mb.file?' · '+esc(c.mb.file):''}</span>`:''}
+    ${cardFourHtml(c)}
     ${err?`<span class="err">${esc(err)}</span>`:''}`;}
 /* ---------- 데본씽크에 조사 글 저장 (2026년 12월 1일, 작가가 정함 — 2단계) ----------
    작품 꼬리표(c.work)가 있는 카드만. 문서 하나에 카드 제목·내가 쓴 글감(본문)·조사 정리 글·자료 주소를 담아
@@ -547,8 +564,8 @@ function dtSaveCard(c){
 const dtBtnHtml=c=>`<button type="button" class="go" data-act="dtDoc" data-id="${c.id}" title="카드 제목·내가 쓴 글감·조사 정리 글·자료 주소를 데본씽크의 문서 하나로 저장합니다. ${dtGroupOf(c.work)?`'${esc(c.work.name||'작품')}' 그룹에`:'인박스에'} 들어갑니다. 자료와 글 속의 주소는 누르면 열리는 링크가 됩니다. 저장하면 이 카드는 보관으로 넘어갑니다">${c.dtDoc?'데본씽크에 다시 저장':'데본씽크에 저장'}</button>${c.dtDoc?`<span class="muted" title="데본씽크에 만든 문서의 제목: ${esc(c.dtDoc.title)}">${dayTxt(c.dtDoc.at)}에 데본씽크에 저장함</span>`:''}`;
 /* 조사 글 칸의 이름(2026년 12월 1일) — 저장소의 칸은 같은 c.note다. 작품 꼬리표가 있는 카드는 타이핑으로 가므로 "조사 정리 글",
    없는 카드는 전처럼 "메모함의 내용". 꼬리표를 떼면(workOff) paintStart가 이름도 다시 그린다 */
-function noteHdHtml(c){const w=!!(c.work&&c.work.id);
-  return `<span>${w?'조사 정리 글':'메모함의 내용'}</span><span class="muted">AI가 링크를 읽고 정리해 준 글을 주소째 붙여 넣습니다. 아래 "링크 읽고 정리 프롬프트"의 답입니다.${w?' 타이핑으로 넘기면 원고에 함께 실려 자료 창에서 바로 읽습니다.':''}</span>`;}
+function noteHdHtml(c){   /* 2026년 12월 5일: 모든 카드가 「조사 정리 글」 — 글감통 카드의 출처 쪽(「출처 · 조사」)에 붙는다 */
+  return `<span>조사 정리 글</span><span class="muted">AI가 링크를 읽고 정리해 준 글을 주소째 붙여 넣습니다. 아래 "링크 읽고 정리 프롬프트"의 답입니다. 글감통 카드의 「출처 · 조사」에 들어갑니다.</span>`;}
 function leadHtml(c,x){return `<div class="lead"><div class="lh"><span>클로드가 찾은 것 · ${esc(x.title||'답')} · ${dayTxt(x.at||Date.now())} (확인 전)</span><span>${x.dt?`<span title="데본씽크에 만든 문서의 제목: ${esc(x.dt)}">데본씽크에 저장함</span>`:''}<button data-act="leadDel" data-id="${c.id}" data-lid="${x.id}" title="이 글을 지웁니다">✕</button></span></div><div class="lb">${linkify(x.text)}</div></div>`;}
 /* 다리에서 딸려 온 글 — 처음 글감(seed)과, 넘기지 않은 왼쪽 글(left). 접어 둔다. 메모함으로는 가지 않는다 */
 function cameHtml(c){const s=String(c.seed||'').trim(),l=String(c.left||'').trim();if(!s&&!l)return '';
