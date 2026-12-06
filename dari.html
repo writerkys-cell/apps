@@ -410,7 +410,7 @@ function saveModel(m){
     });
 }
 /* 타자기(typewriter.html)의 '다리로'가 넣은 글감 — 프리라이팅에서 건진 문장. tw.title은 그 종이의 제목 */
-function twLine(m){ return m && m.origin === "typewriter" ? "타자기" + (m.tw && m.tw.title ? " · " + m.tw.title : "") : m && m.origin === "haru" ? "하루의 기록 · " + ymd(m.hw || m.at) : ""; }
+function twLine(m){ return m && m.origin === "typewriter" ? "타자기" + (m.tw && m.tw.title ? " · " + m.tw.title : "") : m && m.origin === "haru" ? "하루의 기록 · " + ymd(m.hw || m.at) : m && m.origin === "memo" ? "글감통의 아이디어 · " + ymd(m.at) : ""; }
 /* ---------- 카드 네 칸(2026년 12월 5일, 작가가 정함) ----------
    writerKYS의 카드는 모두 요약 · 출처 · 코멘트 · 태그. 다리는 정리로 넘길 때 앞의 둘과 태그를 함께 싣는다(정리가 조사를 출처에 붙여 글감통으로 보낸다).
    요약 = 처음 들어온 글(서가는 적은 요약 src.text, 타이핑 · 하루 · 타자기는 첫 입력 seed). 코멘트 = 다리에서 키운 글.
@@ -425,6 +425,7 @@ function cardSrc(m){
   if(m.origin === "haru") return "하루 · " + ymd(m.hw || m.at);
   if(m.origin === "bangjeom") return "방점";
   if(m.origin === "jeongri") return "정리의 아이디어";
+  if(m.origin === "memo") return "";   /* 글감통(폰 · 맥)에 적은 내 아이디어 — 출처가 없다 */
   return "";
 }
 function cardTags(m){ return m.work && m.work.name ? [String(m.work.name)] : []; }
@@ -1228,12 +1229,14 @@ async function pullHaru(force){
   hrBusy = true; hrLast = Date.now();
   try{
     var since = new Date(Date.now() - 30*86400000).toISOString();
-    var r = await fetch(c.url + "/rest/v1/bangjeom_act?select=target,text,created_at&list=eq." + encodeURIComponent(c.list) +
-      "&kind=eq.pick&device=like.haru-*&created_at=gte." + encodeURIComponent(since) + "&order=created_at.asc&limit=1000",
+    /* 2026년 12월 6일: 폰 글감통(novel)의 아이디어도 같은 줄로 온다 — device 'memo-…', target 'mb'+메모 id. 인박스의 id는 target 그대로, origin 'memo' */
+    var r = await fetch(c.url + "/rest/v1/bangjeom_act?select=target,text,device,created_at&list=eq." + encodeURIComponent(c.list) +
+      "&kind=eq.pick&or=(device.like.haru-*,device.like.memo-*)&created_at=gte." + encodeURIComponent(since) + "&order=created_at.asc&limit=1000",
       { headers:{ apikey:c.key, Authorization:"Bearer " + c.key } });
     if(!r.ok) throw new Error("HTTP " + r.status);
     var rows = await r.json(), last = {};
     rows.forEach(function(x){ var o = null; try{ o = JSON.parse(x.text); }catch(e){} if(!o || !x.target || !+o.at) return;
+      o.memo = /^memo-/.test(String(x.device || ""));
       if(!last[x.target] || +o.at >= +last[x.target].at) last[x.target] = o; });
     if(!S.hr) S.hr = {};
     var add = [], changed = false;
@@ -1241,6 +1244,7 @@ async function pullHaru(force){
       var o = last[k]; if(S.hr[k] && +S.hr[k] >= +o.at) return;
       S.hr[k] = +o.at; changed = true;
       var t = normal(String(o.t || "")); if(!o.on || !t) return;
+      if(o.memo){ add.push({ id:k, text:t, origin:"memo", created_at:+o.at }); return; }
       add.push({ id:"nn" + k, text:t, origin:"haru", created_at:+o.at, hw:+o.w || 0 });   /* w = 하루에서 그 기록을 적은 때(12월 5일부터 하루가 싣는다) */
     });
     Object.keys(S.hr).forEach(function(k){ if(Date.now() - S.hr[k] > 60*86400000) delete S.hr[k]; });
@@ -1252,9 +1256,36 @@ async function pullHaru(force){
   }catch(e){ return 0; }
   finally{ hrBusy = false; }
 }
-window.addEventListener("focus", function(){ pullHaru(false); });
-document.addEventListener("visibilitychange", function(){ if(!document.hidden) pullHaru(false); });
-setInterval(function(){ if(!document.hidden) pullHaru(false); }, 120000);
+/* ---------- 맥 글감통의 아이디어(2026년 12월 6일, 작가가 정함) ----------
+   맥의 글감통 화면 · 작은 창에서 꼬리표 「아이디어」로 적은 한 줄은 카드가 되지 않고 글감통 서버에 모인다(/api/dari, dari_queue.json).
+   다리는 맥에서 열릴 때 · 앞으로 올 때 · 2분마다 그것을 받아 받은편지함(dari.in)에 넣고(id 'mq'+줄 id, origin 'memo'), 넣은 뒤에 서버에서 지우게 한다(/api/dari/done).
+   주소는 「모델로 저장」과 같은 mbBases(). 서버가 없는 기기(아이패드 · 아이폰)에서는 묻지 않는다 — 들인 글감은 맞추기로 그 기기에도 간다 */
+var mqBusy = false, mqLast = 0;
+function mqHere(){ return /Mac/.test(navigator.platform || navigator.userAgent || "") && !(navigator.maxTouchPoints > 1); }
+async function pullMemo(force){
+  if(!mqHere() || mqBusy) return 0;
+  if(!force && Date.now() - mqLast < 20000) return 0;
+  mqBusy = true; mqLast = Date.now();
+  try{
+    var bases = mbBases(), base = "", items = null;
+    for(var i = 0; i < bases.length && !items; i++){
+      try{ var r = await fetch(bases[i] + "/api/dari", { cache:"no-store" }); var j = await r.json(); if(j && j.ok && Array.isArray(j.items)){ items = j.items; base = bases[i]; } }catch(e){}
+    }
+    if(!items || !items.length) return 0;
+    var arr = []; try{ arr = JSON.parse(localStorage.getItem(IN_KEY)) || []; }catch(e){} if(!Array.isArray(arr)) arr = [];
+    var ids = [];
+    items.forEach(function(x){ var t = normal(String((x && x.text) || "")); if(!x || !x.id) return; ids.push(String(x.id)); if(!t) return;
+      var id = "mq" + x.id; if(!arr.some(function(y){ return y && y.id === id; })) arr.push({ id:id, text:t, origin:"memo", created_at:+x.created_at || Date.now() }); });
+    try{ localStorage.setItem(IN_KEY, JSON.stringify(arr)); }catch(e){ return 0; }   /* 적지 못했으면 서버의 것을 지우지 않는다 */
+    var n = takeIn();
+    try{ await fetch(base + "/api/dari/done", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ ids:ids }) }); }catch(e){}
+    return n;
+  }catch(e){ return 0; }
+  finally{ mqBusy = false; }
+}
+window.addEventListener("focus", function(){ pullHaru(false); pullMemo(false); });
+document.addEventListener("visibilitychange", function(){ if(!document.hidden){ pullHaru(false); pullMemo(false); } });
+setInterval(function(){ if(!document.hidden){ pullHaru(false); pullMemo(false); } }, 120000);
 
 /* ---------- 시작 — 새 글감이 들어왔거나 고른 글감이 없으면 인박스부터 ---------- */
 if(S.cur && !cur()) S.cur = null;
@@ -1265,6 +1296,7 @@ showView(came || !cur() ? "list" : "tp");
 if(came) toast("글감 " + came + "개가 인박스에 들어왔습니다", 2600);
 if(sess) syncAll(true);
 pullHaru(true);
+pullMemo(true);
 if(S.copyFont){ S.copyFont = false; save(); try{ fontFrom(["4baek-fonts"], true).catch(function(){}); }catch(e){} }
 </script>
 </body>
