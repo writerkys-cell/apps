@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="ko"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>매뉴얼</title>
+<meta name="apple-mobile-web-app-title" content="매뉴얼">
+<meta name="theme-color" content="#e9e5da">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Gowun+Dodum&display=swap" rel="stylesheet">
+<!--
+  매뉴얼(2026-12-06) — 작가가 일하는 법을 손에 익을 때까지 읽는 곳. 마당의 「매뉴얼」 칸이 연다.
+
+  ▸ 매뉴얼을 더하거나 고치는 법(클로드에게)
+    - 매뉴얼 한 편 = 아래 <div id="book"> 안의 <article class="man"> 하나. 목록 · 읽은 날 · 「고침」 표시는 스크립트가 article에서 만든다.
+    - 꼭 있어야 하는 것: id(영문, 바꾸지 않는다 — 읽은 기록의 열쇠), data-date(내용을 고친 날 YYYY-MM-DD), data-lead(목록에 보일 한 줄), <h2>(제목).
+    - 내용을 고치면 data-date를 그날로 바꾼다. 그러면 「익혔다」고 해 둔 것도 「고침 · 다시 읽기」로 올라온다. 글자만 다듬었으면 바꾸지 않는다.
+    - 쓸 수 있는 조각: <p class="motto">(큰 한 줄), <section><h3>제목<em>언제</em></h3> … </section>, <dl><div><dt>열쇠말</dt><dd>설명</dd></div></dl>,
+      <ul><li>, <p class="rule">(강조 띠), <p class="foot">(맨 아래 작은 글). 「가리고 떠올리기」는 dd와 li를 가린다 — 떠올릴 것은 dd나 li에 쓴다.
+    - 새 매뉴얼은 맨 위에 넣지 않아도 된다. 목록은 「새로 · 고침 → 익히는 중 → 익혔다」 차례로 스스로 선다.
+    - 마당(madang.html)의 매뉴얼 칸이 이 파일을 읽어 제목을 보인다(manList). article의 id · data-date · h2 모양을 바꾸면 마당도 고친다.
+  ▸ 저장: localStorage 'manual.v1' { v:1, m:{ <id>:{ days:[읽은 날…], ok:익혔다고 한 날 } } } — 이 기기에만. 수파베이스는 쓰지 않는다.
+-->
+<style>
+:root{ --ground:#e9e5da; --paper:#fbf9f3; --ink:#25221d; --soft:#5f594d; --faint:#8a8476; --line:#d5cfc0; --teal:#1f5f6b; --teal-bg:#e3ecec; --red:#9b2c25 }
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--ground);color:var(--ink);font-family:"Gowun Dodum",system-ui,sans-serif;min-height:100vh;word-break:keep-all;-webkit-text-size-adjust:100%}
+button{font:inherit;color:inherit;cursor:pointer}
+.wrap{max-width:720px;margin:0 auto;padding:22px 20px 60px}
+
+header{display:flex;align-items:baseline;gap:14px;margin-bottom:18px}
+header h1{font-family:"Gowun Batang",serif;font-weight:700;font-size:28px;letter-spacing:.28em;margin:0}
+header p{margin:0;color:var(--soft);font-size:14px}
+
+/* ── 목록 ── */
+#list h2{font-family:"Gowun Batang",serif;font-size:14px;font-weight:700;color:var(--soft);margin:22px 0 8px;padding-bottom:4px;border-bottom:1.5px solid var(--ink)}
+#list h2:first-child{margin-top:0}
+#list ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+#list a{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:baseline;background:var(--paper);border-radius:6px;padding:14px 16px;color:inherit;text-decoration:none;border-left:5px solid var(--teal);box-shadow:0 1px 0 rgba(0,0,0,.06),0 6px 14px -10px rgba(40,30,10,.4)}
+#list a:hover{background:#fff}
+#list a:focus-visible,button:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+#list .t{font-family:"Gowun Batang",serif;font-weight:700;font-size:19px;line-height:1.3}
+#list .lead{grid-column:1 / -1;font-size:14px;line-height:1.55;color:var(--soft)}
+#list .meta{grid-column:1 / -1;font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums}
+.badge{font-size:12px;border-radius:10px;padding:1px 9px;white-space:nowrap;background:var(--teal-bg);color:var(--teal)}
+.badge.new,.badge.chg{background:var(--red);color:#fff}
+.badge.ok{background:transparent;color:var(--faint);border:1px solid var(--line)}
+#list li.ok a{border-left-color:var(--line)}
+#list .how{margin:26px 0 0;font-size:13px;line-height:1.7;color:var(--soft)}
+#list .how b{color:var(--ink)}
+
+/* ── 읽기 ── */
+#tools{display:none;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+#tools .sp{flex:1}
+.tb{border:1.4px solid var(--ink);background:transparent;border-radius:20px;padding:4px 13px;font-size:13.5px}
+.tb:hover{background:rgba(255,255,255,.5)}
+.tb[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+#book .man{display:none;background:var(--paper);border-radius:6px;padding:26px 28px 22px;box-shadow:0 1px 0 rgba(0,0,0,.06),0 10px 22px -14px rgba(40,30,10,.5)}
+.man h2{font-family:"Gowun Batang",serif;font-size:26px;line-height:1.25;margin:0;padding-bottom:10px;border-bottom:2px solid var(--ink)}
+.man .date{margin:6px 0 0;font-size:12px;color:var(--faint)}
+.man .motto{margin:16px 0 0;background:var(--teal);color:#fff;border-radius:6px;padding:12px 16px;font-size:14.5px;line-height:1.55}
+.man .motto b{display:block;font-family:"Gowun Batang",serif;font-size:18px;margin-bottom:2px}
+.man h3{display:flex;align-items:baseline;gap:8px;font-family:"Gowun Batang",serif;font-size:17px;color:var(--teal);margin:24px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--line);counter-increment:sec}
+.man{counter-reset:sec}
+.man h3::before{content:counter(sec);flex:none;width:21px;height:21px;line-height:21px;text-align:center;border-radius:50%;background:var(--teal);color:#fff;font-family:"Gowun Dodum",sans-serif;font-size:12.5px;align-self:center}
+.man h3.plain{counter-increment:none}
+.man h3.plain::before{content:none}
+.man h3 em{font-style:normal;font-family:"Gowun Dodum",sans-serif;font-size:12.5px;color:var(--soft);margin-left:auto;text-align:right}
+.man p{margin:6px 0;font-size:15px;line-height:1.7}
+.man dl{margin:0}
+.man dl div{display:grid;grid-template-columns:7.2em 1fr;gap:0 12px;padding:7px 0;border-bottom:1px solid var(--line)}
+.man dl.wide div{grid-template-columns:11.5em 1fr}
+.man dl div:last-child{border-bottom:0}
+.man dt{font-weight:700;font-size:15px;line-height:1.6}
+.man dl.wide dt{color:var(--teal)}
+.man dd{margin:0;font-size:15px;line-height:1.6}
+.man ul{list-style:none;margin:0;padding:0}
+.man li{position:relative;padding-left:14px;margin:5px 0;font-size:15px;line-height:1.65}
+.man li::before{content:"";position:absolute;left:2px;top:.72em;width:5px;height:5px;border-radius:50%;background:#7fa3a8}
+.man .rule{background:var(--teal-bg);border-radius:5px;padding:7px 12px;font-weight:700}
+.man .foot{margin-top:22px;padding-top:8px;border-top:1px solid var(--line);font-size:12.5px;color:var(--soft)}
+
+/* 가리고 떠올리기: dd · li를 가리고, 누르면 보인다 */
+.recall .man :is(dd,li){cursor:pointer;border-radius:4px;color:transparent;background:repeating-linear-gradient(135deg,#e7e1d2 0 6px,#efeadd 6px 12px);user-select:none;-webkit-user-select:none}
+.recall .man :is(dd,li) *{visibility:hidden}
+.recall .man li::before{visibility:hidden}
+.recall .man :is(dd,li).shown{color:inherit;background:transparent;user-select:auto;-webkit-user-select:auto}
+.recall .man :is(dd,li).shown *{visibility:visible}
+.recall .man li.shown::before{visibility:visible}
+#hint{display:none;margin:0 0 12px;font-size:13px;color:var(--soft)}
+.recall #hint{display:block}
+
+#done{display:none;margin-top:16px;gap:10px;align-items:center;flex-wrap:wrap}
+#done .big{border:0;border-radius:8px;background:var(--teal);color:#fff;padding:10px 18px;font-size:15px}
+#done .big[disabled]{background:var(--teal-bg);color:var(--teal);cursor:default}
+#done label{display:inline-flex;align-items:center;gap:6px;font-size:14.5px;cursor:pointer}
+#done input{width:18px;height:18px;margin:0;accent-color:var(--teal)}
+#done .cnt{font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums}
+
+/* 화면: 목록 또는 한 편 */
+body.read #list{display:none}
+body.read #tools,body.read #done{display:flex}
+body.read #book .man.on{display:block}
+body.read header p{display:none}
+
+@media (max-width:560px){
+  .wrap{padding:16px 12px 50px}
+  #book .man{padding:20px 16px 18px}
+  .man h2{font-size:22px}
+  .man dl div,.man dl.wide div{grid-template-columns:1fr;padding:8px 0}
+  .man h3 em{font-size:12px}
+}
+@media (prefers-reduced-motion:no-preference){ #list a{transition:background .12s ease} }
+
+/* 인쇄: A5 세로, 배경색 없이. 읽던 한 편만(목록에서 누르면 모두) */
+@page{size:148mm 210mm;margin:12mm 12mm 11mm}
+@media print{
+  body{background:#fff}
+  .wrap{max-width:none;padding:0}
+  header,#tools,#done,#list,#hint{display:none !important}
+  #book .man{display:block;box-shadow:none;border-radius:0;padding:0;background:#fff;break-after:page}
+  body.read #book .man{display:none}
+  body.read #book .man.on{display:block;break-after:auto}
+  .man h2{font-size:17pt}
+  .man p,.man dd,.man dt,.man li{font-size:9.6pt;line-height:1.55}
+  .man h3{font-size:11pt;margin-top:12pt;color:#000;break-after:avoid}
+  .man h3::before{background:#fff;color:#000;border:1pt solid #000}
+  .man .motto{background:#fff;color:#000;border:1.2pt solid #000;font-size:9.6pt}
+  .man .motto b{font-size:12pt}
+  .man .rule{background:#fff;border:1pt solid #000}
+  .man dl.wide dt{color:#000}
+  .man dl div{break-inside:avoid;padding:3pt 0}
+  .man li::before{background:#000}
+  .recall .man :is(dd,li){color:inherit !important;background:transparent !important}
+  .recall .man :is(dd,li) *,.recall .man li::before{visibility:visible !important}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1>매뉴얼</h1><p>일하는 법을, 손에 익을 때까지</p></header>
+
+<main id="list" aria-label="매뉴얼 목록"></main>
+
+<div id="tools">
+  <button type="button" class="tb" data-act="back">← 목록</button>
+  <span class="sp"></span>
+  <button type="button" class="tb" data-act="recall" aria-pressed="false">가리고 떠올리기</button>
+  <button type="button" class="tb" data-act="print">인쇄</button>
+</div>
+<p id="hint">설명을 가렸습니다. 굵은 말만 보고 떠올린 뒤, 가린 줄을 눌러 맞춰 봅니다.</p>
+
+<div id="book">
+
+<!-- ═══════════ 마당에서 일하는 법 ═══════════ -->
+<article class="man" id="madang" data-date="2026-12-06" data-lead="할 일은 모두 방점으로 들어가고, 이름표를 따라 제 앱으로 갑니다. 마당은 그 앱들의 문간입니다.">
+  <h2>마당에서 일하는 법</h2>
+  <p class="motto"><b>던지고, 이름표를 붙이고, 그 앱에서 한다.</b>무엇을 열지 생각하지 않습니다. 마당을 열고, 일의 종류에 맞는 카드를 누릅니다.</p>
+
+  <section>
+    <h3>자리에 앉으면<em>아침, 그리고 돌아올 때마다</em></h3>
+    <dl>
+      <div><dt>마당</dt><dd>맥의 Dock에서 마당 하나만 엽니다. 다른 앱은 모두 마당에서 엽니다.</dd></div>
+      <div><dt>시작</dt><dd>아침에 맨 먼저, 저녁에 맨 나중에 봅니다. 글쓰기 · 독서 · 운동 · 수입이 요즘 어떤지 보고, 일지와 달력을 적습니다.</dd></div>
+      <div><dt>다가오는 일정</dt><dd>앞으로의 일정 넷이 보입니다. 시간이 정해진 약속이 오늘 쓸 수 있는 시간을 먼저 정합니다. 누르면 시작의 달력이 열립니다.</dd></div>
+      <div><dt>기본 루틴</dt><dd>프로페시아 복용 · 모닝페이지 작성 · 몰입1 · 몰입2 · 호수 한 바퀴 · 모닝페이지 리뷰. 하루 중 언제 해도 되고 다른 일을 막지 않습니다. 마치면 체크합니다. 밑줄 그어진 제목을 누르면 그 단축어가 돕니다.</dd></div>
+      <div><dt>포스트잇</dt><dd>잠깐만 기억할 것을 한 줄 적습니다. 다른 기기의 마당에도 보입니다.</dd></div>
+    </dl>
+  </section>
+
+  <section>
+    <h3>할 일이 생각나면<em>그때그때</em></h3>
+    <p class="rule">모든 일은 먼저 방점으로 들어갑니다.</p>
+    <ul>
+      <li>방점의 인박스에 던집니다. 잘 적으려 하지 않습니다.</li>
+      <li>새로 들어온 일에 이름표를 붙입니다. 이름표를 보고 아래 앱들이 일을 데려갑니다.</li>
+    </ul>
+    <dl>
+      <div><dt>쓰기 · 개정 · 강연 · 기타</dt><dd>돈을 받는 일, 남과 한 약속. <b>티켓</b>으로 갑니다.</dd></div>
+      <div><dt>읽기</dt><dd>읽을 책. <b>대출증</b>으로 갑니다.</dd></div>
+      <div><dt>할일</dt><dd>장보기, 우체국, 약. <b>사이</b>로 갑니다.</dd></div>
+      <div><dt>요구</dt><dd>방점에 남습니다.</dd></div>
+      <div><dt>프리</dt><dd>방점에서 붙이지 않습니다. 책상에서 글에 「새 프리」를 걸면 <b>노트</b>에 뜹니다.</dd></div>
+    </dl>
+  </section>
+
+  <section>
+    <h3>일할 때<em>카드 하나를 눌러서</em></h3>
+    <dl>
+      <div><dt>티켓</dt><dd>원고, 개정, 강연, 심사. 시간을 정해 표를 끊고, 개찰하고 씁니다. 글쓰기의 시간은 여기서 잽니다.</dd></div>
+      <div><dt>대출증</dt><dd>30분 빌려 읽고, 읽은 쪽을 적어 반납합니다.</dd></div>
+      <div><dt>노트</dt><dd>프리 하나를 골라 20분 씁니다. 제목을 누르면 타자기가 열립니다.</dd></div>
+      <div><dt>사이</dt><dd>일하지 않는 시간에 엽니다. 밀어서 하나씩 끝냅니다.</dd></div>
+      <div><dt>하루</dt><dd>누구를 만났다, 돈을 썼다. 있었던 일을 그때그때 한 줄 적습니다.</dd></div>
+    </dl>
+  </section>
+
+  <section>
+    <h3>글을 쓸 때<em>티켓을 끊고</em></h3>
+    <dl>
+      <div><dt>책상</dt><dd>쓰고 있는 글이 모이는 곳입니다. 글마다 문이 있습니다 — 프리 · 떠들기 · 초고 · 개정.</dd></div>
+      <div><dt>초고</dt><dd>타이핑에서 400자씩 다시 쓰며 채웁니다.</dd></div>
+      <div><dt>개정</dt><dd>스크리브너에서 고칩니다.</dd></div>
+      <div><dt>막히면</dt><dd>프리로 타자기에 쏟아 냅니다. 무엇을 쓸지 막혔으면 클로드에게 「○○ 쓰다가 막혔다」고 말합니다.</dd></div>
+    </dl>
+  </section>
+
+  <section>
+    <h3>걸리는 생각이 있으면<em>매일</em></h3>
+    <ul>
+      <li>그 자리에서 다리로 보냅니다(서가 · 타이핑 · 타자기 · 하루).</li>
+      <li>마당 위쪽의 「다리 n」 · 「정리 n」이 아직 처리하지 않은 카드의 수입니다.</li>
+      <li>자세한 차례는 매뉴얼 「카드를 꾸준히 쌓는 법」에 있습니다.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h3 class="plain">알아 둘 것</h3>
+    <ul>
+      <li>맥의 마당을 열어 두면, 다른 앱에서 끝낸 일이 바로 방점 목록에 들어갑니다.</li>
+      <li>「미래를 기억하기」는 네 갈래의 문장을 다시 쓰는 곳, 「서가 정리」는 새 책을 서가에 넣는 곳입니다.</li>
+      <li>어디로 갈지 모르겠으면 마당 맨 아래의 「이럴 땐 어디로?」를 봅니다.</li>
+    </ul>
+  </section>
+
+  <p class="foot">돈을 받는 일은 티켓 · 읽기는 대출증 · 프리는 노트 · 그 밖의 일은 사이 · 있었던 일은 하루</p>
+</article>
+
+<!-- ═══════════ 카드를 꾸준히 쌓는 법 ═══════════ (원본: ~/writerKYS/카드_꾸준히_할일_A5.html — 한쪽을 고치면 다른 쪽도) -->
+<article class="man" id="card" data-date="2026-12-06" data-lead="잡고, 코멘트를 쓰고, 맡깁니다. 분류와 잇기는 클로드가 합니다.">
+  <h2>카드를 꾸준히 쌓는 법</h2>
+  <p class="motto"><b>잡고, 코멘트를 쓰고, 맡긴다.</b>작가가 할 일은 이 셋뿐입니다. 분류와 잇기는 클로드가 합니다.</p>
+
+  <section>
+    <h3>걸리는 순간에 바로 잡는다<em>매일</em></h3>
+    <dl>
+      <div><dt>서가</dt><dd>걸리는 쪽을 요약하고 코멘트를 한 줄 적은 뒤 「적고 다리로」.</dd></div>
+      <div><dt>타이핑</dt><dd>쓰다가 떠오른 쓸 거리는 「새 카드」.</dd></div>
+      <div><dt>타자기</dt><dd>프리라이팅에서 건질 대목은 「다리로」.</dd></div>
+      <div><dt>하루</dt><dd>로그에서 생각이 될 만한 줄은 「다리로」.</dd></div>
+    </dl>
+    <p>잘 적으려 하지 않습니다. 이 단계에서는 놓치지 않는 것이 전부입니다.</p>
+  </section>
+
+  <section>
+    <h3>다리에서 코멘트를 쓴다<em>매일 또는 이틀에 한 번</em></h3>
+    <p class="rule">셋 가운데 가장 중요한 일입니다. 코멘트가 없으면 카드가 아니라 스크랩입니다.</p>
+    <ul>
+      <li>마당 위쪽의 「다리 n」을 보고 들어갑니다.</li>
+      <li>하루에 한 장이면 충분합니다. 왜 걸렸는지, 어디에 쓸 수 있을지를 씁니다.</li>
+      <li>할 말이 없는 메모는 지웁니다. 쌓아두지 않습니다.</li>
+      <li>다 쓰면 정리로 넘기고, 정리에서 「글감통으로 보내기」를 누릅니다. 조사는 필요할 때만 합니다.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h3>클로드에게 맡기고 꺼내 쓴다<em>주 1회쯤, 그리고 막힐 때마다</em></h3>
+    <p>맥의 Claude 앱 → Code 탭 → 새 세션, 폴더는 writerKYS. 거기에 이렇게 말합니다.</p>
+    <dl class="wide">
+      <div><dt>「정리해줘」</dt><dd>새 카드를 읽고 서로 잇고 색인을 고칩니다.</dd></div>
+      <div><dt>「○○ 쓰다가 막혔다」</dt><dd>그 대목에 닿는 카드를 찾아 보여드립니다.</dd></div>
+      <div><dt>「글감통 돌려줘」</dt><dd>카드와 초고를 엮어 쓸 거리를 제안합니다.</dd></div>
+    </dl>
+    <p>꺼내 써야 다음 카드를 만들 이유가 생깁니다.</p>
+  </section>
+
+  <section>
+    <h3 class="plain">하지 않으셔도 되는 것</h3>
+    <ul>
+      <li>분류, 폴더 고르기, 카드 잇기, 색인.</li>
+      <li>태그. 「이 작품에 쓰겠다」는 뜻이 있을 때만 붙입니다.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h3 class="plain">지켜볼 것</h3>
+    <ul>
+      <li>다리의 400자 문턱. 2주 써 보고 「다리 n」만 늘어나면 낮춥니다.</li>
+    </ul>
+  </section>
+
+  <p class="foot">card 카드 · model 모델 문장 · chogo 쓰다 만 글 — 카드 네 칸: 요약 · 출처 · 코멘트 · 태그</p>
+</article>
+
+</div>
+
+<div id="done">
+  <button type="button" class="big" data-act="read">오늘 읽었다</button>
+  <span class="cnt" id="cnt"></span>
+  <span class="sp" style="flex:1"></span>
+  <label><input type="checkbox" id="ok"> 이제 손에 익었다</label>
+</div>
+</div>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const KEY = 'manual.v1';
+const pad = n => String(n).padStart(2, '0');
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+const md = k => { const p = String(k || '').split('-'); return p.length === 3 ? Number(p[1]) + '월 ' + Number(p[2]) + '일' : ''; };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+function load(){ try{ const j = JSON.parse(localStorage.getItem(KEY) || 'null'); if (j && j.m && typeof j.m === 'object') return j; }catch(e){} return { v:1, m:{} }; }
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
+let S = load();
+const rec = id => S.m[id] || (S.m[id] = { days:[], ok:'' });
+
+const MANS = [...document.querySelectorAll('#book .man')].map(a => ({ id:a.id, el:a, date:a.dataset.date || '', lead:a.dataset.lead || '', title:a.querySelector('h2').textContent.trim() }));
+MANS.forEach(m => { const p = document.createElement('p'); p.className = 'date'; p.textContent = md(m.date) + '에 고침'; m.el.querySelector('h2').after(p); });
+
+/* 상태 — 마당의 manState와 같은 법(바꾸면 마당도) : new 새로 · chg 고침 · ing 익히는 중 · ok 익혔다 */
+function state(m){
+  const r = S.m[m.id], days = (r && r.days) || [], last = days[days.length - 1] || '';
+  if (!days.length && !(r && r.ok)) return 'new';
+  if ((r.ok || last) < m.date) return 'chg';
+  return r.ok ? 'ok' : 'ing';
+}
+const LABEL = { new:'새로', chg:'고침 · 다시 읽기', ing:'익히는 중', ok:'익혔다' };
+const RANK = { new:0, chg:0, ing:1, ok:2 };
+
+function drawList(){
+  const rows = MANS.map((m, i) => ({ m, i, st: state(m) })).sort((a, b) => RANK[a.st] - RANK[b.st] || a.i - b.i);
+  const li = r => {
+    const days = (S.m[r.m.id] && S.m[r.m.id].days) || [];
+    const meta = md(r.m.date) + '에 고침' + (days.length ? ' · 읽은 날 ' + days.length + '일 · 마지막 ' + md(days[days.length - 1]) : ' · 아직 읽지 않음');
+    return `<li class="${r.st}"><a href="#${esc(r.m.id)}"><span class="t">${esc(r.m.title)}</span><span class="badge ${r.st}">${LABEL[r.st]}</span><span class="lead">${esc(r.m.lead)}</span><span class="meta">${meta}</span></a></li>`;
+  };
+  const ing = rows.filter(r => r.st !== 'ok'), ok = rows.filter(r => r.st === 'ok');
+  $('#list').innerHTML =
+    (ing.length ? `<h2>익히는 중 ${ing.length}</h2><ul>${ing.map(li).join('')}</ul>` : '') +
+    (ok.length ? `<h2>손에 익은 것 ${ok.length}</h2><ul>${ok.map(li).join('')}</ul>` : '') +
+    `<p class="how"><b>쓰는 법</b> — 하루에 한 편을 읽고 「오늘 읽었다」를 누릅니다. 며칠 읽은 뒤에는 「가리고 떠올리기」로 설명을 가리고 맞춰 봅니다. 보지 않고도 하게 되면 「이제 손에 익었다」에 표시합니다. 일하는 법이 바뀌어 매뉴얼이 고쳐지면 「고침」으로 다시 올라옵니다.<br><b>새 매뉴얼</b> — 클로드에게 「○○ 매뉴얼 만들어줘」라고 하면 여기에 더해집니다.</p>`;
+}
+
+let CUR = null;
+function drawDone(){
+  if (!CUR) return;
+  const r = S.m[CUR.id] || { days:[], ok:'' }, t = today(), did = r.days.includes(t);
+  const b = $('#done .big'); b.disabled = did; b.textContent = did ? '오늘 읽음 ✓' : '오늘 읽었다';
+  $('#cnt').textContent = r.days.length ? '읽은 날 ' + r.days.length + '일' : '';
+  $('#ok').checked = state(CUR) === 'ok';
+}
+function setRecall(on){
+  document.body.classList.toggle('recall', on);
+  $('[data-act="recall"]').setAttribute('aria-pressed', on ? 'true' : 'false');
+  document.querySelectorAll('.man .shown').forEach(x => x.classList.remove('shown'));
+}
+function route(){
+  let id = ''; try{ id = decodeURIComponent(location.hash.slice(1)); }catch(e){}
+  CUR = MANS.find(m => m.id === id) || null;
+  MANS.forEach(m => m.el.classList.toggle('on', m === CUR));
+  document.body.classList.toggle('read', !!CUR);
+  setRecall(false);
+  document.title = CUR ? CUR.title + ' — 매뉴얼' : '매뉴얼';
+  if (CUR){ drawDone(); window.scrollTo(0, 0); } else drawList();
+}
+
+document.addEventListener('click', e => {
+  const act = e.target.closest('[data-act]');
+  if (act){
+    const a = act.dataset.act;
+    if (a === 'back'){ location.hash = ''; }
+    else if (a === 'print'){ window.print(); }
+    else if (a === 'recall'){ setRecall(!document.body.classList.contains('recall')); }
+    else if (a === 'read' && CUR){ const r = rec(CUR.id), t = today(); if (!r.days.includes(t)){ r.days.push(t); r.days.sort(); save(); } drawDone(); }
+    return;
+  }
+  if (document.body.classList.contains('recall')){
+    const v = e.target.closest('.man dd, .man li');
+    if (v) v.classList.toggle('shown');
+  }
+});
+$('#ok').addEventListener('change', e => {
+  if (!CUR) return;
+  const r = rec(CUR.id), t = today();
+  if (e.target.checked){ r.ok = t; if (!r.days.includes(t)){ r.days.push(t); r.days.sort(); } }
+  else r.ok = '';
+  save(); drawDone();
+});
+window.addEventListener('hashchange', route);
+window.addEventListener('storage', e => { if (e.key === KEY){ S = load(); CUR ? drawDone() : drawList(); } });
+route();
+</script>
+</body></html>
