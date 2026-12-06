@@ -962,7 +962,7 @@ if(!MP.entries) MP.entries={}; if(!MP.dirty) MP.dirty={}; if(!MP.base) MP.base={
 function mpPersist(){ lsSet(MP_KEY,MP); }
 function touchEntry(k){ const e=MP.entries[k]; e.updatedAt=new Date().toISOString(); e.device=myDevice(); MP.dirty[k]=1; mpPersist(); queuePush(); }
 
-let pushT=null, pushing=false, mpTableMissing=false;
+let pushT=null, pushing=false, mpTableMissing=false, mpPulled=false;   /* mpPulled: 마지막 받기가 됐는가(foldHaru가 본다) */
 function queuePush(){ clearTimeout(pushT); pushT=setTimeout(pushMP,1200); }
 async function pushMP(){
   if(!mrOn()||pushing) return;
@@ -1003,11 +1003,11 @@ async function pullMP(full){
       if(!rows||rows.length<500) break; off+=500;
     }
     const keep=dayKey(Date.now()-3*86400000); Object.keys(MP.base).forEach(k=>{ if(k<keep) delete MP.base[k]; });
-    MP.since=max; mpPersist(); mpTableMissing=false;
+    MP.since=max; mpPersist(); mpTableMissing=false; mpPulled=true;
     if(Object.keys(MP.dirty).length) queuePush();
     return changed;
   }catch(er){
-    mpTableMissing=missingTable(er);
+    mpTableMissing=missingTable(er); mpPulled=false;
     setDot('mp','err', mpTableMissing?'Supabase에 일지 표가 없습니다 · 설정에서 SQL을 실행하세요':'일지를 받지 못했습니다');
     return [];
   }
@@ -1043,6 +1043,7 @@ function mergeAppend(k,loc,rem){
   }
   const have=new Set((loc.annotations||[]).map(a=>a.id)); let an=false;
   (rem.annotations||[]).forEach(a=>{ if(a&&a.id&&!have.has(a.id)){ (loc.annotations=loc.annotations||[]).push(a); an=true; } });
+  if(rem.haru&&!loc.haru) loc.haru=rem.haru;   /* 다른 기기가 하루 기록을 붙였다(foldHaru) */
   if(text===null && !an) return false;
   if(text!==null){ loc.text=text; loc.words=countWords(text); MP.base[k]=R; }
   loc.updatedAt=new Date().toISOString(); loc.device=myDevice(); MP.dirty[k]=1;
@@ -1934,6 +1935,71 @@ function foldMemos(){
     toast(open.length+'개를 일지에 옮겨 붙였습니다');
     return open.length;
   } finally { folding=false; }
+}
+
+/* ═════════ 하루의 기록을 일지로 (2026년 12월 7일, 작가가 정함) ═════════
+   아이폰 하루(haru.html)가 방점의 쪽지 표 bangjeom_act에 kind 'log'로 올린 기록을, 그날이 지난 뒤 그날 일지의 끝에 「하루 기록」 묶음으로 붙인다.
+   그날 안에 하루에서 고치고 지운 것이 반영된 채로 들어온다. 티켓 · 대출증 · 노트 · 사이가 끝낼 때 자동으로 적은 줄도 함께.
+   - HARU_FROM부터의 날만. MP.haruTo = 이 기기가 마지막으로 살핀 날(그 다음 날부터 어제까지 본다).
+   - 붙인 날의 일지 줄에는 haru(붙인 줄 수)를 적어 올린다 — 다른 기기는 그것을 보고 다시 붙이지 않는다. 그래서 pullMP 뒤에 부른다.
+   - 붙인 뒤에 하루에서 그날 기록을 고치거나 지난 날로 새로 적은 것은 들어오지 않는다.
+   하루 · 방점 · 나날은 고치지 않았다(읽기만 한다). */
+const HARU_FROM='2026-12-07';
+const HARU_OLD={ '먹은 것':'식사', '몸':'건강', '본 것':'예술' };
+let haruBusy=false;
+function haruLines(rows,days){
+  const recs={}, one=t=>String(t==null?'':t).replace(/\s+/g,' ').trim();
+  (rows||[]).forEach(r=>{
+    let o=null; try{ o=JSON.parse(r.text); }catch(e){}
+    if(r.target==='sc'){ /* 단축어가 넣은 줄: text가 글 그대로(하루에서 고쳤으면 꾸러미) */
+      const pack=o&&typeof o==='object'&&+o.at;
+      const c=pack?{at:+o.at,t:one(o.t),v:+o.v||0,del:!!o.del}:{at:Date.parse(r.created_at),t:one(r.text),v:0,del:false};
+      if(c.at) recs['sc'+r.id]=Object.assign({tag:'기록'},c);
+      return;
+    }
+    if(!o||typeof o!=='object'||!+o.at||!r.target) return;
+    const old=recs[r.target]; if(old&&old.v>(+o.v||0)) return;
+    recs[r.target]={at:+o.at, tag:HARU_OLD[o.tag]||String(o.tag||'기록'), t:one(o.t), v:+o.v||0, del:!!o.del};
+  });
+  const by={};
+  Object.values(recs).forEach(c=>{ if(c.del||!c.t) return; const k=keyOf(new Date(c.at)); if(days.includes(k)) (by[k]=by[k]||[]).push(c); });
+  Object.keys(by).forEach(k=>{ by[k]=by[k].sort((a,b)=>a.at-b.at).map(c=>{ const d=new Date(c.at); return '- '+pad(d.getHours())+':'+pad(d.getMinutes())+' ['+c.tag+'] '+c.t; }); });
+  return by;
+}
+async function foldHaru(){
+  if(haruBusy||!mrOn()||!bjOn()||mpTableMissing||!mpPulled) return 0;   /* 일지를 받지 못했으면 붙이지 않는다(다른 기기가 붙였는지 모른다) */
+  const today=dayKey();
+  let from=HARU_FROM;
+  if(MP.haruTo&&MP.haruTo>=HARU_FROM) from=keyOf(new Date(parseKey(MP.haruTo).getTime()+36*3600000));   /* 다음 날(서머타임이 있어도 넘어가게 36시간) */
+  if(from>=today) return 0;
+  haruBusy=true;
+  try{
+    const days=[]; for(let k=from;k<today;k=keyOf(new Date(parseKey(k).getTime()+36*3600000))) days.push(k);
+    const since=new Date(parseKey(days[0]).getTime()-86400000).toISOString();   /* 올린 때로 거른다 — 하루 앞부터 넉넉히 */
+    let rows=[], off=0;
+    for(;;){
+      const part=await rest(bjProj(),'bangjeom_act?list=eq.'+enc(bjList())+'&kind=eq.log&created_at=gte.'+enc(since)+'&select=id,target,text,created_at&order=created_at.asc&limit=1000&offset='+off);
+      rows=rows.concat(part||[]); if(!part||part.length<1000) break; off+=1000;
+    }
+    const by=haruLines(rows,days), touched=[];
+    days.forEach(k=>{
+      const lines=by[k]; if(!lines||!lines.length) return;
+      let e=MP.entries[k];
+      if(e&&e.haru) return;                                  /* 다른 기기가 이미 붙였다 */
+      if(!e) e=MP.entries[k]={text:'',annotations:[]};
+      const v=e.text||'';
+      if(v.includes('하루 기록\n'+lines[0])){ e.haru=lines.length; return; }   /* 표시 없이 이미 들어 있다 */
+      const sep=(v&&!/\n$/.test(v))?'\n':'';
+      e.text=v+sep+'하루 기록\n'+lines.join('\n')+'\n';
+      e.words=countWords(e.text); e.haru=lines.length;
+      touched.push(k);
+    });
+    MP.haruTo=days[days.length-1]; mpPersist();
+    touched.forEach(k=>touchEntry(k));
+    if(touched.length && view==='close' && curKey && touched.includes(curKey)) renderDirect(curKey);
+    return touched.length;
+  }catch(er){ return 0; /* 다음에 열 때 다시 */ }
+  finally{ haruBusy=false; }
 }
 
 /* ═════════ 레퍼런스 — 잠시 다녀올 곳의 링크(2026년 10월 9일) ═════════
@@ -3307,6 +3373,7 @@ async function onBack(){
   if(Date.now()-backT<1500) return; backT=Date.now();
   flushEditor();
   const changed=await pullMP(false)||[];
+  await foldHaru();
   if(Object.keys(MP.dirty).length) queuePush();
   refPullRender();
   if(view==='today') refreshToday(true);
@@ -3347,6 +3414,7 @@ window.addEventListener('hashchange',()=>{ if(hashView()==='cal') calOpen(dayKey
   if(hashView()==='cal') calOpen(dayKey()); else go('today');
   setDot('mp', mrOn()?'busy':'', '');
   await pullMP(!MP.since);
+  await foldHaru();
   if(Object.keys(MP.dirty).length) queuePush();
   if(Object.keys(CAL.dirty).length) pushCal();
   if(Object.keys(INC.dirty).length) pushInc();
