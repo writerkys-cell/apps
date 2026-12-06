@@ -59,6 +59,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .frees li.on .pick::before{background:var(--lead);border-color:var(--lead);box-shadow:0 0 0 3px rgba(59,74,90,.15)}
 .frees .ttl{flex:1;min-width:0;text-align:left;padding:.45rem 0;color:var(--ink);text-decoration:underline dotted var(--ink-faint);text-underline-offset:4px}
 .frees .n{font-family:var(--mono);font-size:.78rem;color:var(--ink-faint);white-space:nowrap}
+.frees .fin1{flex:none;color:var(--ink-faint);font-size:.78rem;text-decoration:underline;text-underline-offset:3px;padding:.45rem .15rem}   /* 목록에서 바로 완료(2026-12-06) */
 .empty{color:var(--ink-soft);font-size:.93rem;padding:.6rem 0 .2rem;background:var(--pad)}
 
 .mins{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.4rem;background:var(--pad)}
@@ -345,7 +346,20 @@ function stop(finish){
   store(); tick1(); runSc('end'); draw(); syncSoon();
   toast(`${finish ? '완료했습니다' : '필기를 끝냈습니다'} · ${dur(used)}${chars ? ' · ' + chars + '자' : ''}${finish ? ' · 방점의 프리를 끝냅니다' : ''}`);
 }
-function noteLine(e, fin){ return `노트 · ${e.title} ${e.used}분${e.chars ? ' · ' + e.chars + '자' : ''}${e.line ? ' · 다음: ' + e.line : ''}${fin ? ' · 완료' : ''}`; }
+function noteLine(e, fin){ return `노트 · ${e.title}${e.used ? ' ' + e.used + '분' : ''}${e.chars ? ' · ' + e.chars + '자' : ''}${e.line ? ' · 다음: ' + e.line : ''}${fin ? ' · 완료' : ''}`; }
+/* 목록에서 바로 완료(2026년 12월 6일, 작가가 정함) — 필기 없이 프리를 끝낸다. 시간 0인 완료 기록을 남겨
+   필기의 완료와 같은 길을 탄다: 방점에 done, 하루에 한 줄(fin), 「오늘 완료」 카드와 그날 안의 「완료 취소」(unfinish) */
+function finishQuick(tid){
+  const it = items().find(x => x.tid === tid); if (!it) return;
+  if (!confirm(`「${it.title}」을 끝냅니까? 방점에서 이 프리를 끝냅니다.${it.ref && it.ref.name ? `\n「${it.ref.name}」의 페이지에 남습니다.` : ''}`)) return;
+  const now = Date.now();
+  const e = { id: uid(), tid: it.tid, title: it.title, grp: it.grp, min: 0, at: now, end: now, used: 0, chars: 0, line: '', early: false, fat: now, fin: true, quick: true };
+  S.log[e.id] = e; if (S.dev.pick === tid) S.dev.pick = '';
+  bjSend('done', it.tid);
+  e.hl = haruLog(noteLine(e, true), true);
+  store(); draw(); syncSoon();
+  toast('완료했습니다 · 방점의 프리를 끝냅니다');
+}
 function cancelRun(){ if (!S.cur || !confirm('이 필기를 없던 것으로 합니다. 기록에 남지 않습니다.')) return; S.cur = null; S.curAt = Date.now(); store(); draw(); syncSoon(); }
 function unfinish(id){
   const e = S.log[id]; if (!e || !e.fin || e.unfin) return;
@@ -375,7 +389,7 @@ function deskHtml(){
   const groups = []; its.forEach(x => { let g = groups.find(g => g.name === x.grp); if (!g) groups.push(g = { name: x.grp, list: [] }); g.list.push(x); });
   groups.sort((a, z) => (a.name === NOREF) - (z.name === NOREF));
   const list = its.length ? groups.map(g => `<div class="grp"><h3>${esc(g.name)}</h3><ul class="frees">${g.list.map(x => `<li class="${x.tid === S.dev.pick ? 'on' : ''}"><button class="pick" data-pick="${esc(x.tid)}" aria-label="${esc(x.title)} 고르기"></button>
-      <a class="ttl" href="${esc(twHref(x))}" data-tw="${esc(x.tid)}" title="타자기에서 이 종이를 엽니다">${esc(x.title)}</a>${cnt[x.tid] ? `<span class="n">${dur(cnt[x.tid])}</span>` : ''}</li>`).join('')}</ul></div>`).join('')
+      <a class="ttl" href="${esc(twHref(x))}" data-tw="${esc(x.tid)}" title="타자기에서 이 종이를 엽니다">${esc(x.title)}</a>${cnt[x.tid] ? `<span class="n">${dur(cnt[x.tid])}</span>` : ''}<button class="fin1" data-fin1="${esc(x.tid)}" title="필기 없이 이 프리를 끝냅니다. 방점에서 끝내고, 글에 건 프리면 그 글의 페이지에 남습니다">완료</button></li>`).join('')}</ul></div>`).join('')
     : `<p class="empty">${conf() ? (S.cache.at ? '방점에 「프리」 태그를 단 일이 없습니다.' : '받아 오는 중입니다.') : '설정에서 방점 연결을 적으면 방점의 프리가 여기에 옵니다.'}</p>`;
   const mins = S.dev.mins.map(n => `<button data-min="${n}" aria-pressed="${+S.dev.min === n}">${n}분</button>`).join('');
   const own = S.dev.mins.includes(+S.dev.min) ? '' : S.dev.min;
@@ -410,12 +424,12 @@ function logHtml(){
   if (!all.length) return `<section class="sheet"><h2>기록</h2><p class="empty">아직 쓴 기록이 없습니다.</p></section>`;
   const td = today(), wk = Date.now() - 7 * 86400000, sumM = l => l.reduce((s, e) => s + e.used, 0), sumC = l => l.reduce((s, e) => s + (e.chars || 0), 0);
   const tdl = all.filter(e => keyOf(new Date(e.at)) === td), wkl = all.filter(e => e.at >= wk);
-  const sm = l => `${dur(sumM(l))}${sumC(l) ? ' · ' + sumC(l) + '자' : ''} · ${l.length}번`;
+  const sm = l => `${dur(sumM(l))}${sumC(l) ? ' · ' + sumC(l) + '자' : ''} · ${l.filter(e => e.used).length}번`;   // 목록에서 바로 완료한 것(시간 0)은 횟수에서 뺀다
   return `<section class="sheet"><h2>기록</h2>
     <p class="sum">오늘 ${sm(tdl)}<br>최근 7일 ${sm(wkl)}</p>
     <table class="hist"><tr><th>날짜</th><th>프리</th><th style="text-align:right">시간</th></tr>${all.slice(0, 80).map(e => `<tr><td class="d">${md(e.at)}</td>
       <td class="t">${esc(e.title)}${e.fin && !e.unfin ? ' <span class="done">완료</span>' : ''}${e.line ? `<span class="ln">${esc(e.line)}</span>` : ''}</td>
-      <td class="r">${dur(e.used)}${e.chars ? '<br>' + e.chars + '자' : ''}<button class="x" data-del="${esc(e.id)}">지움</button></td></tr>`).join('')}</table></section>`;
+      <td class="r">${e.used ? dur(e.used) : '—'}${e.chars ? '<br>' + e.chars + '자' : ''}<button class="x" data-del="${esc(e.id)}">지움</button></td></tr>`).join('')}</table></section>`;
 }
 function setHtml(){
   return `<section class="sheet set"><h2>설정</h2>
@@ -453,6 +467,7 @@ document.addEventListener('click', e => {
   if (t.dataset.min){ S.dev.min = +t.dataset.min; store(); draw(); return; }
   if (t.dataset.del){ const x = S.log[t.dataset.del]; if (x && confirm(`${md(x.at)} 「${x.title}」 ${dur(x.used)} 기록을 지웁니다. 방점에 남긴 줄은 그대로입니다.`)){ x.del = true; x.fat = Date.now(); store(); draw(); syncSoon(); } return; }
   if (t.dataset.unfin){ unfinish(t.dataset.unfin); return; }
+  if (t.dataset.fin1){ finishQuick(t.dataset.fin1); return; }
   if (t.dataset.seen){ const x = S.log[t.dataset.seen]; if (x){ x.finSeen = true; x.fat = Date.now(); store(); draw(); syncSoon(); } return; }
   if (t.id === 'begin') begin();
   else if (t.id === 'stop') stop(false);
