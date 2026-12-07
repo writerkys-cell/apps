@@ -142,6 +142,8 @@ header .day{margin-left:auto;margin-right:4px;font-family:"Gowun Batang",serif;c
 .sai li label{display:grid;grid-template-columns:20px 1fr;gap:8px;align-items:start;padding:3px 0;cursor:pointer}
 .sai li input{width:17px;height:17px;margin:5px 0 0;accent-color:#1d2a47;cursor:pointer}
 .sai li .tt{font-family:"Nanum Pen Script",cursive;font-size:23px;line-height:1.13;word-break:keep-all;overflow-wrap:anywhere}
+.sai li.on .tt{text-decoration:line-through;text-decoration-color:#1d2a47;color:#8b9099}
+.sai li.on + li:not(.on),.sai li:not(.on) + li.on{border-top:1px dashed #b9c4d2;margin-top:4px;padding-top:4px}   /* 남은 일과 한 일 사이 */
 .sai .ms{margin:4px 0 0;font-family:"Nanum Pen Script",cursive;font-size:19px;line-height:1.2;color:#6f7885;min-height:1em}
 
 /* 서랍장 */
@@ -672,11 +674,15 @@ async function amFlush(){
    사이에서 왼쪽 동그라미로 고른 일(형광펜)을 여기에 체크 칸과 함께 보인다. 어제 고르고 못 한 일도 그대로 남는다(고르기는 날이 바뀌어도 남는다).
    고른 일 = 미래 표 sai의 main 줄 {hl:{id:고른 시각}, off:{id:푼 시각}}(사이의 기기 맞추기) + 같은 브라우저의 sai.v1 + 여기서 체크한 것(SAIS.off). 일마다 늦은 쪽이 이긴다(사이의 pickMerge와 같다).
    체크 = 방점에 끝냄 쪽지(기본 루틴과 같은 줄 AMS.out, device 'madang') + 하루 기록 한 줄(log, fin — 사이가 밀어 끝낼 때와 같은 글 「사이 · 제목」) + 표 sai에 푼 시각.
-   체크하면 여기서는 바로 사라진다. 되살리는 곳은 사이다(오늘 끝낸 할일이 줄 그은 채 남고, 왼쪽으로 밀면 되살아난다).
+   체크한 일은 같은 날 다시 정해(아래 SAIS 설명) 줄 그은 채 아래로 내려가 그날 동안 남고, 다시 누르면 되살린다. 사이에서도 되살릴 수 있다(왼쪽으로 밀기).
+   어디서 끝냈든(사이 · 방점) 오늘 끝낸 사이의 일은 줄 그어 보인다.
    하루 기록의 target은 'sm-<일 id>-<날>' — 사이가 되살릴 때 같은 target으로 지움 줄을 보낸다. 바꾸면 사이의 revive도.
    나오는 일은 사이의 mine과 같게: 끝내지 않았고, 미결 · 새 표시 · 글감 처리하기가 아니고, 태그가 없거나 오늘 차례인 반복 일(기본 루틴 여섯은 빼고) */
 const SAI_KEY = 'madang.sai';
-let SAIS = (() => { const o = lsJson(SAI_KEY); return { off: (o && o.off && typeof o.off === 'object') ? o.off : {} }; })();
+const objOr = v => v && typeof v === 'object' ? v : {};
+let SAIS = (() => { const o = lsJson(SAI_KEY) || {}; return { off: objOr(o.off), on: objOr(o.on), mark: objOr(o.mark), prev: objOr(o.prev) }; })();
+/* 2026년 12월 7일 (작가가 정함 — 같은 날 다시): 체크한 일은 줄 그은 채 그날 동안 남는다(아래로). 다시 누르면 되살린다.
+   SAIS.on = 되살리며 다시 고른 일 {id: 때}(표 sai의 hl로 올린다), SAIS.mark = 방점이 받기 전까지의 덧씌움 {id:{on, day, at}}, SAIS.prev = 반복 일을 끝내기 전의 repLast {id:{day, p}}(그날 동안 — 풀 때 돌려준다) — 기본 루틴 칸의 AMS.mark와 같은 법 */
 let SAIV = { doc: null, at: 0, none: false }, saiBusy = false;
 const saiMerge = (a, b) => {
   const hl = {}, off = {}, A = { hl: (a && a.hl) || {}, off: (a && a.off) || {} }, B = { hl: (b && b.hl) || {}, off: (b && b.off) || {} };
@@ -690,7 +696,7 @@ const saiCanon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && 
 function saiPicks(){
   const loc = lsJson('sai.v1');
   let m = saiMerge(SAIV.doc, loc && typeof loc === 'object' ? { hl: loc.hl, off: loc.hlOff } : null);
-  return saiMerge(m, { hl:{}, off: SAIS.off });
+  return saiMerge(m, { hl: SAIS.on, off: SAIS.off });
 }
 /* 반복 일은 차례인 날에만(사이의 repDue와 같다 — 방점의 규칙. 바꾸면 함께). 기본 루틴 여섯은 빼고(2026년 12월 7일 — 위의 기본 루틴 칸이 맡는다) */
 function saiRepDue(t, k){
@@ -702,24 +708,48 @@ function saiRepDue(t, k){
 }
 function saiRows(){
   const { T } = amTasks(); if (!T) return null;
-  const today = keyOf(new Date()), hl = saiPicks().hl;
-  return T.filter(t => t && hl[String(t.id)] && !t.done && !t.echo && !t.gam && !t.hold && !t.fresh && (t.rep ? saiRepDue(t, today) && !AM.some(a => a.re.test(String(t.text || ''))) : !t.kind));
+  const today = keyOf(new Date()), hl = saiPicks().hl, open = [], done = [];
+  Object.keys(SAIS.prev).forEach(id => { if (SAIS.prev[id].day !== today){ delete SAIS.prev[id]; lsSet(SAI_KEY, SAIS); } });
+  T.forEach(t => {
+    if (!t || t.echo || t.gam || t.hold || t.fresh) return;
+    if (t.rep ? AM.some(a => a.re.test(String(t.text || ''))) : t.kind) return;      // 사이의 일만: 태그 없는 할일과 반복 일(기본 루틴 여섯은 빼고)
+    const id = String(t.id);
+    const theirs = t.rep ? t.repLast === today : !!(t.done && t.doneAt && keyOf(new Date(t.doneAt)) === today);   // 방점이 오늘 끝낸 것으로 안다(어디서 끝냈든)
+    let m = SAIS.mark[id]; if (m && (m.day !== today || m.on === theirs)){ delete SAIS.mark[id]; m = null; lsSet(SAI_KEY, SAIS); }   // 방점이 받았거나 날이 지났다
+    const isDone = m ? m.on : theirs;
+    if (isDone) done.push({ t, at: m ? m.at : (t.doneAt ? Date.parse(t.doneAt) : 0) });
+    else if (hl[id] && (m || (t.rep ? saiRepDue(t, today) : !t.done))) open.push({ t });
+  });
+  done.sort((a, b) => a.at - b.at);                                                  // 한 일은 아래에, 한 차례대로
+  return open.map(x => ({ t: x.t, on: false })).concat(done.map(x => ({ t: x.t, on: true })));
 }
 function drawSai(){
   const R = saiRows(), ul = $('#saiList');
-  ul.innerHTML = (R || []).map(t => `<li data-id="${esc(String(t.id))}"><label><input type="checkbox"><span class="tt">${esc(String(t.text || '').trim())}</span></label></li>`).join('');
+  ul.innerHTML = (R || []).map(({ t, on }) => `<li data-id="${esc(String(t.id))}"${on ? ' class="on"' : ''}><label><input type="checkbox"${on ? ' checked' : ''}><span class="tt">${esc(String(t.text || '').trim())}</span></label></li>`).join('');
+  const left = R ? R.filter(x => !x.on).length : 0;
   $('#saiMsg').textContent = !R ? (K.mr && K.mr.url ? (bjTried ? '방점 목록을 받지 못했습니다.' : '') : '열쇠 꾸러미에 미래 열쇠를 넣으면 보입니다.')
     : AMS.out.length ? '방점에 보내지 못한 것이 ' + AMS.out.length + '개 있습니다.'
-    : R.length ? '' : '사이에서 동그라미로 고르면 여기에 나옵니다.';
+    : left ? '' : R.length ? '고른 일을 다 했습니다.' : '사이에서 동그라미로 고르면 여기에 나옵니다.';
 }
 $('#saiList').addEventListener('change', e => {
-  const li = e.target.closest('li'); if (!li || !e.target.checked) return;
+  const li = e.target.closest('li'); if (!li) return;
   const { T } = amTasks(), t = T && T.find(x => String(x.id) === li.dataset.id); if (!t) return;
-  const id = String(t.id), at = Date.now(), text = String(t.text || '').replace(/\s+/g, ' ').trim();
-  SAIS.off[id] = at; lsSet(SAI_KEY, SAIS);
-  amSend('log', 'sm-' + id + '-' + keyOf(new Date()), JSON.stringify({ at, tag:'기록', t:'사이 · ' + text, dev:'', v: at, auto:'madang', fin:1 }));
-  amSend('done', id, null);
-  drawSai(); saiSync(true);
+  const id = String(t.id), at = Date.now(), today = keyOf(new Date()), text = String(t.text || '').replace(/\s+/g, ' ').trim();
+  const pack = del => JSON.stringify({ at, tag:'기록', t:'사이 · ' + text, dev:'', v: at, auto:'madang', fin:1, ...(del ? { del:1 } : {}) });
+  if (e.target.checked){
+    SAIS.mark[id] = { on:true, day: today, at };
+    if (t.rep && t.repLast !== today) SAIS.prev[id] = { day: today, p: t.repLast || '' };
+    SAIS.off[id] = at; delete SAIS.on[id];
+    amSend('log', 'sm-' + id + '-' + today, pack(false));
+    amSend('done', id, null);
+  } else {   // 되살림: 방점에 undo, 하루의 줄을 지움(사이에서 끝낸 것이면 사이가 제 줄을 지운다 — 다시 고른 시각을 보고), 사이에서 다시 고른 일로
+    const pv = SAIS.prev[id] && SAIS.prev[id].day === today ? SAIS.prev[id].p : '';   // 다른 곳에서 끝낸 반복 일은 그 전 날을 모르니 비운다(사이와 같다)
+    SAIS.mark[id] = { on:false, day: today, at };
+    SAIS.on[id] = at; delete SAIS.off[id];
+    amSend('undo', id, JSON.stringify({ p: pv }));
+    amSend('log', 'sm-' + id + '-' + today, pack(true));
+  }
+  lsSet(SAI_KEY, SAIS); drawSai(); saiSync(true);
 });
 async function saiSync(force){
   if (saiBusy || !(K.mr && K.mr.url && K.mr.key) || (!force && Date.now() - SAIV.at < 60000)) return;
@@ -731,15 +761,16 @@ async function saiSync(force){
     const rows = await r.json(), remote = (rows && rows[0] && rows[0].data) || null;
     SAIV = { doc: remote, at: Date.now(), none: false };
     const old = Date.now() - 14 * 86400000;
-    Object.keys(SAIS.off).forEach(id => { if (SAIS.off[id] < old) delete SAIS.off[id]; });
-    if (Object.keys(SAIS.off).length){
-      const base = saiMerge({ hl:{}, off:{} }, remote), m = saiMerge(base, { hl:{}, off: SAIS.off });
+    ['off', 'on'].forEach(k => Object.keys(SAIS[k]).forEach(id => { if (SAIS[k][id] < old) delete SAIS[k][id]; }));
+    if (Object.keys(SAIS.off).length || Object.keys(SAIS.on).length){
+      const base = saiMerge({ hl:{}, off:{} }, remote), m = saiMerge(base, { hl: SAIS.on, off: SAIS.off });
       if (saiCanon(m) !== saiCanon(base)){
         const p = await fetch(K.mr.url + '/rest/v1/sai', { method:'POST', headers:{ ...h, 'Content-Type':'application/json', Prefer:'resolution=merge-duplicates,return=minimal' },
           body: JSON.stringify({ id:'main', data: m, device:'madang', updated_at: new Date().toISOString() }) });
         if (p.ok) SAIV.doc = m;
       } else {   // 표가 이미 알고 있다 — 여기서 든 것을 내려놓는다
         Object.keys(SAIS.off).forEach(id => { if ((+base.off[id] || 0) >= SAIS.off[id] || (+base.hl[id] || 0) > SAIS.off[id]) delete SAIS.off[id]; });
+        Object.keys(SAIS.on).forEach(id => { if ((+base.hl[id] || 0) >= SAIS.on[id] || (+base.off[id] || 0) > SAIS.on[id]) delete SAIS.on[id]; });
       }
       lsSet(SAI_KEY, SAIS);
     }
