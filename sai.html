@@ -207,7 +207,7 @@ const isAuto = u => String(u || '').indexOf(SEOGA) === 0 || /\/apps\/botaegi(-ph
    루틴(반복 일)은 2026년 12월 3일(작가가 정함)부터 태그와 상관없이 모두, 기본 루틴도 늘 — 오늘 차례인 것과 오늘 이미 끝낸 것(줄 그어 남긴다) */
 function mine(t, k){
   if (!t || t.done || t.echo || t.gam || t.hold || t.fresh) return '';
-  if (t.rep) return repDue(t, k) || t.repLast === k ? 'rep' : '';
+  if (t.rep) return !isAm(t) && (repDue(t, k) || t.repLast === k) ? 'todo' : '';   // 2026년 12월 7일(작가가 정함): 기본 루틴 여섯은 빼고(마당의 기본 루틴 칸이 맡는다), 다른 반복 일은 할일에 섞는다
   const kind = t.kind || '';
   if (kind !== '') return '';
   return 'todo';
@@ -221,7 +221,7 @@ function hrefOf(t){
 }
 
 /* ── 목록 만들기: 받아 둔 방점 목록 + 여기서 적은 할일, 그 위에 덧씌움(끝냄·지움) ── */
-const GRP = [['todo', '할 일'], ['rep', '오늘의 루틴']];   // 루틴은 맨 아래(2026년 12월 3일, 작가가 정함)
+const GRP = [['todo', '할 일']];   // 「오늘의 루틴」 묶음은 2026년 12월 7일(작가가 정함)에 없앴다 — 반복 일은 차례인 날 할일 사이에 「반복」을 달고 나온다
 function rows(){
   const k = dayKey(), c = S.cache || {}, tasks = Array.isArray(c.tasks) ? c.tasks : [];
   const out = [], seen = new Set();
@@ -242,9 +242,8 @@ function rows(){
     res.push(r);
   });
   /* 오늘 여기서 끝냈고 방점이 이미 받아 간 일 — 목록에서는 빠졌지만 줄 그은 채로 그날 동안 남긴다 */
-  Object.values(S.done).forEach(d => { if (d.day === k && d.grp !== 'read' && !res.some(r => r.id === d.id) && !S.del[d.id]) res.push({ id: d.id, grp: d.grp, text: d.text, href: '', book: d.grp === 'read', rep: !!d.rep, prev: d.prev || '', done: true, on: false }); });
-  /* 오늘의 루틴: 기본 루틴 여섯을 차례대로 맨 앞에, 다른 루틴은 방점 목록의 차례 그대로 */
-  return res.map((r, i) => [r, i]).sort((a, b) => (a[0].grp === 'rep' && b[0].grp === 'rep' ? amIdx(a[0].text) - amIdx(b[0].text) : 0) || a[1] - b[1]).map(x => x[0]);
+  Object.values(S.done).forEach(d => { if (d.day === k && d.grp !== 'read' && !isAm(d) && !res.some(r => r.id === d.id) && !S.del[d.id]) res.push({ id: d.id, grp: 'todo', text: d.text, href: '', book: d.grp === 'read', rep: !!d.rep, prev: d.prev || '', done: true, on: false }); });
+  return res;   // 방점 목록의 차례 그대로
 }
 const RING = 'M12 3.2c5.2-.5 9 3.2 8.9 8.6-.1 5.3-3.9 9.2-9.1 9-5-.2-8.700-3.900-8.600-9 .1-4.900 3.500-8.200 8.300-8.700 1.400-.1 2.500.1 3.400.500';
 let L = [], statMsg = '';
@@ -254,7 +253,7 @@ function draw(){
     const a = L.filter(t => t.grp === g);
     return `<h2 class="grp">${lab}</h2><ul>` + (a.length ? a.map(t => `<li class="row${t.on ? ' on' : ''}${t.done ? ' done' : ''}${t.wait ? ' wait' : ''}" data-id="${esc(t.id)}">
       <button class="pick" data-pick aria-pressed="${!!t.on}" aria-label="${esc(t.text)} 고르기" ${t.done ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ring" d="${RING}"/><circle class="dot" cx="12" cy="12" r="4.300"/><path class="tick" d="M6.500 12.500l4 4.200 8-9.700"/></svg></button>
-      ${t.href && !t.done ? `<a class="ttl" href="${esc(t.href)}" data-go${/^https?:/i.test(t.href) ? ' target="_blank" rel="noopener"' : ''}><span>${esc(t.text)}</span><i class="where">${t.book ? '서가' : '링크'}</i></a>` : `<div class="ttl"><span>${esc(t.text)}</span></div>`}
+      ${t.href && !t.done ? `<a class="ttl" href="${esc(t.href)}" data-go${/^https?:/i.test(t.href) ? ' target="_blank" rel="noopener"' : ''}><span>${esc(t.text)}</span>${t.rep ? '<i class="where">반복</i>' : ''}<i class="where">${t.book ? '서가' : '링크'}</i></a>` : `<div class="ttl"><span>${esc(t.text)}</span>${t.rep ? '<i class="where">반복</i>' : ''}</div>`}
       <button class="del" data-del aria-label="${esc(t.text)} 지우기">×</button></li>`).join('') : `<li class="empty">없음</li>`) + `</ul>`;
   }).join('') + '<div class="tail"><button type="button" data-act="set">방점과 잇기</button></div>';
   const d = new Date(), n = L.filter(t => !t.done).length;

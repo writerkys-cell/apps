@@ -674,7 +674,7 @@ async function amFlush(){
    체크 = 방점에 끝냄 쪽지(기본 루틴과 같은 줄 AMS.out, device 'madang') + 하루 기록 한 줄(log, fin — 사이가 밀어 끝낼 때와 같은 글 「사이 · 제목」) + 표 sai에 푼 시각.
    체크하면 여기서는 바로 사라진다. 되살리는 곳은 사이다(오늘 끝낸 할일이 줄 그은 채 남고, 왼쪽으로 밀면 되살아난다).
    하루 기록의 target은 'sm-<일 id>-<날>' — 사이가 되살릴 때 같은 target으로 지움 줄을 보낸다. 바꾸면 사이의 revive도.
-   나오는 일은 사이의 mine과 같게: 끝내지 않았고, 미결 · 새 표시 · 글감 처리하기가 아니고, 태그가 없거나 오늘 아직 하지 않은 반복 일 */
+   나오는 일은 사이의 mine과 같게: 끝내지 않았고, 미결 · 새 표시 · 글감 처리하기가 아니고, 태그가 없거나 오늘 차례인 반복 일(기본 루틴 여섯은 빼고) */
 const SAI_KEY = 'madang.sai';
 let SAIS = (() => { const o = lsJson(SAI_KEY); return { off: (o && o.off && typeof o.off === 'object') ? o.off : {} }; })();
 let SAIV = { doc: null, at: 0, none: false }, saiBusy = false;
@@ -692,10 +692,18 @@ function saiPicks(){
   let m = saiMerge(SAIV.doc, loc && typeof loc === 'object' ? { hl: loc.hl, off: loc.hlOff } : null);
   return saiMerge(m, { hl:{}, off: SAIS.off });
 }
+/* 반복 일은 차례인 날에만(사이의 repDue와 같다 — 방점의 규칙. 바꾸면 함께). 기본 루틴 여섯은 빼고(2026년 12월 7일 — 위의 기본 루틴 칸이 맡는다) */
+function saiRepDue(t, k){
+  const r = t.rep; if (!r || t.repLast === k) return false;
+  const day = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  if (r.type === 'week') return (r.days || []).includes(day(k).getDay());
+  if (r.type === 'days') return !t.repLast || Math.round((day(k) - day(t.repLast)) / 86400000) >= (+r.n || 1);
+  return true;
+}
 function saiRows(){
   const { T } = amTasks(); if (!T) return null;
   const today = keyOf(new Date()), hl = saiPicks().hl;
-  return T.filter(t => t && hl[String(t.id)] && !t.done && !t.echo && !t.gam && !t.hold && !t.fresh && (t.rep ? t.repLast !== today : !t.kind));
+  return T.filter(t => t && hl[String(t.id)] && !t.done && !t.echo && !t.gam && !t.hold && !t.fresh && (t.rep ? saiRepDue(t, today) && !AM.some(a => a.re.test(String(t.text || ''))) : !t.kind));
 }
 function drawSai(){
   const R = saiRows(), ul = $('#saiList');
