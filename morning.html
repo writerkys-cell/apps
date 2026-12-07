@@ -81,6 +81,17 @@ textarea#editor{
   padding:4px 0;
 }
 textarea#editor::placeholder{color:#B4B6B0}
+textarea#editor:focus,textarea#editor:focus-visible{outline:none}   /* 쓰는 칸에 들어갔을 때의 네모 테두리를 없앤다(2026년 12월 7일, 작가가 정함) */
+/* 읽는 모양(2026년 12월 7일, 작가가 정함): 쓰는 칸에서 빠져나오면 문단 첫 줄을 두 글자 들이고 양쪽을 맞춰 보인다. 누르면 그 자리에서 다시 쓴다 */
+#reader{
+  display:none;min-height:52vh;padding:4px 0;cursor:text;
+  font-family:var(--serif);font-size:17px;line-height:2.05;color:var(--ink);
+}
+#reader:focus{outline:none}
+#reader p{margin:0;text-indent:2em;text-align:justify;word-break:break-word;min-height:2.05em}
+#reader.sent{color:var(--ink-soft);cursor:default}
+#writeView.reading textarea#editor{display:none}
+#writeView.reading #reader{display:block}
 
 .statusline{
   display:flex;justify-content:space-between;align-items:center;
@@ -252,7 +263,7 @@ textarea#editor[readonly]{color:var(--ink-soft)}
 }
 @media (max-width:520px){
   .wrap{padding:0 16px 100px}
-  textarea#editor{font-size:16px}
+  textarea#editor,#reader{font-size:16px}
 }
 </style>
 </head>
@@ -286,6 +297,7 @@ textarea#editor[readonly]{color:var(--ink-soft)}
       <span class="count"><b id="wc">0</b> / 750 단어</span>
     </div>
     <textarea id="editor" placeholder="생각하지 말고, 멈추지 말고, 그냥 쓰세요." spellcheck="false"></textarea>
+    <div id="reader" tabindex="0"></div>
     <div class="doneNote" id="doneNote">
       <span id="doneText"></span><br>
       <button id="doneSend">일지로 보내기</button>
@@ -505,7 +517,50 @@ function loadToday(){
   saveStat.textContent = d && d.sentAt ? "일지로 보냄 · "+hhmm(d.sentAt) : (hasText(d) ? "이 기기에 저장됨" : "아직 적은 것이 없습니다");
   refreshProgress(false);
   drawLeft();
+  drawReader();
 }
+/* 읽는 모양: 글이 있고 쓰는 칸에 들어가 있지 않을 때. 보낸 뒤(읽기 전용)에는 늘 이 모양 */
+const reader = $("reader");
+function drawReader(){
+  const sent = editor.readOnly, on = !!editor.value.trim() && (sent || document.activeElement !== editor);
+  writeView.classList.toggle("reading", on);
+  reader.classList.toggle("sent", sent);
+  reader.tabIndex = sent ? -1 : 0;
+  if (!on) return;
+  reader.textContent = "";
+  let off = 0;
+  editor.value.split("\n").forEach(line => {
+    const el = document.createElement("p");
+    el.dataset.off = off;
+    el.textContent = line;
+    reader.appendChild(el);
+    off += line.length + 1;
+  });
+}
+function toEditor(pos){
+  if (editor.readOnly) return;
+  const y = window.scrollY;
+  writeView.classList.remove("reading");
+  editor.focus({ preventScroll:true });
+  if (pos == null) pos = editor.value.length;
+  try{ editor.setSelectionRange(pos, pos); }catch(e){}
+  window.scrollTo(0, y);
+}
+editor.addEventListener("blur", drawReader);
+reader.addEventListener("click", e => {
+  if (editor.readOnly) return;
+  const sel = window.getSelection();
+  if (sel && !sel.isCollapsed) return;   /* 끌어서 고른 것은 그대로 둔다(복사) */
+  let node = null, o = 0;
+  if (document.caretPositionFromPoint){ const c = document.caretPositionFromPoint(e.clientX, e.clientY); if (c){ node = c.offsetNode; o = c.offset; } }
+  else if (document.caretRangeFromPoint){ const r = document.caretRangeFromPoint(e.clientX, e.clientY); if (r){ node = r.startContainer; o = r.startOffset; } }
+  const el = node && (node.nodeType === 1 ? node : node.parentElement), para = el && el.closest ? el.closest("#reader p") : null;
+  if (!para){ toEditor(null); return; }
+  const len = para.textContent.length;
+  toEditor(+para.dataset.off + (node.nodeType === 3 ? Math.min(o, len) : (o ? len : 0)));
+});
+reader.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); toEditor(null); } });
+
 function saveToday(){
   const k = todayKey;
   if (!S.drafts[k]) S.drafts[k] = { text:"", startedAt:Date.now() };
