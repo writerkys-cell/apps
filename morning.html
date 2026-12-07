@@ -133,7 +133,10 @@ select#dateJump{
   margin-top:4px;max-width:180px;
 }
 
-.entryBody{font-size:16.5px;line-height:2.1;white-space:pre-wrap;word-break:break-word}
+.entryBody{font-size:16.5px;line-height:2.1;word-break:break-word}
+.entryBody .para{text-indent:2em;text-align:justify;min-height:2.1em}
+.entryBody .para.tsline{text-indent:0}
+.entryBody .note{text-indent:0}
 .entryBody .anchor{
   background:var(--vermilion-faint);
   border-bottom:1px solid var(--vermilion);
@@ -238,6 +241,11 @@ textarea#editor[readonly]{color:var(--ink-soft)}
   border-top:3px solid var(--dawn);box-shadow:0 12px 40px rgba(0,0,0,.18);
   font-family:var(--sans);font-size:13.5px;color:var(--ink-soft);line-height:1.8;
 }
+#bakBox{margin-top:14px}
+#bakBox .bakHead{font-size:12px;color:var(--muted);margin-bottom:4px}
+#bakBox .bakRow{display:flex;gap:10px;align-items:baseline;justify-content:space-between;border-top:1px solid var(--line);padding:5px 0}
+#bakBox .bakText{font-size:12.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#bakBox .bakRow button{flex:none;font-size:12.5px;color:var(--dawn);border-bottom:1px solid var(--dawn);white-space:nowrap}
 #connBox h3{font-size:15px;color:var(--ink);margin-bottom:8px}
 #connBox label{display:block;margin-top:12px;font-size:12px;color:var(--muted)}
 #connBox input{
@@ -350,6 +358,7 @@ textarea#editor[readonly]{color:var(--ink-soft)}
     <input id="connUrl" autocomplete="off" spellcheck="false">
     <label for="connKey">공개 키</label>
     <input id="connKey" autocomplete="off" spellcheck="false">
+    <div id="bakBox"></div>
     <div class="row">
       <button class="cancel" id="connCancel">닫기</button>
       <button class="save" id="connSave">저장</button>
@@ -448,7 +457,23 @@ function openConn(){
     : c ? c.from+"의 연결을 빌려 씁니다. 따로 적을 것이 없습니다."
     : "이 기기에서 시작의 연결을 찾지 못했습니다. 시작의 설정에 있는 미래 프로젝트의 주소와 공개 키를 적어 주세요.";
   $("connUrl").value = own ? S.sb.url : ""; $("connKey").value = own ? S.sb.key : "";
+  drawBak();
   $("connBox").classList.add("show");
+}
+/* 밀려난 글 되찾기 — 다른 기기의 글로 바뀌거나, 많이 지우거나, 버린 글(이 기기에 최근 12개) */
+function drawBak(){
+  const box = $("bakBox"), a = lsGet(BAK_KEY, []) || [];
+  box.textContent = "";
+  if (!a.length) return;
+  const h = document.createElement("div"); h.className = "bakHead"; h.textContent = "밀려난 글 "+a.length+"개 — 이 기기에 남아 있습니다"; box.appendChild(h);
+  a.forEach(x => {
+    const row = document.createElement("div"); row.className = "bakRow";
+    const t = document.createElement("span"); t.className = "bakText";
+    t.textContent = fmtMD(x.day)+" "+hhmm(x.at)+" · "+x.why+" · "+countWords(x.text)+"단어 · "+x.text.replace(/\s+/g," ").slice(0, 24)+"…";
+    const b = document.createElement("button"); b.textContent = "복사";
+    b.onclick = async () => { try{ await navigator.clipboard.writeText(x.text); toast("복사했습니다 · 쓰는 칸에 붙여 넣으세요"); }catch(e){ window.prompt("아래 글을 복사하세요", x.text); } };
+    row.appendChild(t); row.appendChild(b); box.appendChild(row);
+  });
 }
 $("btnConn").onclick = openConn;
 $("connCancel").onclick = () => $("connBox").classList.remove("show");
@@ -514,7 +539,7 @@ function loadToday(){
   editor.value = d ? d.text || "" : "";
   editor.readOnly = !!(d && d.sentAt);
   reached = countWords(editor.value) >= GOAL;
-  saveStat.textContent = d && d.sentAt ? "일지로 보냄 · "+hhmm(d.sentAt) : (hasText(d) ? "이 기기에 저장됨" : "아직 적은 것이 없습니다");
+  syncStat();
   refreshProgress(false);
   drawLeft();
   drawReader();
@@ -561,17 +586,113 @@ reader.addEventListener("click", e => {
 });
 reader.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); toEditor(null); } });
 
+/* ================= 오늘 쓰는 글을 기기끼리 맞춘다 (2026년 12월 7일, 작가가 정함) =================
+   일지 표(mp_entries)의 줄 하나 — id 'morning-draft', data.draft = { day, text, startedAt, updatedAt, device, sentAt? } — 에 오늘 쓰는 글을 올려 둔다.
+   (날짜가 아닌 id라 시작의 일지와 이 앱의 지난 페이지에는 나오지 않는다. 일지에 들어가는 것은 전처럼 「일지로 보내기」 때)
+   · 올리기: 글자를 멈추고 1.5초 뒤. 받기: 열 때, 앱으로 돌아올 때, 보이는 동안 4초마다.
+   · d.sync = 마지막으로 표와 맞춘 때의 updatedAt. d.sync !== d.updatedAt 이면 이 기기에서 고친 것이 아직 안 올라갔다.
+   · 이 기기에서 고치지 않았으면 표의 것을 받는다. 둘 다 고쳤으면: 한쪽이 다른 쪽을 이어 쓴 것이면 긴 쪽, 아니면 내 글 뒤에 표의 다른 부분을 붙인다(잃지 않게).
+   · 시계를 견주지 않는다(기기마다 시계가 다를 수 있다) — 같은지 다른지만 본다.
+   · 글이 다른 것으로 바뀌어 밀려날 때는 이 기기의 morning.bak(최근 12개)에 넣어 둔다. 「연결」 창에서 되찾는다. */
+const DRAFT_ID = "morning-draft", BAK_KEY = "morning.bak";
+function stash(day, text, why){
+  if (!text || !text.trim()) return;
+  const a = lsGet(BAK_KEY, []) || [];
+  if (a.length && a[0].text === text) return;
+  a.unshift({ day, text, why, at:new Date().toISOString() });
+  lsSet(BAK_KEY, a.slice(0, 12));
+}
+const pub = d => { const o = { day:todayKey, text:d.text||"", startedAt:d.startedAt||Date.now(), updatedAt:d.updatedAt||"", device:d.device||myDevice() }; if (d.sentAt) o.sentAt = d.sentAt; return o; };
+/* 표의 글 r을 이 기기의 오늘 글과 합친다. 화면을 다시 그려야 하면 true */
+function mergeDraft(r){
+  const k = todayKey, l = S.drafts[k];
+  const take = () => { S.drafts[k] = { text:r.text||"", startedAt:r.startedAt||Date.now(), updatedAt:r.updatedAt||"", device:r.device||"", sync:r.updatedAt||"" }; if (r.sentAt) S.drafts[k].sentAt = r.sentAt; };
+  if (!l){ take(); return true; }
+  const L = l.text||"", R = r.text||"";
+  if (l.updatedAt === r.updatedAt && L === R && !!l.sentAt === !!r.sentAt){ l.sync = r.updatedAt; return false; }
+  if (l.sync === l.updatedAt){                       /* 이 기기에서는 고치지 않았다 → 표의 것을 받는다 */
+    if (!R.startsWith(L)) stash(k, L, "다른 기기의 글로 바뀜");
+    take(); return true;
+  }
+  if (r.updatedAt === l.sync) return false;          /* 표는 그대로, 나만 고쳤다 → 올리면 된다 */
+  if (l.sentAt){ if (R.trim() && !L.includes(R.trim())) stash(k, R, "보낸 뒤 다른 기기에서 온 글"); return false; }
+  if (r.sentAt){ if (L.trim() && !R.includes(L.trim())) stash(k, L, "다른 기기에서 먼저 보냄"); take(); return true; }
+  let text;
+  if (R.startsWith(L)) text = R;
+  else if (L.startsWith(R)) text = L;
+  else { let c = 0; while (c < L.length && c < R.length && L[c] === R[c]) c++; c = R.lastIndexOf("\n", c - 1) + 1; text = L + (/\n$/.test(L) || !L ? "" : "\n") + R.slice(c); }
+  l.startedAt = Math.min(l.startedAt||Date.now(), r.startedAt||Date.now());
+  if (text === L) return false;
+  l.text = text; l.updatedAt = new Date().toISOString(); l.device = myDevice();
+  return true;
+}
+/* 받은 글을 쓰는 칸에 넣는다(커서 자리는 지킨다) */
+function applyToday(){
+  const d = S.drafts[todayKey], t = d ? d.text||"" : "", focused = document.activeElement === editor, pos = editor.selectionStart;
+  if (editor.value !== t){ editor.value = t; if (focused){ const p = Math.min(pos, t.length); try{ editor.setSelectionRange(p, p); }catch(e){} } }
+  editor.readOnly = !!(d && d.sentAt);
+  refreshProgress(false);
+  drawReader();
+}
+let syncing = false, syncAgain = false, syncT = null, syncFail = false;
+function syncStat(){
+  const d = S.drafts[todayKey];
+  if (d && d.sentAt){ saveStat.textContent = "일지로 보냄 · "+hhmm(d.sentAt); return; }
+  if (!hasText(d)){ saveStat.textContent = "아직 적은 것이 없습니다"; return; }
+  saveStat.textContent = !conn() ? "이 기기에 저장됨 · 연결이 없어 다른 기기와 맞추지 못합니다"
+    : syncFail ? "이 기기에만 저장됨 · 다른 기기와 맞추지 못했습니다"
+    : d.sync === d.updatedAt ? "저장됨 · 다른 기기와 맞춤" : "이 기기에 저장됨 · 맞추는 중";
+}
+async function syncDraft(){
+  if (!conn()){ syncStat(); return false; }
+  if (syncing){ syncAgain = true; return false; }
+  syncing = true;
+  let ok = false;
+  try{
+    flush();
+    const day = todayKey;
+    const row = await getDay(DRAFT_ID);
+    flush();                                          /* 기다리는 동안 친 글자를 먼저 담는다 */
+    if (day !== todayKey) return false;
+    const r = row && row.draft && row.draft.day === day ? row.draft : null;
+    let redraw = false;
+    if (r) redraw = mergeDraft(r);
+    const l = S.drafts[day];
+    if (l && l.sync !== l.updatedAt && (hasText(l) || r)){
+      const mark = l.updatedAt, now = new Date().toISOString();
+      await putDay(DRAFT_ID, { text:"", words:0, annotations:[], draft:pub(l), updatedAt:now, device:myDevice() });
+      if (S.drafts[day] === l) l.sync = mark;         /* 올리는 동안 더 쳤으면 d.updatedAt이 달라져 다시 올린다 */
+    }
+    persist();
+    if (redraw && day === todayKey) applyToday();
+    syncFail = false; ok = true;
+  }catch(er){ syncFail = !er.none; }
+  finally{
+    syncing = false; syncStat();
+    const d = S.drafts[todayKey];
+    if (syncAgain || (ok && d && d.sync !== d.updatedAt && hasText(d))){ syncAgain = false; queueSync(300); }
+  }
+  return ok;
+}
+function queueSync(ms){ clearTimeout(syncT); syncT = setTimeout(syncDraft, ms == null ? 1500 : ms); }
+setInterval(() => { if (document.visibilityState === "visible" && conn() && !syncing && !syncT_busy()) syncDraft(); }, 4000);
+function syncT_busy(){ const d = S.drafts[todayKey]; return !!(d && d.sync !== d.updatedAt && Date.now() - (Date.parse(d.updatedAt)||0) < 1500); }   /* 막 치고 있으면 올리기 차례를 기다린다 */
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncDraft(); });
+window.addEventListener("focus", () => syncDraft());
+
 function saveToday(){
   const k = todayKey;
   if (!S.drafts[k]) S.drafts[k] = { text:"", startedAt:Date.now() };
   const d = S.drafts[k];
   if (d.sentAt) return;
   if (!hasText(d)) d.startedAt = Date.now();   /* 첫 글자를 적은 때 — 일지에 붙을 시각 줄 */
+  if ((d.text||"").length - editor.value.length > 200) stash(k, d.text, "많이 지움");   /* 한꺼번에 많이 줄면 줄기 전 글을 넣어 둔다 */
   d.text = editor.value;
   d.updatedAt = new Date().toISOString();
+  d.device = myDevice();
   persist();
-  const now = new Date();
-  saveStat.textContent = "이 기기에 저장됨 · "+pad(now.getHours())+":"+pad(now.getMinutes())+":"+pad(now.getSeconds());
+  syncStat();
+  queueSync();
 }
 function flush(){ const d = S.drafts[todayKey]; if (editor.value !== ((d && d.text) || "") && !(d && d.sentAt)){ clearTimeout(saveT); saveToday(); } }
 editor.addEventListener("input", ()=>{
@@ -611,11 +732,17 @@ function refreshProgress(live){
    같은 글이 이미 들어 있으면(보내다 끊겨 다시 누른 경우) 다시 붙이지 않는다. */
 let sending = false;
 async function sendDay(k){
-  const d = S.drafts[k];
+  let d = S.drafts[k];
   if (sending || !hasText(d) || d.sentAt) return false;
   if (!conn()){ toast("일지와의 연결이 없습니다"); openConn(); return false; }
   sending = true;
   try{
+    if (k === todayKey){                               /* 보내기 전에 다른 기기에서 더 쓴 것이 있는지 먼저 맞춘다 */
+      await syncDraft();
+      d = S.drafts[k];
+      if (!hasText(d)) return false;
+      if (d.sentAt){ toast("다른 기기에서 이미 일지로 보냈습니다"); return false; }
+    }
     const body = d.text.replace(/\s+$/,"");
     const data = (await getDay(k)) || { text:"", annotations:[] };
     const v = data.text || "";
@@ -629,8 +756,9 @@ async function sendDay(k){
       data.device = myDevice();
       await putDay(k, data);
     }
-    d.sentAt = new Date().toISOString(); persist();
+    d.sentAt = new Date().toISOString(); d.updatedAt = d.sentAt; persist();
     delete cache[k]; ids = null;
+    if (k === todayKey) queueSync(0);                  /* 보냈다는 것을 다른 기기에도 알린다 */
     return true;
   }catch(er){
     toast(er.none ? "일지와의 연결이 없습니다" : "보내지 못했습니다 · 글은 이 기기에 남아 있습니다");
@@ -657,7 +785,7 @@ function drawLeft(){
   const k = ks[0];
   $("leftText").textContent = fmtMD(k)+"의 모닝페이지("+countWords(S.drafts[k].text)+"단어)를 아직 일지로 보내지 않았습니다."+(ks.length>1 ? " 그 밖에 "+(ks.length-1)+"일치가 더 있습니다." : "");
   $("leftSend").onclick = async () => { if (await sendDay(k)){ sweep(); drawLeft(); toast(fmtMD(k)+"의 일지로 보냈습니다"); } };
-  $("leftDrop").onclick = () => { if (confirm(fmtMD(k)+"의 모닝페이지를 버릴까요? 되돌릴 수 없습니다.")){ delete S.drafts[k]; persist(); drawLeft(); } };
+  $("leftDrop").onclick = () => { if (confirm(fmtMD(k)+"의 모닝페이지를 버릴까요? 되돌릴 수 없습니다.")){ stash(k, S.drafts[k].text, "버림"); delete S.drafts[k]; persist(); drawLeft(); } };
 }
 
 /* 날이 바뀌었으면 새 날로 (앱으로 돌아왔을 때만 — 쓰는 도중에는 바꾸지 않는다) */
@@ -666,7 +794,7 @@ function rollDay(){
   const k = keyOf(new Date());
   if (k === todayKey) return;
   flush();
-  todayKey = k; sweep(); adoptOld(); loadToday();
+  todayKey = k; sweep(); adoptOld(); loadToday(); syncDraft();
   anchorDay = today().getDate();
   if (archiveView.style.display === "block") renderArchive();
 }
@@ -812,22 +940,34 @@ function renderEntry(host, k, e){
   const anns = (e.annotations||[]).slice().sort((a,b)=>a.start-b.start);
   let pos = 0;
   /* 글은 텍스트 노드로 넣되 시각 줄(HH:MM만 있는 줄)만 <b class="ts">로 감싼다. 글자 수는 그대로라 주석의 start·end가 어긋나지 않는다 */
+  /* 문단마다 <div class="para">로 싼다(2026년 12월 7일, 작가가 정함 — 첫 줄 두 글자 들이기 · 양쪽 맞춤). 줄바꿈 글자는 그 문단의 끝에 그대로 둔다 */
+  let para = null;
+  const newPara = () => { para = document.createElement("div"); para.className = "para"; body.appendChild(para); };
+  newPara();
+  const add = (str, wrap) => {
+    let i = 0;
+    while (i < str.length){
+      const nl = str.indexOf("\n", i), j = nl < 0 ? str.length : nl + 1, piece = str.slice(i, j);
+      para.appendChild(wrap ? wrap(piece) : document.createTextNode(piece));
+      if (nl >= 0) newPara();
+      i = j;
+    }
+  };
   const put = str => {
     const re=/(^|\n)(\d{1,2}:\d\d)(?=\n|$)/g; let i=0, m;
     while((m=re.exec(str))){
       const at=m.index+m[1].length;
-      if(at>i) body.appendChild(document.createTextNode(str.slice(i,at)));
-      const b=document.createElement("b"); b.className="ts"; b.textContent=m[2]; body.appendChild(b);
+      if(at>i) add(str.slice(i,at));
+      para.classList.add("tsline");
+      const b=document.createElement("b"); b.className="ts"; b.textContent=m[2]; para.appendChild(b);
       i=at+m[2].length;
     }
-    if(i<str.length) body.appendChild(document.createTextNode(str.slice(i)));
+    if(i<str.length) add(str.slice(i));
   };
   anns.forEach(a=>{
     if(a.start > pos) put(text.slice(pos, a.start));
-    const anchor = document.createElement("span");
-    anchor.className = "anchor";
-    anchor.textContent = text.slice(a.start, a.end);
-    body.appendChild(anchor);
+    add(text.slice(a.start, a.end), piece => { const anchor = document.createElement("span"); anchor.className = "anchor"; anchor.textContent = piece; return anchor; });
+    if (!para.firstChild && para.previousSibling) para = para.previousSibling;   /* 고른 글이 줄 끝에서 끝났으면 주석은 그 문단에 */
 
     const note = document.createElement("span");
     note.className = "note";
@@ -852,10 +992,12 @@ function renderEntry(host, k, e){
       dr.onclick = (ev)=>{ ev.stopPropagation(); sendDari(k, a); };
       note.appendChild(dr);
     }
-    body.appendChild(note);
+    para.appendChild(note);
+    if (/\n$/.test(text.slice(a.start, a.end))) newPara();
     pos = Math.max(pos, a.end);
   });
   if(pos < text.length) put(text.slice(pos));
+  if (!para.firstChild && body.children.length > 1) para.remove();
   host.appendChild(body);
 
   body.addEventListener("mouseup", ()=>maybeShowPop(body));
@@ -906,6 +1048,22 @@ function offsetInBody(body, node, nodeOffset){
   return null;
 }
 
+/* 고른 범위의 끝점이 글자 마디가 아니면(문단 끝까지 끌거나 세 번 눌러 고를 때) 가장 가까운 본문 글자 마디로 옮긴다 */
+function textPoint(body, node, off, isEnd){
+  if (node.nodeType === 3) return { node, off };
+  const r = document.createRange();
+  try{ r.setStart(node, off); r.collapse(true); }catch(e){ return null; }
+  const w = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  let cur, prev = null;
+  while ((cur = w.nextNode())){
+    if (cur.parentElement && cur.parentElement.closest(".note")) continue;
+    if (r.comparePoint(cur, 0) >= 0){ if (!isEnd) return { node:cur, off:0 }; break; }   /* 이 글자 마디는 끝점보다 뒤에 있다 */
+    prev = cur;
+  }
+  if (isEnd && prev){ const v = prev.nodeValue; return { node:prev, off: /\n$/.test(v) ? v.length - 1 : v.length }; }
+  return null;
+}
+
 let pendingSel = null;
 function maybeShowPop(body, quiet){
   const pop = $("annPop");
@@ -915,11 +1073,12 @@ function maybeShowPop(body, quiet){
   if(!sel || sel.isCollapsed || sel.rangeCount===0) return;
   const range = sel.getRangeAt(0);
   if(!body.contains(range.startContainer) || !body.contains(range.endContainer)) return;
-  if(range.startContainer.nodeType!==3 || range.endContainer.nodeType!==3) return;
-  if(range.startContainer.parentElement.closest(".note") || range.endContainer.parentElement.closest(".note")) return;
+  const sp = textPoint(body, range.startContainer, range.startOffset, false), ep = textPoint(body, range.endContainer, range.endOffset, true);
+  if(!sp || !ep) return;
+  if(sp.node.parentElement.closest(".note") || ep.node.parentElement.closest(".note")) return;
 
-  const s = offsetInBody(body, range.startContainer, range.startOffset);
-  const eo = offsetInBody(body, range.endContainer, range.endOffset);
+  const s = offsetInBody(body, sp.node, sp.off);
+  const eo = offsetInBody(body, ep.node, ep.off);
   if(s==null || eo==null || eo<=s) return;
 
   const k = body.dataset.key;
@@ -999,7 +1158,7 @@ async function sendDari(k, a){
 }
 
 /* ================= 시작 ================= */
-sweep(); adoptOld(); drawConn(); loadToday();
+sweep(); adoptOld(); drawConn(); loadToday(); syncDraft();
 
 /* 주소로 화면 고르기(2026년 12월 7일, 작가가 정함): 마당 · 방점의 기본 루틴이 morning.html#오늘 · #지난 으로 연다.
    읽고 나면 #을 지운다 — 같은 줄을 다시 눌러도 hashchange가 오게 */
