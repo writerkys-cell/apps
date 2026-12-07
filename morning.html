@@ -44,6 +44,12 @@ header.top{
 .top-actions button{padding:2px 0;border-bottom:1px solid transparent}
 .top-actions button:hover{border-bottom-color:var(--ink-soft)}
 .top-actions button.on{color:var(--dawn);border-bottom-color:var(--dawn)}
+/* 글자 크기(2026년 12월 7일, 작가가 정함): 작은 「가」 · 큰 「가」. 본문 글자만 바뀐다(--fs) */
+.top-actions .fs{display:inline-flex;align-items:baseline;gap:6px}
+.top-actions .fs button{font-family:var(--serif);line-height:1;padding:2px 3px}
+.top-actions #fsDown{font-size:12.5px}
+.top-actions #fsUp{font-size:16px}
+.top-actions .fs button:disabled{opacity:.3;cursor:default;border-bottom-color:transparent}
 
 /* ---------- horizon progress (signature) ---------- */
 .horizon{
@@ -77,7 +83,7 @@ header.top{
 textarea#editor{
   width:100%;min-height:52vh;resize:vertical;
   border:none;background:transparent;color:var(--ink);
-  font-family:var(--serif);font-size:17px;line-height:2.05;
+  font-family:var(--serif);font-size:var(--fs,17px);line-height:2.05;
   padding:4px 0;
 }
 textarea#editor::placeholder{color:#B4B6B0}
@@ -85,7 +91,7 @@ textarea#editor:focus,textarea#editor:focus-visible{outline:none}   /* 쓰는 �
 /* 읽는 모양(2026년 12월 7일, 작가가 정함): 쓰는 칸에서 빠져나오면 문단 첫 줄을 두 글자 들이고 양쪽을 맞춰 보인다. 누르면 그 자리에서 다시 쓴다 */
 #reader{
   display:none;min-height:52vh;padding:4px 0;cursor:text;
-  font-family:var(--serif);font-size:17px;line-height:2.05;color:var(--ink);
+  font-family:var(--serif);font-size:var(--fs,17px);line-height:2.05;color:var(--ink);
 }
 #reader:focus{outline:none}
 #reader p{margin:0;text-indent:2em;text-align:justify;word-break:break-word;min-height:2.05em}
@@ -133,7 +139,7 @@ select#dateJump{
   margin-top:4px;max-width:180px;
 }
 
-.entryBody{font-size:16.5px;line-height:2.1;word-break:break-word}
+.entryBody{font-size:calc(var(--fs,17px) - .5px);line-height:2.1;word-break:break-word}
 .entryBody .para{text-indent:2em;text-align:justify;min-height:2.1em}
 .entryBody .para.tsline{text-indent:0}
 .entryBody .note{text-indent:0}
@@ -143,7 +149,7 @@ select#dateJump{
   cursor:pointer;
 }
 .entryBody .note{
-  color:var(--vermilion);font-size:14px;
+  color:var(--vermilion);font-size:.85em;
   white-space:normal;
 }
 .entryBody .note .ndate{
@@ -197,7 +203,7 @@ select#dateJump{
 }
 #annBox textarea{
   width:100%;min-height:90px;resize:vertical;
-  font-family:var(--serif);font-size:15px;line-height:1.9;color:var(--vermilion);
+  font-family:var(--serif);font-size:calc(var(--fs,17px) - 2px);line-height:1.9;color:var(--vermilion);
   background:transparent;border:1px solid var(--line);border-radius:3px;padding:10px 12px;
 }
 #annBox .row{display:flex;justify-content:space-between;align-items:center;margin-top:14px;font-family:var(--sans)}
@@ -271,7 +277,6 @@ textarea#editor[readonly]{color:var(--ink-soft)}
 }
 @media (max-width:520px){
   .wrap{padding:0 16px 100px}
-  textarea#editor,#reader{font-size:16px}
 }
 </style>
 </head>
@@ -282,6 +287,7 @@ textarea#editor[readonly]{color:var(--ink-soft)}
     <nav class="top-actions">
       <button id="btnWrite" class="on">오늘</button>
       <button id="btnArchive">지난 페이지</button>
+      <span class="fs"><button id="fsDown" title="글자 작게" aria-label="글자 작게">가</button><button id="fsUp" title="글자 크게" aria-label="글자 크게">가</button></span>
       <button id="btnSound" title="750단어 도달 시 알림음">🔔</button>
       <button id="btnConn">연결</button>
     </nav>
@@ -486,6 +492,30 @@ $("connSave").onclick = () => {
   toast(conn() ? "연결을 저장했습니다" : "연결이 없습니다");
   if (archiveView.style.display === "block") renderArchive();
 };
+
+/* ================= 글자 크기 (2026년 12월 7일, 작가가 정함) =================
+   본문 글자(쓰는 칸 · 읽는 모양 · 지난 일지 · 붉은 주석)만 바꾼다. 줄 간격은 글자에 비례한다. 기기마다 따로 기억한다(S.fs — morning.v1 안, 기기끼리 맞추지 않는다).
+   아이폰 · 아이패드에서는 16 아래로 내리지 않는다(쓰는 칸의 글자가 16보다 작으면 사파리가 누를 때 화면을 확대한다).
+   처음 값: 좁은 화면(520 이하)은 16, 그 밖은 17 — 전과 같다 */
+const FS_STEPS = [15, 16, 17, 19, 21, 23, 25];
+const FS_TOUCH = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const fsList = () => FS_TOUCH ? FS_STEPS.filter(n => n >= 16) : FS_STEPS;
+const fsNow = () => { const a = fsList(), d = window.matchMedia("(max-width:520px)").matches ? 16 : 17; return a.includes(S.fs) ? S.fs : d; };
+function drawFs(){
+  const a = fsList(), n = fsNow();
+  document.documentElement.style.setProperty("--fs", n+"px");
+  $("fsDown").disabled = a.indexOf(n) <= 0;
+  $("fsUp").disabled = a.indexOf(n) >= a.length - 1;
+}
+function stepFs(by){
+  const a = fsList(), i = a.indexOf(fsNow()) + by;
+  if (i < 0 || i >= a.length) return;
+  S.fs = a[i]; persist(); drawFs(); toast("글자 "+a[i]);
+}
+$("fsDown").onclick = () => stepFs(-1);
+$("fsUp").onclick = () => stepFs(1);
+window.matchMedia("(max-width:520px)").addEventListener("change", drawFs);
+drawFs();
 
 /* ================= sound (gentle two-note chime) ================= */
 let soundOn = S.soundOn !== false;
