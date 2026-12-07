@@ -410,7 +410,7 @@ function saveModel(m){
     });
 }
 /* 타자기(typewriter.html)의 '다리로'가 넣은 글감 — 프리라이팅에서 건진 문장. tw.title은 그 종이의 제목 */
-function twLine(m){ return m && m.origin === "typewriter" ? "타자기" + (m.tw && m.tw.title ? " · " + m.tw.title : "") : m && m.origin === "haru" ? "하루의 기록 · " + ymd(m.hw || m.at) : m && m.origin === "memo" ? "글감통의 아이디어 · " + ymd(m.at) : ""; }
+function twLine(m){ return m && m.origin === "typewriter" ? "타자기" + (m.tw && m.tw.title ? " · " + m.tw.title : "") : m && m.origin === "haru" ? "하루의 기록 · " + ymd(m.hw || m.at) : m && m.origin === "memo" ? "글감통의 아이디어 · " + ymd(m.at) : m && m.origin === "morning" ? "모닝페이지" + (m.md ? " · " + m.md : "") : ""; }
 /* ---------- 카드 네 칸(2026년 12월 5일, 작가가 정함) ----------
    writerKYS의 카드는 모두 요약 · 출처 · 코멘트 · 태그. 다리는 정리로 넘길 때 앞의 둘과 태그를 함께 싣는다(정리가 조사를 출처에 붙여 글감통으로 보낸다).
    요약 = 처음 들어온 글(서가는 적은 요약 src.text, 타이핑 · 하루 · 타자기는 첫 입력 seed). 코멘트 = 다리에서 키운 글.
@@ -423,6 +423,7 @@ function cardSrc(m){
   if(m.origin === "taiping") return ["타이핑", w, m.ms && m.ms.title ? "원고 「" + m.ms.title + "」" : ""].filter(Boolean).join(" · ");
   if(m.origin === "typewriter") return ["타자기", w, m.tw && m.tw.title ? "프리 「" + m.tw.title + "」" : ""].filter(Boolean).join(" · ");
   if(m.origin === "haru") return "하루 · " + ymd(m.hw || m.at);
+  if(m.origin === "morning") return "모닝페이지" + (m.md ? " · " + m.md : "");   /* 모닝 앱의 붉은 주석에서 보낸 것(2026년 12월 7일) — md는 그 일지의 날 */
   if(m.origin === "bangjeom") return "방점";
   if(m.origin === "jeongri") return "정리의 아이디어";
   if(m.origin === "memo") return "";   /* 글감통(폰 · 맥)에 적은 내 아이디어 — 출처가 없다 */
@@ -438,6 +439,7 @@ function drainIn(){
     if(x.id && (itemById(x.id) || S.gone[x.id])) return;
     var at = x.created_at || Date.now();
     var it = { id:x.id || uid(), seed:t, base:t, baseAt:at, draft:"", at:at, origin:x.origin || "" };
+    if(x.md) it.md = String(x.md);   /* 모닝페이지의 날(2026년 12월 7일) — 출처 「모닝페이지 · 날짜」 */
     if(+x.hw) it.hw = +x.hw;   /* 하루의 기록을 적은 때(2026년 12월 5일) — 카드의 출처 「하루 · 날짜」 */
     /* 작품 꼬리표(2026년 11월 25일) — 타이핑의 "아이디어 보내기"가 단 것. {id, name}은 타이핑의 작품, ms는 적은 원고.
        꼬리표가 있으면 정리에서 메모함이 아니라 타이핑의 그 작품으로(새 원고) 돌아간다 */
@@ -1240,6 +1242,7 @@ async function pullHaru(force){
     rows.forEach(function(x){ var o = null; try{ o = JSON.parse(x.text); }catch(e){} if(!o || !x.target || !+o.at) return;
       if(o.on && !o.t) return;   /* 글 없는 표시(나날) */
       o.memo = /^mb/.test(String(x.target));
+      o.morning = /^mp/.test(String(x.target));   /* 모닝 앱의 주석 「다리로」(2026년 12월 7일) — target 'mp'+주석 id, {at, on:1, t:본문 + 주석, mp:일지의 날} */
       if(!last[x.target] || +o.at >= +last[x.target].at) last[x.target] = o; });
     if(!S.hr) S.hr = {};
     var add = [], changed = false;
@@ -1248,6 +1251,7 @@ async function pullHaru(force){
       S.hr[k] = +o.at; changed = true;
       var t = normal(String(o.t || "")); if(!o.on || !t) return;
       if(o.memo){ add.push({ id:k, text:t, origin:"memo", created_at:+o.at }); return; }
+      if(o.morning){ add.push({ id:k, text:t, origin:"morning", created_at:+o.at, md:/^\d{4}-\d{2}-\d{2}$/.test(String(o.mp || "")) ? String(o.mp) : "" }); return; }
       add.push({ id:"nn" + k, text:t, origin:"haru", created_at:+o.at, hw:+o.w || 0 });   /* w = 하루에서 그 기록을 적은 때(12월 5일부터 하루가 싣는다) */
     });
     Object.keys(S.hr).forEach(function(k){ if(Date.now() - S.hr[k] > 60*86400000) delete S.hr[k]; });
