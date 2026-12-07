@@ -174,13 +174,13 @@ select#dateJump{
 }
 
 /* selection popover */
-#annPop{
+#annPop,#pickPop{
   position:absolute;display:none;z-index:20;
   background:var(--ink);color:var(--paper);
   font-family:var(--sans);font-size:12.5px;
   padding:6px 12px;border-radius:3px;
 }
-#annPop:after{
+#annPop:after,#pickPop:after{
   content:"";position:absolute;left:50%;bottom:-5px;transform:translateX(-50%);
   border:5px solid transparent;border-bottom:none;border-top-color:var(--ink);
 }
@@ -227,6 +227,9 @@ select#dateJump{
 .doneNote,.leftNote,.emptyDay,.archMeta,#connBox .card{word-break:keep-all}
 .statusline button{font-size:12px;color:var(--dawn);border-bottom:1px solid var(--dawn);padding-bottom:1px;margin-left:12px}
 .statusline button[hidden]{display:none}
+.statusline{gap:6px 14px;flex-wrap:wrap}
+.statusline > span{white-space:nowrap}
+.statusline > span:last-child{margin-left:auto}
 .leftNote{
   display:none;margin:0 0 22px;padding:14px 18px;
   border-left:3px solid var(--vermilion);background:var(--paper-deep);
@@ -319,7 +322,7 @@ textarea#editor[readonly]{color:var(--ink-soft)}
     </div>
     <div class="statusline">
       <span id="saveStat"></span>
-      <span><span id="charStat"></span><button id="lineSend" hidden>일지로 보내기</button></span>
+      <span><span id="charStat"></span><button id="lineDari" hidden title="쓰는 칸에서 고른 글을 다리의 인박스로 보냅니다">고른 글 다리로</button><button id="lineSend" hidden>일지로 보내기</button></span>
     </div>
   </section>
 
@@ -339,6 +342,7 @@ textarea#editor[readonly]{color:var(--ink-soft)}
   </section>
 </div>
 
+<div id="pickPop"><button id="pickPopBtn">다리로</button></div>
 <div id="annPop"><button id="annPopBtn">붉은 주석 달기</button></div>
 
 <div id="annBox" role="dialog" aria-modal="true">
@@ -839,7 +843,7 @@ function show(view){
   archiveView.style.display = w?"none":"block";
   btnWrite.classList.toggle("on", w);
   btnArchive.classList.toggle("on", !w);
-  $("annPop").style.display = "none";
+  $("annPop").style.display = "none"; $("pickPop").style.display = "none";
   if(!w) renderArchive();
   else refreshProgress(false);
 }
@@ -1186,6 +1190,79 @@ async function sendDari(k, a){
   await changeAnn(k, list => list.map(x => x.id === a.id ? Object.assign({}, x, { dari:when }) : x), "다리로 보냈습니다");
   return true;
 }
+
+/* ================= 오늘 쓴 글에서 고른 글을 다리로 (2026년 12월 7일, 작가가 정함) =================
+   오늘 글에는 붉은 주석을 달지 않는다. 고른 글만 다리의 인박스로 보낸다 — 주석의 「다리로」와 같은 길(bangjeom_act의 pick, target 'mp…', {at, on:1, t, mp:날}).
+   글에는 표시를 남기지 않는다(일지에도 아무것도 더하지 않는다). 창을 띄우거나 묻지 않는다.
+   · 읽는 모양(#reader, 보낸 뒤 포함): 글을 고르면 그 위에 「다리로」(#pickPop).
+   · 쓰는 칸(textarea): 고른 글 위에 띄울 수 없어 상태줄 오른쪽에 「고른 글 다리로」(#lineDari). */
+let pickText = "", pickBusy = false;
+async function sendPick(text){
+  text = String(text||"").trim();
+  if (!text || pickBusy) return false;
+  const c = bjConn();
+  if (!c){ toast("연결이 없어 다리로 보내지 못했습니다"); return false; }
+  pickBusy = true;
+  try{
+    const at = Date.now();
+    const r = await fetch(c.url+"/rest/v1/bangjeom_act", { method:"POST",
+      headers:{ apikey:c.key, Authorization:"Bearer "+c.key, "Content-Type":"application/json", Prefer:"return=minimal" },
+      body: JSON.stringify({ list:c.list, kind:"pick", target:"mpt"+at.toString(36), text:JSON.stringify({ at, on:1, t:text, mp:todayKey }), device:"morning-"+myDevice() }) });
+    if (!r.ok) throw new Error("HTTP "+r.status);
+    toast("다리로 보냈습니다");
+    return true;
+  }catch(er){ toast("다리로 보내지 못했습니다 · 다시 골라 보내 주세요"); return false; }
+  finally{ pickBusy = false; }
+}
+/* 읽는 모양에서 고른 글 — 문단의 data-off로 원문의 자리를 찾아 원문 그대로 자른다 */
+function readerSel(){
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+  const range = sel.getRangeAt(0);
+  if (!reader.contains(range.startContainer) || !reader.contains(range.endContainer)) return null;
+  const at = (node, off) => { if (node.nodeType !== 3) return null; const el = node.parentElement.closest("#reader p"); return el ? +el.dataset.off + off : null; };
+  const a = at(range.startContainer, range.startOffset), b = at(range.endContainer, range.endOffset);
+  const text = (a != null && b != null && b > a) ? editor.value.slice(a, b) : sel.toString();
+  return text.trim() ? { text, range } : null;
+}
+function drawPickPop(){
+  const pop = $("pickPop"), s = writeView.style.display === "none" ? null : readerSel();
+  if (!s){ pop.style.display = "none"; return; }
+  pickText = s.text;
+  const rect = s.range.getBoundingClientRect();
+  pop.style.display = "block";
+  pop.style.left = Math.max(12, Math.min(window.innerWidth - pop.offsetWidth - 12, rect.left + rect.width/2 - pop.offsetWidth/2) + window.scrollX) + "px";
+  pop.style.top = (rect.top + window.scrollY - pop.offsetHeight - 10) + "px";
+}
+/* 쓰는 칸에서 고른 글 */
+function drawLineDari(){
+  const on = document.activeElement === editor && editor.selectionEnd > editor.selectionStart;
+  const t = on ? editor.value.slice(editor.selectionStart, editor.selectionEnd) : "";
+  if (on && t.trim()) pickText = t;
+  $("lineDari").hidden = !(on && t.trim());
+  charStat.style.display = on && t.trim() ? "none" : "";
+}
+reader.addEventListener("mouseup", () => setTimeout(drawPickPop, 0));
+["select","mouseup","keyup","touchend"].forEach(ev => editor.addEventListener(ev, () => setTimeout(drawLineDari, 0)));
+editor.addEventListener("blur", () => setTimeout(drawLineDari, 250));     /* 단추를 누르는 동안에는 남아 있게 */
+let pickT;
+document.addEventListener("selectionchange", () => {
+  clearTimeout(pickT);
+  pickT = setTimeout(() => { if (document.activeElement === editor) drawLineDari(); else drawPickPop(); }, ("ontouchstart" in window) ? 400 : 80);
+});
+["pickPopBtn","lineDari"].forEach(id => {
+  const b = $(id);
+  b.addEventListener("pointerdown", e => e.preventDefault());            /* 누를 때 고른 것이 풀리지 않게 */
+  b.addEventListener("click", async e => {
+    e.stopPropagation();
+    const t = pickText; if (!t.trim()) return;
+    if (await sendPick(t)){
+      $("pickPop").style.display = "none"; $("lineDari").hidden = true; charStat.style.display = "";
+      if (id === "pickPopBtn"){ try{ window.getSelection().removeAllRanges(); }catch(er){} }
+      else if (document.activeElement === editor){ const p = editor.selectionEnd; try{ editor.setSelectionRange(p, p); }catch(er){} }
+    }
+  });
+});
 
 /* ================= 시작 ================= */
 sweep(); adoptOld(); drawConn(); loadToday(); syncDraft();
