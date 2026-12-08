@@ -59,6 +59,11 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .frees li.on .pick::before{background:var(--lead);border-color:var(--lead);box-shadow:0 0 0 3px rgba(59,74,90,.15)}
 .frees .ttl{flex:1;min-width:0;text-align:left;padding:.45rem 0;color:var(--ink);text-decoration:underline dotted var(--ink-faint);text-underline-offset:4px}
 .frees .n{font-family:var(--mono);font-size:.78rem;color:var(--ink-faint);white-space:nowrap}
+.newf{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .5rem;margin-top:.8rem;background:var(--pad);position:relative}
+.newf input{flex:1 1 11rem;min-width:0;border:0;border-bottom:1px solid var(--ink-faint);background:var(--pad);padding:.4rem 0;font:inherit;font-size:1rem;color:var(--ink)}
+.newf select{flex:0 1 auto;max-width:100%;min-width:0;font:inherit;font-size:.85rem;color:var(--ink-soft);background:var(--pad);border:1px solid var(--ink-faint);border-radius:4px;padding:.3rem .3rem}
+@media (max-width:480px){.newf input{flex-basis:100%}.newf select{flex:1 1 auto}}   /* 좁은 화면: 입력 줄 아래에 글 고르기와 넣기가 한 줄 */
+.newf button{flex:none;font:inherit;font-size:.85rem;color:var(--ink);border:1px solid var(--ink-faint);border-radius:4px;padding:.3rem .7rem;background:var(--pad);white-space:nowrap}
 .frees .fin1{flex:none;color:var(--ink-faint);font-size:.78rem;text-decoration:underline;text-underline-offset:3px;padding:.45rem .15rem}   /* 목록에서 바로 완료(2026-12-06) */
 .empty{color:var(--ink-soft);font-size:.93rem;padding:.6rem 0 .2rem;background:var(--pad)}
 
@@ -183,6 +188,8 @@ async function pull(){
     if (loc && (dirty || revOf(loc) > revOf(st))) st = loc;   // 같은 브라우저에 아직 못 올린 방점이 있으면 그쪽(티켓 · 대출증과 같은 법)
     const tasks = (st && Array.isArray(st.tasks) ? st.tasks : []).filter(t => t && t.kind === 'free' && !t.done && !t.echo && !t.hold && !t.fresh && nm(t.text))
       .map(t => ({ id: String(t.id), text: nm(t.text), ref: t.ref && t.ref.id ? { id: String(t.ref.id), name: nm(t.ref.name) } : null }));
+    const have = new Set(tasks.map(t => t.id)), old = Date.now() - 14 * 86400000;
+    if (S.mine) S.mine = S.mine.filter(t => !have.has(t.id) && t.at > old);   // 방점이 받았으면 뺀다
     S.cache = { tasks, at: Date.now() }; store();
     statMsg = '받음 ' + hm(Date.now()); statErr = false;
   }catch(e){ statMsg = '받지 못함 · ' + (e.status ? 'HTTP ' + e.status : '연결'); statErr = true; }
@@ -201,8 +208,25 @@ function items(){
   const fin = new Set(Object.values(S.log).filter(e => e.fin && !e.unfin && !e.del).map(e => e.tid));   // 완료한 일은 방점이 받기 전에도 뺀다
   const gone = S.gone || {};   // 여기서 지운 프리 — 방점이 받기 전에도 뺀다
   const got = S.cache.tasks || [], have = new Set(got.map(t => t.id));
-  return got.concat(inboxFrees().filter(t => !have.has(t.id))).filter(t => !fin.has(t.id) && !gone[t.id])
+  return got.concat(inboxFrees().filter(t => !have.has(t.id)), (S.mine || []).filter(t => !have.has(t.id))).filter(t => !fin.has(t.id) && !gone[t.id])
     .map(t => ({ tid: t.id, title: t.text, ref: t.ref, grp: t.ref && t.ref.name ? t.ref.name : NOREF, pending: !!t.pending }));
+}
+/* 새 프리 만들기(2026년 12월 8일, 작가가 정함) — 노트에서 바로. 방점에 새 일 쪽지(add) {"t":문제,"k":"free","r":{id,name}}를 보낸다.
+   글은 노트가 아는 글(지금 목록의 묶음)에서 고르거나 걸지 않는다. 방점이 받기 전에는 S.mine(이 기기에만)에서 보이고, 받으면 그쪽 것이 보인다.
+   쪽지는 한 줄로 차례대로 가니, 방점이 받기 전에 필기를 끝내거나 지워도 add 다음에 간다 */
+let newDraft = '';
+function refChoices(){
+  const out = []; (S.cache.tasks || []).concat(S.mine || []).forEach(t => { if (t.ref && t.ref.name && !out.some(r => r.name === t.ref.name)) out.push({ id: t.ref.id || '', name: t.ref.name }); });
+  return out;
+}
+function addFree(){
+  const el = $('#newFree'), text = nm(el ? el.value : newDraft); if (!text){ if (el) el.focus(); return; }
+  const sel = $('#newRef'), name = sel ? sel.value : '', ref = refChoices().find(r => r.name === name) || null;
+  const id = 'nf' + uid();
+  (S.mine = S.mine || []).push({ id, text, ref, at: Date.now() });
+  S.dev.newRef = name; S.dev.pick = id; newDraft = '';
+  bjSend('add', id, JSON.stringify(Object.assign({ t: text, k: 'free' }, ref ? { r: ref } : {})));
+  store(); draw(); toast(conf() ? '새 프리를 만들었습니다.' : '새 프리를 만들었습니다. 연결되면 방점으로 갑니다.');
 }
 /* 프리 지우기(2026년 12월 8일, 작가가 정함) — 방점에 그 프리를 지워 달라는 쪽지(del). 완료와 달리 한 일로 남지 않는다.
    방점이 아직 받지 않은 새 프리는 받은편지함에서 바로 뺀다 */
@@ -428,7 +452,10 @@ function deskHtml(){
   const fins = Object.values(S.log).filter(e => e.fin && !e.unfin && !e.del && !e.finSeen && keyOf(new Date(e.end)) === today());
   const finCard = fins.map(e => `<section class="sheet"><h2>오늘 완료</h2><p class="box" style="margin:0;font-size:1.05rem">${esc(e.title)}</p>
       <div class="btns"><button class="lnk" data-unfin="${esc(e.id)}">완료 취소</button><button class="lnk" data-seen="${esc(e.id)}">닫기</button></div></section>`).join('');
-  return `${finCard}<section class="sheet"><h2>프리</h2>${list}</section>
+  const refs = refChoices(), keep = refs.some(r => r.name === S.dev.newRef) ? S.dev.newRef : '';
+  const mk = `<div class="newf"><input id="newFree" type="text" autocomplete="off" placeholder="새 프리 — 무엇을 써 볼까" aria-label="새 프리의 문제" value="${esc(newDraft)}">
+      <select id="newRef" aria-label="걸 글"><option value="">글에 걸지 않음</option>${refs.map(r => `<option value="${esc(r.name)}"${r.name === keep ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select><button id="addFree">넣기</button></div>`;
+  return `${finCard}<section class="sheet"><h2>프리</h2>${list}${mk}</section>
     <section class="sheet"><h2>시간</h2>
       <div class="mins">${mins}<input id="own" type="number" inputmode="numeric" min="1" max="600" placeholder="직접" value="${esc(own)}" aria-label="시간 직접 넣기(분)"></div>
       <button class="go" id="begin"${pk ? '' : ' disabled'}>필기 시작</button>
@@ -502,6 +529,7 @@ document.addEventListener('click', e => {
   if (t.dataset.fin1){ finishQuick(t.dataset.fin1); return; }
   if (t.dataset.del1){ removeFree(t.dataset.del1); return; }
   if (t.dataset.seen){ const x = S.log[t.dataset.seen]; if (x){ x.finSeen = true; x.fat = Date.now(); store(); draw(); syncSoon(); } return; }
+  if (t.id === 'addFree'){ addFree(); return; }
   if (t.id === 'begin') begin();
   else if (t.id === 'stop') stop(false);
   else if (t.id === 'done'){ if (confirm(`「${S.cur ? S.cur.title : ''}」을 끝냅니까? 방점에서 이 프리를 끝냅니다.`)) stop(true); }
@@ -510,6 +538,8 @@ document.addEventListener('click', e => {
   else if (t.id === 'copySql'){ try{ navigator.clipboard.writeText($('#sql').textContent).then(() => toast('SQL을 복사했습니다.')); }catch(err){ toast('복사하지 못했습니다. 글을 골라 복사해 주세요.'); } }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'nextLine' && !e.isComposing){ e.preventDefault(); stop(false); } });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'newFree' && !e.isComposing && e.keyCode !== 229){ e.preventDefault(); addFree(); } });
+document.addEventListener('input', e => { if (e.target.id === 'newFree') newDraft = e.target.value; });
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'own'){ const n = Math.round(+t.value); if (n >= 1 && n <= 600){ S.dev.min = n; store(); draw(); } }
