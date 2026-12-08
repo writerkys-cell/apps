@@ -803,7 +803,39 @@ tpEl.input.addEventListener("input", function(){
 document.addEventListener("selectionchange", function(){ if(document.activeElement === tpEl.input) tpRenderMirror(); });
 tpEl.input.addEventListener("wheel", function(){ tpWheelUntil = Date.now() + 2500; }, { passive:true });
 tpEl.input.addEventListener("scroll", function(){ tpEl.mirror.scrollTop = tpEl.input.scrollTop; });
-tpEl.input.addEventListener("keydown", function(e){ if((e.metaKey || e.ctrlKey) && e.key === "Enter"){ e.preventDefault(); tpSend(); } });
+/* ---- 문장 옮기기(2026년 12월 8일, 작가가 정함) ----
+   「한 줄씩」이 켜져 있을 때 ⌘⌥↑ · ⌘⌥↓ 로 커서가 놓인 줄(골라 둔 줄들)을 윗줄 · 아랫줄과 맞바꾼다. 빈 줄도 한 줄로 친다.
+   글자를 넣는 것처럼 바꿔서(insertText) ⌘Z로 되돌릴 수 있고, 칸의 input 처리가 그대로 돈다(쓰던 글 저장 · 미러 · 글자 수).
+   타이핑과 다리에 같은 함수가 있다 — 한쪽을 고치면 다른 쪽도 고칠 것 */
+function moveLineIn(el, dir){
+  var v = el.value, s = el.selectionStart || 0, e = el.selectionEnd || 0;
+  var lines = v.split("\n");
+  var a = v.slice(0, s).split("\n").length - 1, b = v.slice(0, e).split("\n").length - 1;
+  if(e > s && v.charAt(e - 1) === "\n") b--;            /* 줄 끝의 엔터까지 고른 것은 그 줄까지만 */
+  if(b < a) b = a;
+  var n = dir < 0 ? a - 1 : b + 1;
+  if(n < 0 || n >= lines.length) return false;
+  var lo = Math.min(a, n), hi = Math.max(b, n), i, from = 0;
+  for(i = 0; i < lo; i++) from += lines[i].length + 1;
+  var block = lines.slice(a, b + 1), other = lines[n];
+  var out = (dir < 0 ? block.concat([other]) : [other].concat(block)).join("\n");
+  var to = from + lines.slice(lo, hi + 1).join("\n").length;
+  var shift = (other.length + 1) * (dir < 0 ? -1 : 1);
+  el.focus(); el.setSelectionRange(from, to);
+  var ok = false; try{ ok = document.execCommand("insertText", false, out); }catch(err){}
+  if(!ok || el.value === v){
+    el.value = v.slice(0, from) + out + v.slice(to);
+    el.dispatchEvent(new Event("input", { bubbles:true }));
+  }
+  el.setSelectionRange(s + shift, e + shift);
+  return true;
+}
+function moveLineKey(e){ return (e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey && !e.isComposing && (e.key === "ArrowUp" || e.key === "ArrowDown") ? (e.key === "ArrowUp" ? -1 : 1) : 0; }
+tpEl.input.addEventListener("keydown", function(e){
+  if((e.metaKey || e.ctrlKey) && e.key === "Enter"){ e.preventDefault(); tpSend(); return; }
+  var mv = moveLineKey(e);
+  if(mv && S.lineMode !== false){ e.preventDefault(); if(moveLineIn(tpEl.input, mv)){ tpRenderMirror(); tpFollowCaret(); } }
+});
 tpEl.send.addEventListener("click", tpSend);
 tpEl.stop.addEventListener("click", tpToJeongri);
 tpEl.cur.addEventListener("click", function(e){
