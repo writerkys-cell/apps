@@ -1039,6 +1039,7 @@ function markHead(x){ return (x.page?x.page+'쪽 · ':'')+(x.quote?'모델 문�
 /* 스캔한 코멘트: 스캔 자체는 애플 메모에 있다. 어느 폴더, 어느 태그, 몇 쪽인지 알려준다. */
 function scanTag(title){ return (title||'').replace(/[^\p{L}\p{N}_-]/gu,''); }
 function scanWhere(x){ if(x.kind!=='scan') return ''; const b=book(x.bookId);
+  if(x.dt) return `<div class="lr where"><a class="linkish" href="x-devonthink-item://${esc(x.dt)}">스캔 보기</a> · 데본씽크${x.page?' · '+x.page+'쪽':''}</div>`;
   return `<div class="lr where">애플 메모 ‘${esc(R.settings.scanFolder||'스캔')}’ 폴더 · #${esc(scanTag(b?b.title:x.title))}${x.page?' · '+x.page+'쪽':''}</div>`; }
 function markLI(x,k){ return `<li id="rec-${x.id}"${hiMark===x.id?' class="hi"':''}><div class="lr">${markHead(x)}</div>
       <div class="lt${x.kind==='scan'&&!x.text?' soft':''}">${x.text?hl(x.text,k):'코멘트 없이 스캔했습니다'}</div>${x.cmt?`<div class="lr">${cmtName(x.bookId===JAR||x.quote)} · ${hl(x.cmt,k)}</div>`:''}${scanWhere(x)}
@@ -1083,7 +1084,7 @@ function addMarkTo(id){
   if(view==='list') refreshList(); else render(); focusMarkAdd();
   if(!scan){ toast('아이디어를 책에 저장했습니다'); return; }
   toast('아이디어를 저장했습니다 · 스캔 단축어를 엽니다');
-  runShortcut(R.settings.sc.scan||'스캔',scanTag(b.title)+'|'+(page||''));
+  runShortcut(R.settings.sc.scan||'스캔',scanTag(b.title)+'|'+(page||''),rec.id);
 }
 function editMark(rid){
   const x=R.reads.find(r=>r.id===rid); if(!x) return;
@@ -1098,7 +1099,7 @@ function editMark(rid){
 /* fromDraw: 밑줄 뽑기에서 지울 때. 지운 뒤 다음 밑줄을 뽑는다. */
 function dropMark(rid,fromDraw){
   const x=R.reads.find(r=>r.id===rid); if(!x) return;
-  const msg=x.kind==='scan'?'이 스캔한 코멘트를 지웁니다. 애플 메모에 저장된 스캔은 그대로 남습니다.'
+  const msg=x.kind==='scan'?'이 스캔한 코멘트를 지웁니다. '+(x.dt?'데본씽크':'애플 메모')+'에 저장된 스캔은 그대로 남습니다.'
     :x.bookId===JAR||x.quote?'이 모델 문장을 지웁니다.':'이 아이디어를 지웁니다.';
   if(!confirm(msg)) return;
   x.gone=true; x.updated=new Date().toISOString(); saveR(); toast('지웠습니다');
@@ -1111,7 +1112,7 @@ function copyMarks(id){
   if(b&&b.jar){ navigator.clipboard.writeText(['#밑줄들','',...ms.map(x=>x.text+(x.cmt?'\n왜 좋은가 · '+x.cmt:'')+'\n('+x.date+')\n')].join('\n').trim())
     .then(()=>toast(ms.length+'개를 복사했습니다'),()=>toast('복사할 수 없습니다')); return; }
   const t=['#'+title.replace(/[^\p{L}\p{N}_-]/gu,''), title+(b&&b.author?' / '+b.author:''), '',
-    ...ms.map(x=>(x.page?x.page+'쪽':'쪽 없음')+(x.quote?' · 모델 문장':'')+(x.kind==='scan'?' · 스캔 · 애플 메모 ‘'+(R.settings.scanFolder||'스캔')+'’ 폴더':'')+'\n'+(x.text||'코멘트 없음')+(x.cmt?'\n'+cmtName(x.quote)+' · '+x.cmt:'')+'\n')].join('\n').trim();
+    ...ms.map(x=>(x.page?x.page+'쪽':'쪽 없음')+(x.quote?' · 모델 문장':'')+(x.kind==='scan'?(x.dt?' · 스캔 · x-devonthink-item://'+x.dt:' · 스캔 · 애플 메모 ‘'+(R.settings.scanFolder||'스캔')+'’ 폴더'):'')+'\n'+(x.text||'코멘트 없음')+(x.cmt?'\n'+cmtName(x.quote)+' · '+x.cmt:'')+'\n')].join('\n').trim();
   navigator.clipboard.writeText(t).then(()=>toast('복사했습니다'),()=>toast('복사할 수 없습니다'));
 }
 /* 책 주소 #책=…로 온 책(writerKYS의 책 링크)은 펼친 자리 맨 위에 쪽수 칸이 뜬다. 2026년 11월 19일부터 여기서 적는 쪽도 여느 쪽수 기록과 같아서
@@ -1258,7 +1259,7 @@ function scanPage(pg){
   const xs=markItems(b.id).filter(x=>x.kind==='mark'&&x.page===pg); if(!xs.length) return;
   xs.forEach(x=>{ x.kind='scan'; x.updated=now; }); saveR();
   toast(pg+'쪽 · 스캔 단축어를 엽니다'); render();
-  runShortcut(R.settings.sc.scan||'스캔',scanTag(b.title)+'|'+pg);
+  runShortcut(R.settings.sc.scan||'스캔',scanTag(b.title)+'|'+pg,xs.map(x=>x.id).join(','));
 }
 function scanProceed(noScan){
   const a=scanAsk; if(!a) return; const b=book(a.id);
@@ -1606,11 +1607,38 @@ function sessions(){ const sd=R.settings.startDate||''; return sessionsAll().fil
 function markItems(id){ return R.reads.filter(x=>(x.kind==='mark'||x.kind==='scan')&&x.bookId===id&&!x.gone)
   .sort((a,b)=>((a.page||0)-(b.page||0))||(a.at||'').localeCompare(b.at||'')); }
 function daysBetween(a,b){ return Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/86400000); }
-function runShortcut(name,text){
+/* ids(2026년 12월 9일): 스캔한 기록의 id(여럿이면 쉼표). 돌아올 주소에 ?scan=<ids>를 실어 두면 단축어가 끝날 때 &result=<데본씽크 UUID>를 붙여 연다 → takeScanLink */
+function runShortcut(name,text,ids){
   let url='shortcuts://'+(R.settings.back?'x-callback-url/':'')+'run-shortcut?name='+encodeURIComponent(name)
     +'&input=text&text='+encodeURIComponent(text);
-  if(R.settings.back) url+='&x-success='+encodeURIComponent(location.href.split('#')[0]+(SOLO?'#solo':''));
+  if(R.settings.back) url+='&x-success='+encodeURIComponent(location.href.split('#')[0].split('?')[0]+(ids?'?scan='+encodeURIComponent(ids):'')+(SOLO?'#solo':''));
   location.href=url;
+}
+/* ── 스캔을 데본씽크 문서와 잇기(2026년 12월 9일, 작가가 정함) ──
+   단축어 「스캔」이 책장을 PDF로 데본씽크에 넣고 그 문서의 UUID를 출력으로 내놓는다. 서가는 돌아온 주소의 ?scan=<기록 id>&result=<UUID>를 읽어 기록에 dt(UUID)를 붙인다.
+   기록이 아직 이 기기에 없으면(홈 화면 앱에서 나가 사파리로 돌아온 때) 'seoga.scanLink'에 두었다가 동기화로 기록이 오면 붙인다. 이레가 지난 것은 버린다.
+   dt가 있는 기록은 「스캔 보기」(x-devonthink-item://UUID), 없는 옛 스캔은 애플 메모 줄 그대로. */
+const SLKEY='seoga.scanLink';
+function dtId(v){ const m=/^(?:x-devonthink-item:\/\/)?([0-9A-Za-z][0-9A-Za-z-]{7,79})(?:\?.*)?$/.exec(String(v||'').trim()); return m?m[1]:''; }
+function scanLinks(){ try{ const a=JSON.parse(localStorage.getItem(SLKEY)); return Array.isArray(a)?a:[]; }catch(e){ return []; } }
+function applyScanLinks(){
+  let ps=scanLinks(); if(!ps.length) return 0; const now=new Date().toISOString(); let n=0;
+  ps=ps.filter(p=>{ const x=R.reads.find(r=>r.id===p.id);
+    if(x){ if(!x.gone&&x.dt!==p.dt){ x.dt=p.dt; if(x.kind==='mark') x.kind='scan'; x.updated=now; n++; } return false; }
+    return Date.now()-(p.at||0)<7*86400000; });
+  try{ if(ps.length) localStorage.setItem(SLKEY,JSON.stringify(ps)); else localStorage.removeItem(SLKEY); }catch(e){}
+  if(n) saveR(); return n;
+}
+function takeScanLink(){
+  let q; try{ q=new URLSearchParams(location.search); }catch(e){ return; }
+  const ids=q.get('scan'); if(ids===null) return;
+  const dt=dtId(q.get('result'));
+  try{ history.replaceState(null,'',location.pathname+location.hash); }catch(e){}
+  if(!dt){ setTimeout(()=>toast('스캔의 데본씽크 주소를 받지 못했습니다'),300); return; }
+  const ps=scanLinks(); ids.split(',').filter(Boolean).forEach(id=>ps.push({id,dt,at:Date.now()}));
+  try{ localStorage.setItem(SLKEY,JSON.stringify(ps)); }catch(e){}
+  const n=applyScanLinks();
+  setTimeout(()=>{ toast(n?'스캔을 코멘트에 이었습니다':'스캔 주소를 받았습니다 · 기록이 오면 잇습니다'); if(n) render(); },300);
 }
 /* ── 읽기 (2026년 11월 19일: 시간 측정을 빼고 쪽수 기록으로) ──
    독서에는 시작도 끝도 없다. 쪽수가 적힌 책이 읽는 중인 책이고, 읽을 책 가운데 쪽이 아직 없는 책이 읽기 대기다.
@@ -1729,7 +1757,7 @@ function readAddMark(id,dari){
   saveR(); const sent=dari?toDari(rec.id,true):false; render();
   if(!scan){ toast(what+(qt?'을':'를')+' 책에 저장했습니다'+(sent?' · 다리로도 보냈습니다':'')); return; }
   toast(what+(qt?'을':'를')+' 저장했습니다'+(sent?' · 다리로도 보냈습니다':'')+' · 스캔 단축어를 엽니다');
-  runShortcut(R.settings.sc.scan||'스캔',scanTag(b.title)+'|'+(page||''));
+  runShortcut(R.settings.sc.scan||'스캔',scanTag(b.title)+'|'+(page||''),rec.id);
 }
 /* 완독 · 그만 읽기: 읽는 중 목록에서 빼면서 남기기와 처분 가운데 하나를 묻는다.
    남기기 — 자리를 정하고(이미 있으면 묻지 않는다) 베스트 견주기에 올린다. 자료로 남긴 책이면 자료로 둘지 견주기에 올릴지만 묻는다.
@@ -1929,6 +1957,7 @@ async function syncAll(loud){
     const [bk,rd,mt]=await Promise.all(['seoga_books','seoga_reads','seoga_meta'].map(fetchAll));
     const c1=applyRows('b',bk,true), c2=applyRows('r',rd,true), c3=applyRows('m',mt,true);
     afterApply(c1||c2||c3);
+    if(applyScanLinks()) render();   /* 돌아온 스캔 주소 — 기록이 이제 왔으면 붙인다 */
     await pushDirty(true);
     syncErr=''; setSync('on');
     if(loud) toast('맞췄습니다');
@@ -2104,6 +2133,7 @@ function hashAdd(){
   go('add');
   setTimeout(()=>{ const i=document.getElementById('f-title'); if(i){ try{ i.focus(); }catch(e){} } },60);
 }
+takeScanLink();
 hashBook();
 hashRead();
 hashAdd();
