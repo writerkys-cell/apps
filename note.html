@@ -189,9 +189,41 @@ async function pull(){
   finally{ pulling = false; stat(); if (!typing()) draw(); }
   sync(); bjFlush();
 }
+/* 방점의 받은편지함(bangjeom.in, 같은 브라우저)에 들어가 방점이 아직 가져가지 않은 새 프리(2026년 12월 8일) — 타이핑의 「새 프리」가 넣는다.
+   방점은 id 앞에 ln을 붙여 받으니 같은 id로 미리 보인다(책상이 하던 법). 방점이 받아 목록에 생기면 그쪽 것이 보인다 */
+const IN_KEY = 'bangjeom.in';
+function inboxFrees(){
+  const a = lsJson(IN_KEY);
+  return (Array.isArray(a) ? a : []).filter(x => x && x.kind === 'free' && nm(x.text))
+    .map(x => ({ id: 'ln' + x.id, text: nm(x.text), ref: x.ref && (x.ref.id || nm(x.ref.name)) ? { id: String(x.ref.id || ''), name: nm(x.ref.name) } : null, pending: true }));
+}
 function items(){
   const fin = new Set(Object.values(S.log).filter(e => e.fin && !e.unfin && !e.del).map(e => e.tid));   // 완료한 일은 방점이 받기 전에도 뺀다
-  return (S.cache.tasks || []).filter(t => !fin.has(t.id)).map(t => ({ tid: t.id, title: t.text, ref: t.ref, grp: t.ref && t.ref.name ? t.ref.name : NOREF }));
+  const gone = S.gone || {};   // 여기서 지운 프리 — 방점이 받기 전에도 뺀다
+  const got = S.cache.tasks || [], have = new Set(got.map(t => t.id));
+  return got.concat(inboxFrees().filter(t => !have.has(t.id))).filter(t => !fin.has(t.id) && !gone[t.id])
+    .map(t => ({ tid: t.id, title: t.text, ref: t.ref, grp: t.ref && t.ref.name ? t.ref.name : NOREF, pending: !!t.pending }));
+}
+/* 프리 지우기(2026년 12월 8일, 작가가 정함) — 방점에 그 프리를 지워 달라는 쪽지(del). 완료와 달리 한 일로 남지 않는다.
+   방점이 아직 받지 않은 새 프리는 받은편지함에서 바로 뺀다 */
+function removeFree(tid){
+  const it = items().find(x => x.tid === tid); if (!it) return;
+  if (S.cur && S.cur.tid === tid){ toast('지금 필기 중인 프리입니다. 필기를 끝내거나 취소한 뒤에 지웁니다.'); return; }
+  if (!confirm(`「${it.title}」을 지웁니까? 방점에서 이 프리가 없어집니다. 한 일로 남지 않습니다.`)) return;
+  if (it.pending){
+    try{ const a = lsJson(IN_KEY); if (Array.isArray(a)) localStorage.setItem(IN_KEY, JSON.stringify(a.filter(x => !(x && 'ln' + x.id === tid)))); }catch(e){}
+  } else bjSend('del', tid);
+  const now = Date.now(); S.gone = S.gone || {}; S.gone[tid] = now;
+  Object.keys(S.gone).forEach(k => { if (now - S.gone[k] > 14 * 86400000) delete S.gone[k]; });
+  if (S.dev.pick === tid) S.dev.pick = '';
+  store(); draw(); toast('프리를 지웠습니다.');
+}
+/* 타이핑의 「새 프리」가 연 주소 — #프리=<일 id>: 그 줄을 골라 둔다 */
+function takeHash(){
+  let id = ''; try{ const m = /(?:^|&)프리=([^&]+)/.exec(decodeURIComponent(String(location.hash || '').replace(/^#/, ''))); if (m) id = m[1]; }catch(e){}
+  if (!id) return;
+  try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){}
+  if (items().some(x => x.tid === id)){ S.dev.pick = id; tab = 'desk'; store(); if (!S.cur) draw(); }
 }
 /* 타자기 주소 — 방점의 프리 제목 누르기(goTask의 free 갈래)와 똑같이 만든다 */
 const twHref = x => new URL('typewriter.html', location.href).href + '#' + enc('프리') + '=' + enc(nm(x.title)) + '&id=' + enc(x.tid)
@@ -389,7 +421,7 @@ function deskHtml(){
   const groups = []; its.forEach(x => { let g = groups.find(g => g.name === x.grp); if (!g) groups.push(g = { name: x.grp, list: [] }); g.list.push(x); });
   groups.sort((a, z) => (a.name === NOREF) - (z.name === NOREF));
   const list = its.length ? groups.map(g => `<div class="grp"><h3>${esc(g.name)}</h3><ul class="frees">${g.list.map(x => `<li class="${x.tid === S.dev.pick ? 'on' : ''}"><button class="pick" data-pick="${esc(x.tid)}" aria-label="${esc(x.title)} 고르기"></button>
-      <a class="ttl" href="${esc(twHref(x))}" data-tw="${esc(x.tid)}" title="타자기에서 이 종이를 엽니다">${esc(x.title)}</a>${cnt[x.tid] ? `<span class="n">${dur(cnt[x.tid])}</span>` : ''}<button class="fin1" data-fin1="${esc(x.tid)}" title="필기 없이 이 프리를 끝냅니다. 방점에서 끝내고, 글에 건 프리면 그 글의 페이지에 남습니다">완료</button></li>`).join('')}</ul></div>`).join('')
+      <a class="ttl" href="${esc(twHref(x))}" data-tw="${esc(x.tid)}" title="타자기에서 이 종이를 엽니다">${esc(x.title)}</a>${cnt[x.tid] ? `<span class="n">${dur(cnt[x.tid])}</span>` : ''}<button class="fin1" data-fin1="${esc(x.tid)}" title="필기 없이 이 프리를 끝냅니다. 방점에서 끝내고, 글에 건 프리면 그 글의 페이지에 남습니다">완료</button><button class="fin1 del1" data-del1="${esc(x.tid)}" title="이 프리를 지웁니다. 방점에서 없어지고 한 일로 남지 않습니다">지우기</button></li>`).join('')}</ul></div>`).join('')
     : `<p class="empty">${conf() ? (S.cache.at ? '방점에 「프리」 태그를 단 일이 없습니다.' : '받아 오는 중입니다.') : '설정에서 방점 연결을 적으면 방점의 프리가 여기에 옵니다.'}</p>`;
   const mins = S.dev.mins.map(n => `<button data-min="${n}" aria-pressed="${+S.dev.min === n}">${n}분</button>`).join('');
   const own = S.dev.mins.includes(+S.dev.min) ? '' : S.dev.min;
@@ -468,6 +500,7 @@ document.addEventListener('click', e => {
   if (t.dataset.del){ const x = S.log[t.dataset.del]; if (x && confirm(`${md(x.at)} 「${x.title}」 ${dur(x.used)} 기록을 지웁니다. 방점에 남긴 줄은 그대로입니다.`)){ x.del = true; x.fat = Date.now(); store(); draw(); syncSoon(); } return; }
   if (t.dataset.unfin){ unfinish(t.dataset.unfin); return; }
   if (t.dataset.fin1){ finishQuick(t.dataset.fin1); return; }
+  if (t.dataset.del1){ removeFree(t.dataset.del1); return; }
   if (t.dataset.seen){ const x = S.log[t.dataset.seen]; if (x){ x.finSeen = true; x.fat = Date.now(); store(); draw(); syncSoon(); } return; }
   if (t.id === 'begin') begin();
   else if (t.id === 'stop') stop(false);
@@ -488,10 +521,13 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible'){ tick(); pull(); } });
 window.addEventListener('online', () => pull());
-window.addEventListener('storage', e => { if (e.key === KEY){ load(); if (!typing()) draw(); } });
+window.addEventListener('storage', e => { if (e.key === KEY){ load(); if (!typing()) draw(); } else if (e.key === IN_KEY){ if (!typing()) draw(); } });
+window.addEventListener('hashchange', takeHash);
+window.addEventListener('focus', () => { if (!typing() && !S.cur) draw(); });
 setInterval(tick, 1000);
 setInterval(() => { if (document.visibilityState === 'visible') pull(); }, 180000);
 
+takeHash();
 draw();
 pull();
 </script>
