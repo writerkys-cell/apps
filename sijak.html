@@ -173,7 +173,11 @@ select#dateJump{font-size:12.5px;color:var(--ink-soft);background:transparent;bo
 .entryBody .anchor{background:var(--seal-faint);border-bottom:1px solid var(--seal);cursor:pointer}
 .entryBody .note{color:var(--seal);font-size:14.5px;white-space:normal}
 .entryBody .note .ndate{font-size:11.5px;opacity:.75}
-.entryBody .note .ndel{font-size:11.5px;color:var(--faint);margin-left:6px;border-bottom:1px dotted var(--faint)}
+.entryBody .note .ndel,.entryBody .note .nre{font-size:11.5px;color:var(--faint);margin-left:6px;border-bottom:1px dotted var(--faint);white-space:nowrap}
+/* 2026년 12월 8일 — 여러 문단을 고를 때 사파리가 문단 사이의 빈 곳을 창 끝까지 칠했다. 본문 칸을 칠하는 울타리로 삼아 칸 안에서 멈추게 한다 */
+.entryBody{overflow:hidden}
+.entryBody .note.re{display:block;margin-left:2em}
+
 .emptyDay{padding:56px 0;text-align:center;color:var(--ink-soft);font-size:14.5px;line-height:2}
 .emptyDay button{color:var(--deep);border-bottom:1px solid var(--deep);font-size:14px}
 .archMeta{font-size:12.5px;color:var(--faint);border-top:1px solid var(--line);padding-top:10px;margin-top:34px}
@@ -1258,23 +1262,14 @@ function renderEntry(host,k){
   newPara();
   const add=(str,wrap)=>{ let i=0; while(i<str.length){ const nl=str.indexOf('\n',i), j=nl<0?str.length:nl+1, piece=str.slice(i,j); para.appendChild(wrap?wrap(piece):document.createTextNode(piece)); if(nl>=0) newPara(); i=j; } };
   const put=str=>{ const re=/(^|\n)(\d{1,2}:\d\d)(?=\n|$)/g; let i=0, m; while((m=re.exec(str))){ const at=m.index+m[1].length; if(at>i) add(str.slice(i,at)); para.classList.add('tsline'); const b=document.createElement('b'); b.className='ts'; b.textContent=m[2]; para.appendChild(b); i=at+m[2].length; } if(i<str.length) add(str.slice(i)); };
-  anns.forEach(a=>{
-    if(a.start>pos) put(text.slice(pos,a.start));
-    add(text.slice(a.start,a.end), piece=>{ const an=document.createElement('span'); an.className='anchor'; an.textContent=piece; annPaint(a, an, null); return an; });
-    if(!para.firstChild && para.previousSibling){ const emp=para; para=para.previousSibling; emp.remove(); }   /* 고른 글이 줄 끝에서 끝났으면 주석은 그 문단에 */
-    const note=document.createElement('span'); note.className='note'; note.contentEditable='false';
-    annPaint(a, null, note);
-    const nd=document.createElement('span'); nd.className='ndate'; nd.textContent=' 〔'+a.date+'〕 '; note.appendChild(nd);
-    note.appendChild(document.createTextNode(a.note+' '));
-    const del=document.createElement('button'); del.className='ndel'; del.textContent='지움';
-    del.onclick=ev=>{ ev.stopPropagation(); if(confirm('이 주석을 지울까요?')){ e.annotations=e.annotations.filter(x=>x.id!==a.id); touchEntry(k); renderDirect(k); } };
-    note.appendChild(del);
-    /* 다리로(12월 8일) — 모닝 앱의 지난 페이지와 같다. 보낸 주석은 「다리로 보냄」 */
-    if(a.dari){ const sent=document.createElement('span'); sent.className='ndari sent'; sent.textContent='다리로 보냄'; note.appendChild(sent); }
-    else{ const dr=document.createElement('button'); dr.className='ndari'; dr.textContent='다리로'; dr.onclick=ev=>{ ev.stopPropagation(); sendDari(k,a.id); }; note.appendChild(dr); }
-    para.appendChild(note);
-    if(/\n$/.test(text.slice(a.start,a.end))) newPara();
-    pos=Math.max(pos,a.end);
+  annGroups(anns).forEach(g=>{
+    const a = g.tops[0] || g.all[0];
+    if(g.start > pos) put(text.slice(pos, g.start));
+    add(text.slice(g.start, g.end), piece => { const anchor = document.createElement("span"); anchor.className = "anchor"; anchor.textContent = piece; anchor.title = "누르면 이 문장에 주석을 더 답니다"; annPaint(a, anchor, null); anchor.onclick = () => annMore(anchor, k, g.start, g.end); return anchor; });
+    if (!para.firstChild && para.previousSibling){ const emp = para; para = para.previousSibling; emp.remove(); }   /* 고른 글이 줄 끝에서 끝났으면 주석은 그 문단에(빈 문단은 지운다) */
+    g.tops.forEach(t => { const kids = g.kids(t); para.appendChild(annNote(k, t, null, kids.length)); kids.forEach(r => para.appendChild(annNote(k, r, t, 0))); });
+    if (/\n$/.test(text.slice(g.start, g.end))) newPara();
+    pos = Math.max(pos, g.end);
   });
   if(pos<text.length) put(text.slice(pos));
   if(!para.firstChild && body.children.length>1) para.remove();
@@ -1301,6 +1296,7 @@ let pendingSel=null;
 function maybePop(body){
   const pop=$('annPop'), sel=window.getSelection();
   pop.style.display='none'; pendingSel=null;
+  $('annPopBtn').textContent='주석 달기';
   if(!sel||sel.isCollapsed||!sel.rangeCount) return;
   const r=sel.getRangeAt(0);
   if(!body.contains(r.startContainer)||!body.contains(r.endContainer)) return;
@@ -1320,11 +1316,7 @@ document.addEventListener('mousedown',e=>{ if(!e.target.closest('#annPop')) $('a
 $('annPopBtn').onclick=()=>{
   if(!pendingSel) return;
   $('annPop').style.display='none';
-  $('annQuoted').textContent='“'+(pendingSel.text.length>160?pendingSel.text.slice(0,160)+'…':pendingSel.text)+'”';
-  $('annText').value='';
-  $('annToday').textContent='주석 날짜 · '+fmtShort(new Date());
-  $('annBox').classList.add('show');
-  setTimeout(()=>$('annText').focus(),30);
+  annOpen();
 };
 $('annCancel').onclick=()=>$('annBox').classList.remove('show');
 $('annBox').addEventListener('mousedown',e=>{ if(e.target===$('annBox')) $('annBox').classList.remove('show'); });
@@ -1343,12 +1335,85 @@ function annPaint(a, anchor, note){
   if(anchor){ anchor.style.borderBottomColor = c; anchor.style.background = "color-mix(in srgb, "+c+" 13%, transparent)"; }
   if(note) note.style.color = c;
 }
+/* ── 주석 묶음 (2026년 12월 8일, 작가가 정함) — 모닝(morning.html)과 시작(sijak.html)에 같은 함수가 있다. 고칠 때는 함께 고친다.
+   · 같은 자리(start · end)의 주석은 한 묶음 — 그 문장 뒤에 단 차례대로 붙는다(「주석 더 달기」: 밑줄 그어진 문장을 누른다).
+   · re(주석 id)가 있는 것은 그 주석에 덧단 것(「덧달기」) — 그 주석 아래에 ↳로 붙는다. 덧단 것에 덧달아도 re는 맨 위 주석이다.
+   밑줄과 바탕은 묶음의 첫 주석 색. */
+function annGroups(anns){
+  const m = new Map(), out = [];
+  anns.forEach(a => { const key = a.start+":"+a.end; let g = m.get(key); if(!g){ g = { start:a.start, end:a.end, all:[] }; m.set(key, g); out.push(g); } g.all.push(a); });
+  out.forEach(g => {
+    const by = {}; g.all.forEach(x => { by[x.id] = x; });
+    const rootOf = x => { let n = 0; while(x.re && by[x.re] && x.re !== x.id && n++ < 10) x = by[x.re]; return x.id; };
+    g.tops = g.all.filter(x => rootOf(x) === x.id);
+    g.kids = t => g.all.filter(x => x.id !== t.id && rootOf(x) === t.id);
+  });
+  return out.sort((a,b) => a.start - b.start);
+}
+function annNote(k, a, parent, nKids){
+  const note = document.createElement("span");
+  note.className = parent ? "note re" : "note";
+  note.contentEditable = "false";
+  annPaint(a, null, note);
+  if(parent) note.appendChild(document.createTextNode("↳"));
+  const nd = document.createElement("span"); nd.className = "ndate"; nd.textContent = " 〔"+a.date+"〕 "; note.appendChild(nd);
+  note.appendChild(document.createTextNode(a.note+" "));
+  const del = document.createElement("button"); del.className = "ndel"; del.textContent = "지움";
+  del.onclick = ev => { ev.stopPropagation(); if(confirm(nKids ? "이 주석과 여기에 덧단 주석 "+nKids+"개를 지울까요?" : "이 주석을 지울까요?")) annRemove(k, a.id); };
+  note.appendChild(del);
+  if(a.dari){ const sent = document.createElement("span"); sent.className = "ndari sent"; sent.textContent = "다리로 보냄"; note.appendChild(sent); }
+  else{ const dr = document.createElement("button"); dr.className = "ndari"; dr.textContent = "다리로"; dr.onclick = ev => { ev.stopPropagation(); sendDari(k, a.id); }; note.appendChild(dr); }
+  const rb = document.createElement("button"); rb.className = "nre"; rb.textContent = "덧달기"; rb.title = "이 주석에 주석을 답니다";
+  rb.onclick = ev => { ev.stopPropagation(); pendingSel = { key:k, start:a.start, end:a.end, text:MP.entries[k].text.slice(a.start, a.end), re:(parent ? parent.id : a.id), quote:a.note }; annOpen(); };
+  note.appendChild(rb);
+  return note;
+}
+/* 밑줄 그어진 문장을 누르면 「주석 더 달기」 */
+function annMore(anchor, k, s, e){
+  setTimeout(() => {
+    const sel = window.getSelection(); if(sel && !sel.isCollapsed) return;
+    const pop = $("annPop"), r = anchor.getClientRects()[0] || anchor.getBoundingClientRect();
+    pendingSel = { key:k, start:s, end:e, text:MP.entries[k].text.slice(s, e), more:true };
+    $("annPopBtn").textContent = "주석 더 달기";
+    pop.style.display = "block";
+    pop.style.left = Math.max(12, r.left + r.width/2 - pop.offsetWidth/2 + window.scrollX) + "px";
+    pop.style.top = (r.top + window.scrollY - pop.offsetHeight - 10) + "px";
+  }, 30);
+}
+function annOpen(){
+  const p = pendingSel; if(!p) return;
+  const cutTo = (t, n) => t.length > n ? t.slice(0, n)+"…" : t;
+  $("annQuoted").textContent = p.re ? "“"+cutTo(p.text, 80)+"”\n— "+cutTo(p.quote || "", 120) : "“"+cutTo(p.text, 160)+"”";
+  $("annQuoted").style.whiteSpace = "pre-wrap";
+  $("annText").value = "";
+  $("annToday").textContent = (p.re ? "덧다는 주석 · " : p.more ? "더 다는 주석 · " : "주석 날짜 · ")+fmtShort(new Date());
+  $("annBox").classList.add("show");
+  setTimeout(() => $("annText").focus(), 30);
+}
+/* 새 주석을 목록에 넣는다. 넣지 못하면(그 사이 겹치는 주석이 생겼거나 덧달 주석이 지워졌으면) 목록을 그대로 돌려준다 */
+function annAdd(list, p, ann){
+  if(p.re){ if(!list.some(a => a.id === p.re)) return list; ann.re = p.re; }
+  else if(p.more){ if(!list.some(a => a.start === p.start && a.end === p.end)) return list; }
+  else if(list.some(a => p.start < a.end && p.end > a.start)) return list;
+  ann.c = annPick(list);
+  return list.concat([ann]);
+}
+/* 다리로 보낼 글 — 본문 / — 주석. 덧단 주석은 본문 / — 원래 주석 / — 덧단 주석 */
+function annDariText(e, a){
+  const par = a.re ? (e.annotations||[]).find(x => x.id === a.re) : null;
+  return e.text.slice(a.start, a.end).trim() + (par ? "\n\n— " + par.note : "") + "\n\n— " + a.note;
+}
+function annRemove(k, id){
+  const e=MP.entries[k]; e.annotations=(e.annotations||[]).filter(x=>x.id!==id&&x.re!==id); touchEntry(k); renderDirect(k); toast('주석을 지웠습니다');
+}
 function saveAnn(toDari){
   if(!pendingSel) return;
   const note=$('annText').value.trim(); if(!note){ $('annText').focus(); return; }
   const k=pendingSel.key, e=MP.entries[k];
-  const ann={id:Date.now()+'-'+Math.random().toString(36).slice(2,7),start:pendingSel.start,end:pendingSel.end,note,date:fmtShort(new Date()),c:annPick(e.annotations)};
-  (e.annotations=e.annotations||[]).push(ann);
+  const ann={id:Date.now()+'-'+Math.random().toString(36).slice(2,7),start:pendingSel.start,end:pendingSel.end,note,date:fmtShort(new Date())};
+  const next=annAdd(e.annotations||[], pendingSel, ann);
+  if(next===(e.annotations||[]) || next.length===(e.annotations||[]).length){ toast(pendingSel.re?'덧달 주석이 없습니다':'이미 주석이 달린 부분과 겹칩니다'); return; }
+  e.annotations=next;
   touchEntry(k);
   $('annBox').classList.remove('show');
   renderDirect(k); toast('주석을 남겼습니다'); pendingSel=null;
@@ -1367,7 +1432,7 @@ async function sendDari(k, id){
   if(!bjOn()){ toast('연결이 없어 다리로 보내지 못했습니다'); return false; }
   dariBusy=true;
   try{
-    const t=e.text.slice(a.start,a.end).trim()+'\n\n— '+a.note;
+    const t=annDariText(e, a);
     await rest(bjProj(),'bangjeom_act',{method:'POST',headers:{Prefer:'return=minimal'},
       body:JSON.stringify({list:bjList(),kind:'pick',target:'mp'+a.id,text:JSON.stringify({at:Date.now(),on:1,t,mp:k}),device:'sijak-'+myDevice()})});
   }catch(er){ dariBusy=false; toast('다리로 보내지 못했습니다 · 주석 옆의 「다리로」로 다시 보낼 수 있습니다'); return false; }

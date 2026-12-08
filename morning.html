@@ -161,6 +161,11 @@ select#dateJump{
   margin-left:6px;border-bottom:1px dotted var(--muted);
 }
 .entryBody .note .ndel:hover{color:var(--vermilion)}
+.entryBody .note .nre{font-family:var(--sans);font-size:11px;color:var(--muted);margin-left:6px;border-bottom:1px dotted var(--muted);white-space:nowrap}
+/* 2026년 12월 8일 — 여러 문단을 고를 때 사파리가 문단 사이의 빈 곳을 창 끝까지 칠했다. 본문 칸을 칠하는 울타리로 삼아 칸 안에서 멈추게 한다 */
+.entryBody{overflow:hidden}
+.entryBody .note.re{display:block;margin-left:2em}
+
 
 .emptyDay{
   padding:60px 0;text-align:center;color:var(--muted);
@@ -998,38 +1003,14 @@ function renderEntry(host, k, e){
     }
     if(i<str.length) add(str.slice(i));
   };
-  anns.forEach(a=>{
-    if(a.start > pos) put(text.slice(pos, a.start));
-    add(text.slice(a.start, a.end), piece => { const anchor = document.createElement("span"); anchor.className = "anchor"; anchor.textContent = piece; annPaint(a, anchor, null); return anchor; });
-    if (!para.firstChild && para.previousSibling){ const emp = para; para = para.previousSibling; emp.remove(); }   /* 빈 문단은 지운다 — 남겨 두면 빈 줄이 하나 더 보였다(12월 8일) */   /* 고른 글이 줄 끝에서 끝났으면 주석은 그 문단에 */
-
-    const note = document.createElement("span");
-    note.className = "note";
-    note.contentEditable = "false";
-    annPaint(a, null, note);
-    const nd = document.createElement("span");
-    nd.className = "ndate";
-    nd.textContent = " 〔"+a.date+"〕 ";
-    note.appendChild(nd);
-    note.appendChild(document.createTextNode(a.note+" "));
-    const del = document.createElement("button");
-    del.className = "ndel";
-    del.textContent = "지움";
-    del.onclick = (ev)=>{
-      ev.stopPropagation();
-      if(confirm("이 주석을 지울까요?")) changeAnn(k, list => list.filter(x=>x.id!==a.id), "주석을 지웠습니다");
-    };
-    note.appendChild(del);
-    if(a.dari){ const sent = document.createElement("span"); sent.className = "ndari sent"; sent.textContent = "다리로 보냄"; note.appendChild(sent); }
-    else{
-      const dr = document.createElement("button");
-      dr.className = "ndari"; dr.textContent = "다리로";
-      dr.onclick = (ev)=>{ ev.stopPropagation(); sendDari(k, a); };
-      note.appendChild(dr);
-    }
-    para.appendChild(note);
-    if (/\n$/.test(text.slice(a.start, a.end))) newPara();
-    pos = Math.max(pos, a.end);
+  annGroups(anns).forEach(g=>{
+    const a = g.tops[0] || g.all[0];
+    if(g.start > pos) put(text.slice(pos, g.start));
+    add(text.slice(g.start, g.end), piece => { const anchor = document.createElement("span"); anchor.className = "anchor"; anchor.textContent = piece; anchor.title = "누르면 이 문장에 주석을 더 답니다"; annPaint(a, anchor, null); anchor.onclick = () => annMore(anchor, k, g.start, g.end); return anchor; });
+    if (!para.firstChild && para.previousSibling){ const emp = para; para = para.previousSibling; emp.remove(); }   /* 고른 글이 줄 끝에서 끝났으면 주석은 그 문단에(빈 문단은 지운다) */
+    g.tops.forEach(t => { const kids = g.kids(t); para.appendChild(annNote(k, t, null, kids.length)); kids.forEach(r => para.appendChild(annNote(k, r, t, 0))); });
+    if (/\n$/.test(text.slice(g.start, g.end))) newPara();
+    pos = Math.max(pos, g.end);
   });
   if(pos < text.length) put(text.slice(pos));
   if (!para.firstChild && body.children.length > 1) para.remove();
@@ -1103,8 +1084,10 @@ let pendingSel = null;
 function maybeShowPop(body, quiet){
   const pop = $("annPop");
   const sel = window.getSelection();
+  if(quiet && pendingSel && pendingSel.more && (!sel || sel.isCollapsed)) return;   /* 「주석 더 달기」가 떠 있으면 그대로 둔다 */
   pop.style.display = "none";
   pendingSel = null;
+  $("annPopBtn").textContent = "주석 달기";
   if(!sel || sel.isCollapsed || sel.rangeCount===0) return;
   const range = sel.getRangeAt(0);
   if(!body.contains(range.startContainer) || !body.contains(range.endContainer)) return;
@@ -1135,11 +1118,7 @@ document.addEventListener("mousedown", e=>{
 $("annPopBtn").onclick = ()=>{
   if(!pendingSel) return;
   $("annPop").style.display="none";
-  $("annQuoted").textContent = "“"+ (pendingSel.text.length>160 ? pendingSel.text.slice(0,160)+"…" : pendingSel.text) +"”";
-  $("annText").value = "";
-  $("annToday").textContent = "주석 날짜 · "+fmtShort(new Date());
-  $("annBox").classList.add("show");
-  setTimeout(()=>$("annText").focus(), 30);
+  annOpen();
 };
 $("annCancel").onclick = ()=>$("annBox").classList.remove("show");
 $("annBox").addEventListener("mousedown", e=>{ if(e.target===$("annBox")) $("annBox").classList.remove("show"); });
@@ -1158,6 +1137,77 @@ function annPaint(a, anchor, note){
   if(anchor){ anchor.style.borderBottomColor = c; anchor.style.background = "color-mix(in srgb, "+c+" 13%, transparent)"; }
   if(note) note.style.color = c;
 }
+/* ── 주석 묶음 (2026년 12월 8일, 작가가 정함) — 모닝(morning.html)과 시작(sijak.html)에 같은 함수가 있다. 고칠 때는 함께 고친다.
+   · 같은 자리(start · end)의 주석은 한 묶음 — 그 문장 뒤에 단 차례대로 붙는다(「주석 더 달기」: 밑줄 그어진 문장을 누른다).
+   · re(주석 id)가 있는 것은 그 주석에 덧단 것(「덧달기」) — 그 주석 아래에 ↳로 붙는다. 덧단 것에 덧달아도 re는 맨 위 주석이다.
+   밑줄과 바탕은 묶음의 첫 주석 색. */
+function annGroups(anns){
+  const m = new Map(), out = [];
+  anns.forEach(a => { const key = a.start+":"+a.end; let g = m.get(key); if(!g){ g = { start:a.start, end:a.end, all:[] }; m.set(key, g); out.push(g); } g.all.push(a); });
+  out.forEach(g => {
+    const by = {}; g.all.forEach(x => { by[x.id] = x; });
+    const rootOf = x => { let n = 0; while(x.re && by[x.re] && x.re !== x.id && n++ < 10) x = by[x.re]; return x.id; };
+    g.tops = g.all.filter(x => rootOf(x) === x.id);
+    g.kids = t => g.all.filter(x => x.id !== t.id && rootOf(x) === t.id);
+  });
+  return out.sort((a,b) => a.start - b.start);
+}
+function annNote(k, a, parent, nKids){
+  const note = document.createElement("span");
+  note.className = parent ? "note re" : "note";
+  note.contentEditable = "false";
+  annPaint(a, null, note);
+  if(parent) note.appendChild(document.createTextNode("↳"));
+  const nd = document.createElement("span"); nd.className = "ndate"; nd.textContent = " 〔"+a.date+"〕 "; note.appendChild(nd);
+  note.appendChild(document.createTextNode(a.note+" "));
+  const del = document.createElement("button"); del.className = "ndel"; del.textContent = "지움";
+  del.onclick = ev => { ev.stopPropagation(); if(confirm(nKids ? "이 주석과 여기에 덧단 주석 "+nKids+"개를 지울까요?" : "이 주석을 지울까요?")) annRemove(k, a.id); };
+  note.appendChild(del);
+  if(a.dari){ const sent = document.createElement("span"); sent.className = "ndari sent"; sent.textContent = "다리로 보냄"; note.appendChild(sent); }
+  else{ const dr = document.createElement("button"); dr.className = "ndari"; dr.textContent = "다리로"; dr.onclick = ev => { ev.stopPropagation(); sendDari(k, a); }; note.appendChild(dr); }
+  const rb = document.createElement("button"); rb.className = "nre"; rb.textContent = "덧달기"; rb.title = "이 주석에 주석을 답니다";
+  rb.onclick = ev => { ev.stopPropagation(); pendingSel = { key:k, start:a.start, end:a.end, text:cache[k].text.slice(a.start, a.end), re:(parent ? parent.id : a.id), quote:a.note }; annOpen(); };
+  note.appendChild(rb);
+  return note;
+}
+/* 밑줄 그어진 문장을 누르면 「주석 더 달기」 */
+function annMore(anchor, k, s, e){
+  setTimeout(() => {
+    const sel = window.getSelection(); if(sel && !sel.isCollapsed) return;
+    const pop = $("annPop"), r = anchor.getClientRects()[0] || anchor.getBoundingClientRect();
+    pendingSel = { key:k, start:s, end:e, text:cache[k].text.slice(s, e), more:true };
+    $("annPopBtn").textContent = "주석 더 달기";
+    pop.style.display = "block";
+    pop.style.left = Math.max(12, r.left + r.width/2 - pop.offsetWidth/2 + window.scrollX) + "px";
+    pop.style.top = (r.top + window.scrollY - pop.offsetHeight - 10) + "px";
+  }, 30);
+}
+function annOpen(){
+  const p = pendingSel; if(!p) return;
+  const cutTo = (t, n) => t.length > n ? t.slice(0, n)+"…" : t;
+  $("annQuoted").textContent = p.re ? "“"+cutTo(p.text, 80)+"”\n— "+cutTo(p.quote || "", 120) : "“"+cutTo(p.text, 160)+"”";
+  $("annQuoted").style.whiteSpace = "pre-wrap";
+  $("annText").value = "";
+  $("annToday").textContent = (p.re ? "덧다는 주석 · " : p.more ? "더 다는 주석 · " : "주석 날짜 · ")+fmtShort(new Date());
+  $("annBox").classList.add("show");
+  setTimeout(() => $("annText").focus(), 30);
+}
+/* 새 주석을 목록에 넣는다. 넣지 못하면(그 사이 겹치는 주석이 생겼거나 덧달 주석이 지워졌으면) 목록을 그대로 돌려준다 */
+function annAdd(list, p, ann){
+  if(p.re){ if(!list.some(a => a.id === p.re)) return list; ann.re = p.re; }
+  else if(p.more){ if(!list.some(a => a.start === p.start && a.end === p.end)) return list; }
+  else if(list.some(a => p.start < a.end && p.end > a.start)) return list;
+  ann.c = annPick(list);
+  return list.concat([ann]);
+}
+/* 다리로 보낼 글 — 본문 / — 주석. 덧단 주석은 본문 / — 원래 주석 / — 덧단 주석 */
+function annDariText(e, a){
+  const par = a.re ? (e.annotations||[]).find(x => x.id === a.re) : null;
+  return e.text.slice(a.start, a.end).trim() + (par ? "\n\n— " + par.note : "") + "\n\n— " + a.note;
+}
+function annRemove(k, id){
+  return changeAnn(k, list => list.filter(x => x.id !== id && x.re !== id), "주석을 지웠습니다");
+}
 async function saveAnn(toDari){
   if(!pendingSel) return;
   const note = $("annText").value.trim();
@@ -1165,7 +1215,7 @@ async function saveAnn(toDari){
   const p = pendingSel;
   const ann = { id: Date.now()+"-"+Math.random().toString(36).slice(2,7), start:p.start, end:p.end, note, date: fmtShort(new Date()) };
   /* 그 사이 다른 기기에서 같은 자리에 주석을 달았으면 겹치게 두지 않는다 */
-  const ok = await changeAnn(p.key, list => list.some(a => p.start < a.end && p.end > a.start) ? list : list.concat([Object.assign(ann, { c: annPick(list) })]), "주석을 남겼습니다");
+  const ok = await changeAnn(p.key, list => annAdd(list, p, ann), "주석을 남겼습니다");
   if (!ok) return;
   $("annBox").classList.remove("show"); pendingSel = null;
   if (toDari && (cache[p.key].annotations||[]).some(a => a.id === ann.id)) await sendDari(p.key, ann);
@@ -1194,8 +1244,7 @@ async function sendDari(k, a){
   if (!c){ toast("연결이 없어 다리로 보내지 못했습니다"); return false; }
   dariBusy = true;
   try{
-    const quoted = e.text.slice(a.start, a.end).trim();
-    const t = quoted + "\n\n— " + a.note;
+    const t = annDariText(e, a);
     const r = await fetch(c.url+"/rest/v1/bangjeom_act", { method:"POST",
       headers:{ apikey:c.key, Authorization:"Bearer "+c.key, "Content-Type":"application/json", Prefer:"return=minimal" },
       body: JSON.stringify({ list:c.list, kind:"pick", target:"mp"+a.id, text:JSON.stringify({ at:Date.now(), on:1, t, mp:k }), device:"morning-"+myDevice() }) });
