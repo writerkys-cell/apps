@@ -67,10 +67,12 @@ a.linkish{display:inline-block}
 .foot{margin-top:40px;display:flex;gap:14px;flex-wrap:wrap}
 #toast{position:fixed;left:50%;bottom:calc(26px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:10px 18px;border-radius:var(--radius);font-size:14.5px;z-index:80;opacity:0;pointer-events:none;transition:opacity .18s;max-width:90vw;text-align:center}
 #toast.on{opacity:1}
+#scanst{margin:0 0 14px;padding:9px 12px;border:1px solid var(--line);border-radius:var(--radius);font-size:13.5px;color:var(--ink-soft);line-height:1.5;word-break:break-all}
 </style>
 </head>
 <body>
 <header><h1>쪽 적기</h1><span class="st" id="st"></span></header>
+<div id="scanst" hidden onclick="scanSay('')"></div>
 <main id="view"></main>
 <div id="toast"></div>
 <script>
@@ -375,35 +377,48 @@ function save(){
 /* ── 스캔을 데본씽크 문서와 잇기(2026년 12월 9일, 작가가 정함) — 서가(seoga.html)의 takeScanLink와 같다 ──
    단축어가 끝나면 ?scan=<기록 id>&result=<데본씽크 UUID>로 돌아온다. 아직 보내지 않은 것(out)이면 그 줄에 dt를 달고, 이미 올라간 기록이면 받아서 dt를 붙여 다시 올린다.
    연결이 없거나 기록이 아직 없으면 'seoga.phone.scanLink'에 두고 다음 load 때 다시 한다. 이레가 지난 것은 버린다 */
-const SLKEY='seoga.phone.scanLink';
+const SLKEY='seoga.phone.scanLink', SAYKEY='seoga.phone.scanSay';
 function dtId(v){ const m=/^(?:x-devonthink-item:\/\/)?([0-9A-Za-z][0-9A-Za-z-]{7,79})(?:\?.*)?$/.exec(String(v||'').trim()); return m?m[1]:''; }
-let linking=false;
+/* 스캔 상태 한 줄(같은 날 고침) — 알림은 놓치기 쉬워 제목 아래에 남긴다. 누르면 사라지고, 10분이 지나면 안 보인다 */
+function scanSay(t){ if(t!==undefined){ if(t) lsSet(SAYKEY,{t,at:Date.now()}); else { try{ localStorage.removeItem(SAYKEY); }catch(e){} } }
+  const el=document.getElementById('scanst'), v=lsGet(SAYKEY,null), on=!!(v&&v.t&&Date.now()-v.at<600000);
+  if(el){ el.hidden=!on; el.textContent=on?v.t:''; } }
+let linking=false, linkTry=0, linkTimer=null;
 async function applyScanLinks(){
   let ps=lsGet(SLKEY,[]); if(!Array.isArray(ps)||!ps.length||linking) return; linking=true;
-  const keep=[];
+  const keep=[]; let why='';
   try{ for(const p of ps){
     const it=out.find(o=>o.mid===p.id);
-    if(it){ it.dt=p.dt; it.scan=true; lsSet(OUTKEY,out); continue; }
+    if(it){ it.dt=p.dt; it.scan=true; lsSet(OUTKEY,out); scanSay('스캔 주소를 받았습니다 · 코멘트와 함께 올립니다'); continue; }
     let done=false;
     if(cfg.url&&cfg.key){ try{
       const got=await rest('seoga_reads?select=id,data&id=eq.'+enc(p.id)), x=got&&got[0]&&got[0].data;
       if(x){ if(!x.gone&&x.dt!==p.dt){ const now=new Date().toISOString(); x.dt=p.dt; if(x.kind==='mark') x.kind='scan'; x.updated=now;
-          await upsert('seoga_reads',[{id:x.id,data:x,updated_at:now}]); toast('스캔을 코멘트에 이었습니다'); }
+          await upsert('seoga_reads',[{id:x.id,data:x,updated_at:now}]); }
+        scanSay('스캔을 이었습니다 · '+(x.title||'')+(x.page?' '+x.page+'쪽':'')); toast('스캔을 코멘트에 이었습니다');
         done=true; }
-    }catch(e){} }
+      else why='코멘트가 아직 올라오지 않았습니다';
+    }catch(e){ why='서버에 닿지 못했습니다'; } }
+    else why='이 화면에 연결 정보가 없습니다';
     if(!done&&Date.now()-(p.at||0)<7*86400000) keep.push(p);
   } }finally{ linking=false; }
-  if(keep.length) lsSet(SLKEY,keep); else { try{ localStorage.removeItem(SLKEY); }catch(e){} }
+  if(keep.length){ lsSet(SLKEY,keep); scanSay('스캔 주소를 받았습니다 · '+why+' · 다시 찾는 중');
+    /* 홈 화면 앱이 뒤로 물러나며 코멘트 올리기가 늦을 수 있다 — 4초마다 15번 다시 찾는다 */
+    clearTimeout(linkTimer); if(linkTry++<15) linkTimer=setTimeout(applyScanLinks,4000); else scanSay('스캔 주소를 받았지만 코멘트를 찾지 못했습니다 · 이 화면을 다시 열면 또 찾습니다'); }
+  else { try{ localStorage.removeItem(SLKEY); }catch(e){} }
 }
 function takeScanLink(){
-  let q; try{ q=new URLSearchParams(location.search); }catch(e){ return; }
-  const id=q.get('scan'); if(id===null) return;
-  const dt=dtId(q.get('result'));
-  try{ history.replaceState(null,'',location.pathname+location.hash); }catch(e){}
-  if(!dt){ setTimeout(()=>toast('스캔의 데본씽크 주소를 받지 못했습니다'),300); return; }
-  const ps=lsGet(SLKEY,[]); ps.push({id,dt,at:Date.now()}); lsSet(SLKEY,ps);
+  /* 주소를 느슨하게 읽는다 — 단축어 앱이 result를 ?로 한 번 더 붙이거나 # 뒤에 붙여도 받는다 */
+  const g=k=>{ const m=new RegExp('[?&#]'+k+'=([^?&#]*)').exec(location.href); if(!m) return null; try{ return decodeURIComponent(m[1].replace(/\+/g,' ')); }catch(e){ return m[1]; } };
+  const id=g('scan'); if(id===null) return;
+  const raw=location.href.slice(location.origin.length+location.pathname.length), dt=dtId(g('result'));
+  try{ history.replaceState(null,'',location.pathname); }catch(e){}
+  if(!dt){ scanSay('단축어가 데본씽크 주소를 주지 않았습니다 · 받은 것: '+raw.slice(0,160)); return; }
+  const ps=lsGet(SLKEY,[]); ps.push({id,dt,at:Date.now()}); lsSet(SLKEY,ps); linkTry=0;
+  scanSay('스캔 주소를 받았습니다 · 코멘트를 찾는 중');
 }
 takeScanLink();   /* 단축어 「스캔」에서 돌아왔으면 주소를 받아 둔다 — load가 붙인다 */
+scanSay();
 restoreCur();     /* 수첩에 다녀왔으면 그 책을 펴 둔다 */
 fromHash();       /* 대출증에서 책을 눌러 왔으면 그 책을 편다 */
 render();
