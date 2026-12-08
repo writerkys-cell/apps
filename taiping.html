@@ -2830,13 +2830,42 @@ function daysObj(){
   Object.keys(S.advBon || {}).forEach(function(k){ if(/^\d{4}-\d{2}-\d{2}$/.test(k) && S.advBon[k]) bon[k] = S.advBon[k]; });
   return { dayStart:S.dayStart, since:S.advSince, first:first, adv:o, rev:rv, bon:bon, bonSince:S.bonSince || null };
 }
+/* 하루 기록(2026년 12월 8일, 작가가 정함 — 기기 맞추기): 기기마다 제 몫을 'days@<기기 id>' 줄에 올리고, 모든 기기의 몫을 날마다 더한 값을 전과 같은 'days' 줄에 둔다.
+   'days'를 읽는 앱(시작 · 방점 · 곁 …)은 그대로다. 다른 기기의 몫을 아직 읽지 못했으면(otherDays === null) 합친 값은 건드리지 않는다 — 제 것만으로 덮지 않게.
+   이 앱 안의 달력 · 오늘 쓴 매수는 이 기기에서 쓴 것만 센다 */
+var otherDays = null, daysOwnSent = "";
+function pullDays(){
+  if(!cloudOn()) return Promise.resolve();
+  return sb("botaegi_kv?select=id,data&id=like." + encodeURIComponent("days@*")).then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(rows){ if(!rows) return; var o = {}; rows.forEach(function(x){ if(x && x.id !== "days@" + DEV.id && x.data) o[x.id] = x.data; }); otherDays = o; })
+    .catch(function(){});
+}
+function daysCombined(own, others){
+  var out = JSON.parse(JSON.stringify(own)); out.adv = out.adv || {}; out.rev = out.rev || {}; out.bon = out.bon || {};
+  function lo(a, b){ return !a ? (b || null) : !b ? a : (a < b ? a : b); }
+  Object.keys(others || {}).forEach(function(id){
+    var d = others[id] || {};
+    Object.keys(d.adv || {}).forEach(function(k){ var v = +d.adv[k] || 0; if(v) out.adv[k] = (+out.adv[k] || 0) + v; });
+    Object.keys(d.bon || {}).forEach(function(k){ var v = +d.bon[k] || 0; if(v) out.bon[k] = (+out.bon[k] || 0) + v; });
+    Object.keys(d.rev || {}).forEach(function(k){ var x = d.rev[k] || {}, y = out.rev[k] || { net:0, ed:0 }; out.rev[k] = { net:(+y.net || 0) + (+x.net || 0), ed:(+y.ed || 0) + (+x.ed || 0) }; });
+    out.first = lo(out.first, d.first); out.since = lo(out.since, d.since); out.bonSince = lo(out.bonSince, d.bonSince);
+  });
+  return out;
+}
 function shareDays(){
   if(!cloudOn() || virgin()) return;   /* 자리표뿐인 저장소는 공유 값을 올리지 않는다 */
-  var c = JSON.stringify(daysObj());
-  if(c === daysSent) return;
+  var own = daysObj(), c = JSON.stringify(own);
+  if(c !== daysOwnSent){
+    sb("botaegi_kv", { method:"POST", headers:{ "Prefer":"resolution=merge-duplicates,return=minimal" },
+      body:JSON.stringify({ id:"days@" + DEV.id, data:own, updated_at:new Date().toISOString() }) })
+      .then(function(r){ if(r.ok) daysOwnSent = c; }).catch(function(){});
+  }
+  if(otherDays === null) return;
+  var all = JSON.stringify(daysCombined(own, otherDays));
+  if(all === daysSent) return;
   sb("botaegi_kv", { method:"POST", headers:{ "Prefer":"resolution=merge-duplicates,return=minimal" },
-    body:JSON.stringify({ id:"days", data:JSON.parse(c), updated_at:new Date().toISOString() }) })
-    .then(function(r){ if(r.ok) daysSent = c; }).catch(function(){});
+    body:JSON.stringify({ id:"days", data:JSON.parse(all), updated_at:new Date().toISOString() }) })
+    .then(function(r){ if(r.ok) daysSent = all; }).catch(function(){});
 }
 function queueDays(){ clearTimeout(daysT); daysT = setTimeout(shareDays, 3000); }
 /* ---------- 오전타이핑 단축어와 잇기 (2026년 11월 25일, 4baek에서 옮김) ----------
@@ -2880,7 +2909,7 @@ function menuObj(){
 }
 var menuSent = "";
 function shareMenu(){
-  if(!cloudOn() || virgin()) return;   /* 자리표뿐인 저장소는 공유 값을 올리지 않는다 */
+  if(!cloudOn() || virgin() || !devMain()) return;   /* 자리표뿐인 저장소는 공유 값을 올리지 않는다 */
   var c = JSON.stringify(menuObj());
   if(c === menuSent) return;
   sb("botaegi_kv", { method:"POST", headers:{ "Prefer":"resolution=merge-duplicates,return=minimal" },
@@ -2909,7 +2938,7 @@ function ojClear(m){ if(!m) return false; var had = !!m.oj; delete m.oj; m.ojDon
 function ojSay(m){ return "오전타이핑에서 열었습니다 · " + whenText(m.oj) + " · 스크리브너의 글을 아직 받지 않았습니다"; }
 var confSent = "";
 function shareConf(){
-  if(!cloudOn() || virgin()) return;   /* 자리표뿐인 저장소는 공유 값을 올리지 않는다 */
+  if(!cloudOn() || virgin() || !devMain()) return;   /* 자리표뿐인 저장소는 공유 값을 올리지 않는다 */
   var c = JSON.stringify(confObj());
   if(c === confSent) return;
   sb("botaegi_kv", { method:"POST", headers:{ "Prefer":"resolution=merge-duplicates,return=minimal" },
@@ -2934,6 +2963,7 @@ var nowSent = "";
 function shareNow(){
   if(!cloudOn() || virgin()) return;   /* 자리표뿐인 저장소는 '지금'을 건드리지 않는다 */
   var d = macNow();
+  if(d) d.dev = DEV.id;   /* 2026년 12월 8일: 어느 기기의 '지금'인지 — 쉬고 있는 다른 기기가 이것을 지우지 않게 */
   if(!d && S.remoteNow) return;   /* 곁이 쓰는 '지금'을 지우지 않는다 */
   var j = JSON.stringify(d);
   if(j === nowSent) return;
@@ -2947,7 +2977,7 @@ function shareNow(){
   sb("botaegi_kv?select=data&id=eq.now").then(function(r){ return r.ok ? r.json() : []; })
     .then(function(rows){
       var cur0 = rows[0] && rows[0].data;
-      if(cur0 && cur0.src !== "mac"){ nowSent = j; return; }
+      if(cur0 && (cur0.src !== "mac" || (cur0.dev && cur0.dev !== DEV.id))){ nowSent = j; return; }
       return put();
     }).catch(function(){});
 }
@@ -3205,8 +3235,10 @@ function lostNote(m, src){
 function sameAt(a, b){ return !!a && !!b && Date.parse(a) === Date.parse(b); }
 /* 자리표 — 쓸 원고가 없을 때 보태기가 스스로 만든 '이름 없는 작품'의 손대지 않은 원고.
    올리지 않는다. 이 파일을 처음 여는 브라우저마다 빈 '이름 없는 작품 · 1' 줄을 수파베이스에 남기던 일(2026-11-01)을 막는다 */
-function stubMs(m){ var w = workOf(m); return !!w && w.title === "이름 없는 작품" && !w.kind && !m.text && !m.editedAt && !m.scrivAt && !m.finishedAt && !(m.focusMs > 0); }
-function stubWork(w){ return !!w && w.title === "이름 없는 작품" && !w.kind && !w.finishedAt && allOf(w).every(stubMs); }
+/* 2026년 12월 8일: 자리표 작품은 12월 4일부터 종류 「본고」(화면의 초고)로 만들어진다 — 그 종류도 자리표로 본다. 전에는 !w.kind만 보아 새 브라우저가 자리표가 아닌 것으로 여겨졌다(공유 값을 올릴 수 있었다) */
+function stubKind(w){ return !w.kind || w.kind === "본고"; }
+function stubMs(m){ var w = workOf(m); return !!w && w.title === "이름 없는 작품" && stubKind(w) && !m.text && !m.editedAt && !m.scrivAt && !m.finishedAt && !(m.focusMs > 0); }
+function stubWork(w){ return !!w && w.title === "이름 없는 작품" && stubKind(w) && !w.finishedAt && allOf(w).every(stubMs); }
 /* 구름과 아직 말을 섞은 적 없는 저장소 — 자리표뿐이다. 설정·하루·작품 목록·지금을 올리지 않는다(빈 값으로 진짜 것을 덮지 않게) */
 function virgin(){ return !S.mss.some(function(m){ return m.syncAt || m.text; }) && S.works.every(stubWork); }
 /* 진짜 작품이 생기면 손대지 않은 자리표는 지운다 — 구름의 줄도 내린다 */
@@ -3232,10 +3264,11 @@ function cloudPush(m){
   var at = new Date(m.editedAt || m.createdAt || Date.now()).toISOString();
   var lost = false, lostSrc = null;
   /* 덮어쓰기 전에, 보지 못한 채 사라질 손본 글이 있는지 본다 */
-  return sb(TABLE + "?select=review,review_at,review_src&id=eq." + encodeURIComponent(m.id))
+  return sb(TABLE + "?select=review,review_at,review_src,updated_at,text&id=eq." + encodeURIComponent(m.id))
   .then(function(r){ return r.ok ? r.json() : []; })
   .then(function(rows){
     var row = rows && rows[0];
+    if(row && otherMoved(m, row) && keepOther(m, row.text, row.updated_at)) clashNote(m);   /* 기기 맞추기 — 덮어쓰기 전에 다른 기기의 글을 판본으로 */
     if(row && row.review != null && normal(row.review) !== m.text){
       var seen = m.seenReviewAt === "seen" || sameAt(row.review_at, m.seenReviewAt);
       if(!seen){ lost = true; lostSrc = row.review_src; }
@@ -3302,7 +3335,7 @@ function worksObj(){
 }
 function shareWorks(){
   shareMenu();   /* 오전타이핑 단축어의 원고 목록 — 작품·원고가 바뀌는 자리마다 함께 본다 */
-  if(!cloudOn() || virgin()) return;   /* 자리표뿐인 저장소는 공유 값을 올리지 않는다 */
+  if(!cloudOn() || virgin() || !devMain()) return;   /* 작품 목록 · 단축어 목록 · 설정은 주 기기(맥)만 올린다(2026년 12월 8일) — 다른 기기가 제 것으로 덮지 않게 */   /* 자리표뿐인 저장소는 공유 값을 올리지 않는다 */
   var c = JSON.stringify(worksObj());
   if(c === worksSent) return;
   sb("botaegi_kv", { method:"POST", headers:{ "Prefer":"resolution=merge-duplicates,return=minimal" },
@@ -3537,23 +3570,182 @@ function noteEl(m, n, kind, li){   /* kind: "" · "lost"(자리를 잃음) · "w
   return d;
 }
 
+/* ===================== 기기 맞추기 (2026년 12월 8일, 작가가 정함 — 맥과 아이패드에서 함께 쓴다) =====================
+   전에는 아는 원고의 본문을 구름에서 받지 않았고(올리기만), 400자 탭의 판본 · 쓰던 글은 이 저장소에만 있었고, 공유 값(days · works …)은 올리는 쪽이 통째로 덮었다.
+   ① 본문: cloudPull이 줄의 updated_at을 본다. 내 syncAt과 다르고 내가 그 뒤로 고치지 않았으면(dirty 아님) 그 본문을 받는다(takeOther — 쓴 양으로 세지 않는다).
+      내가 고친 원고(dirty)는 올린다 — cloudPush가 덮어쓰기 직전에 구름의 글을 읽어, 다른 기기가 그 사이 고친 글이면 이 원고의 판본으로 남기고(keepOther) 알린다. 어느 글도 버리지 않는다.
+   ② 400자 탭: 원고마다 kv 'tp:<원고 id>' 한 줄 {versions, gone, draft, pieceSeen, dev}. 판본은 id로 합치고(지운 것은 gone에 적어 되살아나지 않게), 쓰던 글은 한쪽만 바뀌었으면 그쪽, 둘 다 바뀌었으면 이어 붙인다.
+   ③ 하루 기록: shareDays 앞의 주석. ④ 작품 목록 · 단축어 목록 · 설정은 주 기기(맥)만 올린다(devMain).
+   기기 id는 이 브라우저의 'taiping-dev'(저장소 S와 따로 — 저장소를 옮겨도 기기는 그대로) */
+var DEV_KEY = "taiping-dev";
+var DEV = (function(){
+  var d = null; try{ d = JSON.parse(localStorage.getItem(DEV_KEY) || "null"); }catch(e){}
+  if(!d || !d.id){
+    var touch = /iPhone|iPad|iPod|Android/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    d = { id:(touch ? "pad-" : "mac-") + uid(), main:!touch };
+    try{ localStorage.setItem(DEV_KEY, JSON.stringify(d)); }catch(e){}
+  }
+  return d;
+})();
+function devMain(){ return DEV.main !== false; }
+function hashOf(t){ var h = 5381, i; for(i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + "." + t.length; }
+function joinDraft(a, b){
+  a = String(a || ""); b = String(b || "");
+  if(!b.trim() || a.indexOf(b.trim()) > -1) return a;
+  if(!a.trim() || b.indexOf(a.trim()) > -1) return b;
+  return a.replace(/\s+$/, "") + "\n\n" + b;
+}
+/* 구름의 줄이 내가 마지막으로 맞춘 뒤에 바뀌었는가 — 올린 때가 다르고 글도 다를 때만 */
+function otherMoved(m, row){
+  if(!row || !row.updated_at || row.text == null) return false;
+  if(m.syncAt && Date.parse(row.updated_at) === Date.parse(m.syncAt)) return false;
+  var t = normal(row.text);
+  return !!t && t !== normal(m.text || "");
+}
+/* 다른 기기의 글을 이 원고의 판본으로 남긴다(마지막 판본 바로 앞에 — 마지막은 이 기기의 글). 같은 글이 이미 있으면 남기지 않는다 */
+function keepOther(m, text, at){ return keepText(m, text, at, "dev"); }
+function keepText(m, text, at, from){
+  var t = normal(text || ""); if(!t) return false;
+  var u = TP.units[m.id];
+  if(!u) u = TP.units[m.id] = { versions:[], draft:"", pieceSeen:0, fix:false, fixText:"", fixN:0 };
+  if(!Array.isArray(u.versions)) u.versions = [];
+  if(u.versions.some(function(v){ return normal(v.text || "") === t; })) return false;
+  var nv = { id:uid(), text:t, at:(typeof at === "number" ? at : Date.parse(at)) || Date.now() }; if(from) nv.from = from;
+  if(u.versions.length) u.versions.splice(u.versions.length - 1, 0, nv); else u.versions.push(nv);
+  return true;
+}
+function clashNote(m){ toast("'" + m.title + "'을 다른 기기에서도 고쳤습니다 — 이 기기의 글을 원고로 두고, 다른 기기의 글은 400자 탭의 판본에 '다른 기기에서'로 남겼습니다", 12000); }
+/* 구름의 본문을 받아도 되는 원고인가 — 이 기기가 전에 올리거나 받은 적이 있고(syncAt), 그 뒤로 고치지 않았고(dirty 아님), 쓰는 작품의 원고이고,
+   구름의 줄이 내가 맞춘 것과 다르며 이 기기의 마지막 고침보다 나중일 때만. 끝난 작품의 원고와 한 번도 맞춘 적 없는 원고는 건드리지 않는다(구름에 묵은 줄이 남아 있을 수 있다) */
+function canTake(m, row){
+  if(!m || !row || m.folded || m.dirty || !m.syncAt || !row.updated_at) return false;
+  if(stubMs(m) || !workActive(workOf(m))) return false;
+  var ca = Date.parse(row.updated_at);
+  return ca !== Date.parse(m.syncAt) && ca > (m.editedAt || 0);
+}
+/* 내가 고치지 않은 원고에 다른 기기의 새 본문 — 그대로 받는다. commit을 거치지 않는다(오늘 쓴 양으로 세지 않는다 — 그 기기가 제 몫으로 센다) */
+function takeOther(m, row){
+  var t = String(row.text || "");
+  if(!normal(t) && normal(m.text || "")) return false;   /* 빈 글로 본문을 비우지는 않는다 */
+  var at = Date.parse(row.updated_at) || Date.now();
+  keepText(m, m.text, m.editedAt || m.createdAt || Date.now());   /* 바뀌기 전의 이 기기 글 — 판본에 없으면 남겨 둔다(어느 글도 버리지 않는다) */
+  m.text = t; m.editedAt = at; m.syncAt = row.updated_at; m.dirty = false;
+  m.undo = null; m.redo = null; m.review = null;
+  if(row.title && row.title !== m.title) m.title = row.title;
+  if(row.unit_done && !m.finishedAt){ m.finishedAt = at; m.finalChars = len(m.text); }
+  return true;
+}
+/* ---- 400자 탭의 판본 · 쓰던 글 ---- */
+var UNIT_PRE = "tp:", unitsBusy = false, tpTypedAt = 0;
+function unitPack(u){
+  return { versions:(u.versions || []).map(function(v){ var o = { id:v.id, text:v.text, at:v.at }; if(v.from) o.from = v.from; return o; }),
+           gone:u.vGone || {}, draft:String(u.draft || ""), pieceSeen:u.pieceSeen || 0 };
+}
+function unitLive(id){ var m = msById(id); return !!m && !stubMs(m) && !m.folded && workActive(workOf(m)); }
+function shareUnits(leaving){
+  if(!cloudOn() || virgin() || unitsBusy) return Promise.resolve();
+  var rows = [], marks = [], now = new Date().toISOString();
+  Object.keys(TP.units || {}).forEach(function(id){
+    var u = TP.units[id]; if(!u || !unitLive(id)) return;
+    if(!(u.versions && u.versions.length) && !String(u.draft || "").trim() && !u.sH) return;   /* 빈 것은 올리지 않는다 */
+    var pk = unitPack(u), h = hashOf(JSON.stringify(pk));
+    if(h === u.sH) return;
+    pk.dev = DEV.id;
+    rows.push({ id:UNIT_PRE + id, data:pk, updated_at:now }); marks.push({ u:u, h:h, draft:pk.draft });
+  });
+  if(!rows.length) return Promise.resolve();
+  unitsBusy = true;
+  var chain = Promise.resolve(), i;
+  function part(k){
+    var body = JSON.stringify(rows.slice(k, k + 10));
+    return sb("botaegi_kv", { method:"POST", keepalive:!!leaving && body.length < 60000, headers:{ "Prefer":"resolution=merge-duplicates,return=minimal" }, body:body })
+      .then(function(r){ if(!r.ok) return; marks.slice(k, k + 10).forEach(function(x){ x.u.sH = x.h; x.u.sAt = now; x.u.dS = x.draft; }); });
+  }
+  for(i = 0; i < rows.length; i += 10) (function(k){ chain = chain.then(function(){ return part(k); }); })(i);
+  return chain.catch(function(){}).then(function(){ unitsBusy = false; save(); });
+}
+function mergeUnit(m, d, at){
+  var u = tpUnit(m), cur = TP.cur === m.id && tpInFor === m.id, added = 0, joined = false, took = false;
+  if(cur) tpStash();
+  var gone = {}, k;
+  for(k in (d.gone || {})) gone[k] = d.gone[k];
+  for(k in (u.vGone || {})) gone[k] = u.vGone[k];
+  var have = {}; u.versions.forEach(function(v){ have[v.id] = 1; });
+  (d.versions || []).forEach(function(v){ if(v && v.id && v.text != null && !have[v.id] && !gone[v.id]){ u.versions.push({ id:v.id, text:String(v.text), at:v.at || 0, from:v.from || undefined }); have[v.id] = 1; added++; } });
+  var n0 = u.versions.length; u.versions = u.versions.filter(function(v){ return !gone[v.id]; });
+  if(added) u.versions = u.versions.map(function(v, i){ return { v:v, i:i }; }).sort(function(a, b){ return ((a.v.at || 0) - (b.v.at || 0)) || (a.i - b.i); }).map(function(x){ return x.v; });
+  if(Object.keys(gone).length) u.vGone = gone;
+  var rd = String(d.draft || ""), ld = String(u.draft || ""), ls = String(u.dS || "");
+  if(rd !== ld){
+    if(ld === ls){ u.draft = rd; took = true; }
+    else if(rd !== ls){ var j = joinDraft(ld, rd); if(j !== ld){ u.draft = j; joined = true; } }
+  }
+  u.dS = rd;
+  if((d.pieceSeen || 0) > (u.pieceSeen || 0)) u.pieceSeen = d.pieceSeen;
+  u.sAt = at;
+  var mine = hashOf(JSON.stringify(unitPack(u)));
+  var theirs = hashOf(JSON.stringify({ versions:(d.versions || []).map(function(v){ var o = { id:v.id, text:v.text, at:v.at }; if(v.from) o.from = v.from; return o; }), gone:d.gone || {}, draft:rd, pieceSeen:d.pieceSeen || 0 }));
+  if(mine === theirs) u.sH = mine;   /* 구름과 같아졌다 — 다시 올리지 않는다 */
+  if(cur && (took || joined)){ tpEl.input.value = u.draft; }
+  return { added:added + (n0 - u.versions.length), took:took, joined:joined, cur:cur };
+}
+function pullUnits(){
+  if(!cloudOn()) return Promise.resolve();
+  return sb("botaegi_kv?select=id,updated_at&id=like." + encodeURIComponent(UNIT_PRE + "*")).then(function(r){ return r.ok ? r.json() : []; })
+  .then(function(heads){
+    var need = [];
+    (heads || []).forEach(function(x){
+      var id = String(x.id).slice(UNIT_PRE.length); if(!msById(id)) return;
+      var u = TP.units[id];
+      if(u && u.sAt && Date.parse(u.sAt) === Date.parse(x.updated_at)) return;
+      if(tpOn() && TP.cur === id && Date.now() - tpTypedAt < 20000) return;   /* 지금 치고 있는 원고는 다음 차례에 */
+      need.push(x.id);
+    });
+    if(!need.length) return;
+    var chain = Promise.resolve(), got = [], i;
+    for(i = 0; i < need.length; i += 20) (function(k){
+      chain = chain.then(function(){ return sb("botaegi_kv?select=id,data,updated_at&id=in.(" + need.slice(k, k + 20).map(function(q){ return '"' + q + '"'; }).map(encodeURIComponent).join(",") + ")"); })
+        .then(function(r){ return r.ok ? r.json() : []; }).then(function(rs){ got = got.concat(rs || []); });
+    })(i);
+    return chain.then(function(){
+      var changed = false, joinedN = 0, tookCur = false;
+      got.forEach(function(x){
+        var m = msById(String(x.id).slice(UNIT_PRE.length)); if(!m || !x.data) return;
+        var r = mergeUnit(m, x.data, x.updated_at);
+        if(r.added || r.took || r.joined) changed = true;
+        if(r.joined) joinedN++;
+        if(r.cur && (r.took || r.joined || r.added)) tookCur = true;
+      });
+      save();
+      if(changed && tpOn()) tpRender();
+      if(joinedN) toast("다른 기기에서 따로 쓰던 글을 쓰는 칸 뒤에 이어 붙였습니다(원고 " + joinedN + "개)", 8000);
+      else if(tookCur) toast("다른 기기에서 쓰던 글 · 판본을 받았습니다", 4000);
+    });
+  }).catch(function(){});
+}
+
 var pulling = false;
 function cloudPull(loud){
   if(!cloudOn() || pulling){ return Promise.resolve(); }
   pulling = true;
   var fresh0 = virgin();   /* 자리표뿐인 저장소(처음 여는 브라우저) — 받기만 하고 곁의 요청도 건드리지 않는다 */
   /* 이 창의 첫 읽기 — 작품 목록을 올리기 전에 구름의 작품 목록을 받아 둔다(다른 저장소가 올린 부·장을 알아야 모르는 원고를 제자리에 넣는다) */
-  return fetchCloudWorks(worksSent === "").then(flush).then(function(){ return fresh0 ? null : applyReqs(); }).then(function(){
+  return fetchCloudWorks(worksSent === "").then(flush).then(function(){ return fresh0 ? null : applyReqs(); }).then(pullDays).then(function(){
     shareConf(); shareDays(); shareWorks(); shareSess(); shareNow();
     return Promise.all([importSess().then(dropDupRows), readNow(), loadTteo(), pullNotes(), readOjeon()]);
   }).then(function(){
-    return sb(TABLE + "?select=id,title,work_title,review,review_at,review_base,done_req,review_src");
+    return sb(TABLE + "?select=id,title,work_title,review,review_at,review_base,done_req,review_src,updated_at,unit_done");
   }).then(function(r){
     if(!r.ok) throw new Error(r.status + "");
     return r.json();
   }).then(function(rows){
     /* 손본 글이 붙은 줄은 구름의 본문도 읽는다 — 올린 때가 어긋나도 본문이 맥과 같으면 잃을 글이 없어 받기 위해(2026-11-02) */
-    var need = rows.filter(function(row){ return row.review != null; }).map(function(row){ return row.id; });
+    /* 기기 맞추기(2026년 12월 8일) — 올린 때가 내 syncAt과 다른 아는 원고도 본문을 읽는다(다른 기기가 고쳐 올린 글) */
+    var need = rows.filter(function(row){
+      if(row.review != null) return true;
+      var m0 = msById(row.id);
+      return canTake(m0, row);
+    }).map(function(row){ return row.id; });
     if(!need.length) return rows;
     return sb(TABLE + "?select=id,text&id=in.(" + need.map(encodeURIComponent).join(",") + ")")
       .then(function(r){ return r.ok ? r.json() : []; }, function(){ return []; })
@@ -3562,12 +3754,18 @@ function cloudPull(loud){
         return rows;
       });
   }).then(function(rows){
-    var got = 0, back = 0, doneN = 0, phoneN = 0, stale = 0, staleMs = null, staleSrc = null, emptyN = 0, emptyMs = null, autoN = 0, changed = false, orphans = [], strangers = [];
+    var devN = 0, got = 0, back = 0, doneN = 0, phoneN = 0, stale = 0, staleMs = null, staleSrc = null, emptyN = 0, emptyMs = null, autoN = 0, changed = false, orphans = [], strangers = [];
     rows.forEach(function(row){
       var m = S.mss.filter(function(x){ return x.id === row.id; })[0];
       /* 맥이 모르는 '이름 없는 작품' 줄 — 다른 브라우저가 남긴 자리표. 본문이 비었으면 내린다. 그 밖의 모르는 줄은 다른 저장소가 만든 원고 — 받는다(pullStrangers) */
       if(!m){ if(row.work_title === "이름 없는 작품" || row.title === "이름 없는 작품 · 1") orphans.push(row.id); else strangers.push(row.id); return; }
       if(m.folded){ cloudDrop(m.id); return; }   /* 합쳐서 접어 둔 조각 — 줄이 남아 있으면 내린다 */
+      /* 기기 맞추기 — 내가 고치지 않은 원고에 다른 기기의 새 본문이 있으면 받는다. 글이 같으면 올린 때만 맞춘다 */
+      if(row.text != null && canTake(m, row)){
+        if(normal(row.text) === normal(m.text || "")){ m.syncAt = row.updated_at; changed = true; }
+        else if(takeOther(m, row)){ devN++; changed = true; }
+      }
+      if(!m.dirty && row.unit_done && !m.finishedAt){ m.finishedAt = Date.parse(row.updated_at) || Date.now(); m.finalChars = len(m.text); syncMergedDone(m); doneN++; changed = true; }
       takeReview(m, row);
       /* 아이폰에서 누른 '원고 완성' — 함께 온 글을 먼저 받은 뒤에 표시한다 */
       if(row.done_req){
@@ -3612,6 +3810,8 @@ function cloudPull(loud){
     dropOrphanStubs(orphans);
     pullStrangers(strangers);
     if(changed){ save(); renderHead(); renderWrite(true); renderList(); flush(); }
+    if(devN){ tpRefresh(); if(typeof jhRender === "function" && document.getElementById("jh").classList.contains("on")) jhRender(); toast("다른 기기에서 고친 원고 " + devN + "개를 받았습니다", 5000); }
+    if(!fresh0) pullUnits().then(function(){ return shareUnits(); });
     if(emptyN) toast("'" + emptyMs.title + "'에 아이폰에서 빈 글이 왔지만 본문을 비우지 않았습니다", 5000);
     else if(stale) lostNote(staleMs, staleSrc);
     else if(back || doneN) toast((back ? "원고 " + back + "개를 받았습니다" + (phoneN ? " (아이폰에서 고친 것 " + phoneN + "개)" : "") : "") + (back && doneN ? " · " : "") + (doneN ? "원고 " + doneN + "개를 완성으로 표시했습니다" : "") + (autoN ? " · 고친 문단의 의견 " + autoN + "개를 마쳤습니다" : ""), autoN ? 5000 : undefined);
@@ -7554,15 +7754,18 @@ function tpOpen(id){
 function tpShow(){
   var m = tpMs(), u = tpUnit(m);
   tpTake(m);
-  tpEl.input.value = u.draft || "";
+  tpEl.input.value = u.draft || ""; tpInFor = m.id;
   save();
   tpRender(); tpPad();
   tpEl.input.focus(); tpRenderMirror(); tpFollowCaret();
 }
 /* 다른 데서 원고가 바뀌었을 때(수파베이스에서 받음 등) — 탭이 열려 있으면 왼쪽을 따라잡는다 */
 function tpRefresh(){ if(!tpOn()) return; if(tpTake(tpMs())){ save(); tpRender(); } }
+/* 2026년 12월 8일: 글 칸에 그 원고의 쓰던 글이 실려 있을 때만 챙긴다(tpInFor). 400자 탭을 한 번도 열지 않은 채로는 글 칸이 비어 있어,
+   다른 기기에서 받은 쓰던 글을 빈 칸으로 덮을 수 있었다 */
+var tpInFor = null;
 function tpStash(){
-  if(!TP.cur) return;
+  if(!TP.cur || tpInFor !== TP.cur) return;
   var u = TP.units[TP.cur]; if(!u) return;
   var v = tpEl.input.value;
   if(u.fix && !v.trim() && u.fixText) v = u.fixText;
@@ -7679,13 +7882,13 @@ function tpRenderStrip(){
     (function(i){
       var b = document.createElement("button"); b.type = "button";
       b.textContent = String(i+1); if(i === ci) b.className = "on";
-      b.title = (i+1) + "번째 판본" + (v[i].from === "gyo" ? " · 교열에서 온 글" : "");
+      b.title = (i+1) + "번째 판본" + (v[i].from === "gyo" ? " · 교열에서 온 글" : v[i].from === "dev" ? " · 다른 기기에서 따로 고친 글" : "");
       b.onclick = function(){ tpViewIdx = (i === v.length-1) ? null : i; tpRenderPrev(); tpRenderStrip(); };
       tpEl.nums.appendChild(b);
     })(i);
   }
   var x = v[ci], n = len(x.text);
-  tpEl.when.textContent = fmt(n) + "자 · " + mae(n) + "매 · " + whenText(x.at) + (x.from === "gyo" ? " · 교열에서" : "");
+  tpEl.when.textContent = fmt(n) + "자 · " + mae(n) + "매 · " + whenText(x.at) + (x.from === "gyo" ? " · 교열에서" : x.from === "dev" ? " · 다른 기기에서" : "");
   if(tpIsPiece(n)){ var mk = document.createElement("span"); mk.className = "mark"; mk.textContent = "한 편"; tpEl.strip.insertBefore(mk, tpEl.when); }
   tpEl.nums.scrollLeft = tpEl.nums.scrollWidth;
 }
@@ -7732,7 +7935,7 @@ function tpRenderVers(){
     var d = document.createElement("article"); d.className = "tver";
     var h = document.createElement("button"); h.type = "button"; h.className = "head";
     h.innerHTML = '<span class="no">' + i + '번째</span><span>' + fmt(len(x.text)) + '자</span><span>' + whenText(x.at) + '</span>'
-                + (x.from === "gyo" ? '<span class="from">교열에서</span>' : '') + (tpIsPiece(len(x.text)) ? '<span class="pc">한 편</span>' : '');
+                + (x.from === "gyo" ? '<span class="from">교열에서</span>' : x.from === "dev" ? '<span class="from">다른 기기에서</span>' : '') + (tpIsPiece(len(x.text)) ? '<span class="pc">한 편</span>' : '');
     var pk = document.createElement("span"); pk.className = "peek"; pk.textContent = x.text.replace(/\s+/g, " ").trim(); h.appendChild(pk);
     h.onclick = function(){ d.classList.toggle("open"); };
     var b = document.createElement("div"); b.className = "body"; b.textContent = x.text;
@@ -7745,6 +7948,7 @@ function tpRenderVers(){
     b2.onclick = function(){
       if(!confirm(i + "번째 판본을 지웁니다. 교열의 원고는 그대로 둡니다.")) return;
       u.versions = u.versions.filter(function(y){ return y.id !== x.id; });
+      (u.vGone = u.vGone || {})[x.id] = Date.now();   /* 다른 기기에서 되살아나지 않게(기기 맞추기) */
       tpViewIdx = null; save(); tpRender();
     };
     a.appendChild(b1); a.appendChild(b0); a.appendChild(b2);
@@ -7755,6 +7959,7 @@ function tpRenderVers(){
   var sb0 = document.createElement("button"); sb0.type = "button"; sb0.textContent = "이 원고의 판본 모두 지우기";
   sb0.onclick = function(){
     if(!confirm("'" + m.title + "'의 판본 " + v.length + "개를 모두 지웁니다. 교열의 원고는 그대로 둡니다.\n되돌릴 수 없습니다.")) return;
+    u.vGone = u.vGone || {}; u.versions.forEach(function(y){ u.vGone[y.id] = Date.now(); });
     u.versions = []; delete u.cut; tpViewIdx = null; save(); tpRender(); toast("판본을 비웠습니다 · 교열의 글이 다시 첫 판본으로 들어옵니다");
     tpTake(m); save(); tpRender();
   };
@@ -8204,6 +8409,12 @@ $("#tpImpFile").addEventListener("change", function(){
   r.readAsText(f);
 });
 window.addEventListener("beforeunload", function(){ tpStash(); });
+tpEl.input.addEventListener("input", function(){ tpTypedAt = Date.now(); });
+/* 창을 가리거나 떠날 때도 올린다(기기 맞추기) — 쓰고 바로 다른 기기로 옮겨 가도 빠지지 않게. 다른 창이 그 사이 저장했으면(이 창이 묵은 것) 올리지 않는다 */
+document.addEventListener("visibilitychange", function(){
+  if(document.visibilityState !== "hidden" || frozen || othersWrote()) return;
+  tpStash(); save(); flush(); shareUnits(true); shareDays();
+});
 /* 오프라인 — 같은 폴더의 taiping-sw.js 가 페이지와 글꼴을 간직한다(웹 주소로 열었을 때만) */
 if("serviceWorker" in navigator && /^https?:$/.test(location.protocol)){
   navigator.serviceWorker.register("taiping-sw.js", { scope:"./taiping" }).catch(function(){});
@@ -8231,6 +8442,15 @@ restore(); tick(); setInterval(tick, 250);
 tpAlive(); setInterval(tpAlive, 2000);
 window.addEventListener("pagehide", tpAliveEnd);
 window.addEventListener("storage", function(e){ if(e.key === TP_HAND && e.newValue) tpTakeHand(e.newValue); });
+/* 기기 맞추기를 처음 켜는 판 — 그 전에 이 기기의 저장소 전체를 파일로 한 번 내려받는다(무슨 일이 생기면 되돌릴 사본). 기기마다 한 번 */
+(function(){
+  try{
+    if(localStorage.getItem("taiping-snap") === "1208") return;
+    var raw = localStorage.getItem(KEY);
+    if(raw && !virgin()){ downloadText("타이핑_저장소_기기맞추기전", raw); toast("기기 맞추기를 켜기 전에 이 기기의 타이핑 저장소를 파일로 내려받았습니다 — 내려받기 폴더에 두세요", 12000); }
+    localStorage.setItem("taiping-snap", "1208");
+  }catch(e){}
+})();
 var hashDone = tpHashOpen(false);
 cloudPull().then(function(){ if(!hashDone) tpHashOpen(true); });
 window.addEventListener("hashchange", function(){
