@@ -4908,6 +4908,8 @@ function finishWork(w){
   }
   save(); shareWorks(); renderHead(); renderWrite(); renderList();
   toast((sd ? "글을 완성했습니다 · 초고도 닫았습니다 · " : "작품을 완성했습니다 · ") + fmt(n) + "자 · " + mae(n) + "매");
+  /* 완성한 원고는 writerKYS의 wongo 폴더에(2026년 12월 8일) — 본문을 비울지 묻기 전에 보낸다 */
+  if(us.some(function(m){ return m.text.trim(); })) wongoSave(w, true);
   /* 작품을 마치면 본문이 필요 없다 — 한 번 더 묻는다. 두었다가 원고 탭에서 비울 수도 있다 */
   if(us.some(function(m){ return m.text.trim(); })){
     setTimeout(function(){
@@ -4948,6 +4950,44 @@ function downloadText(name, text){
   a.href = url; a.download = name + "-" + d.getFullYear() + z2(d.getMonth()+1) + z2(d.getDate()) + ".txt";
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
+}
+/* ---------- 완성한 원고를 writerKYS의 wongo 폴더에 — 글감통 서버(맥)의 /api/wongo (2026년 12월 8일) ----------
+   작품 완성 때 저절로, 원고 탭의 'wongo에 저장'으로 언제든. 플레인 텍스트 하나(작품 이름_날짜.txt).
+   서버에 닿지 못하면(아이패드 · 서버가 꺼진 맥) 전처럼 파일로 내려받는다. 주소는 다리와 같은 법(jeongri.conf의 mbBase → localhost) */
+var WONGO_ALT = "https://localhost:8791";
+function wongoBases(){ var b = "http://localhost:8790"; try{ var c = JSON.parse(localStorage.getItem("jeongri.conf") || "null"); if(c && c.mbBase) b = String(c.mbBase); }catch(e){} b = b.replace(/\/+$/, ""); return b === WONGO_ALT ? [b] : [b, WONGO_ALT]; }
+/* 원고들을 차례대로 잇는다 — 장으로 합친 원고에만 장 이름 한 줄, 그 밖에는 글만 */
+function wongoText(w){
+  return unitsOf(w).filter(function(m){ return m.text.trim(); }).map(function(m){
+    var c = m.merged === "ch" ? chById(w, m.chId) : null;
+    return (c ? chLabel(w, c) + "\n\n" : "") + m.text.replace(/\s+$/, "");
+  }).join("\n\n");
+}
+function wongoPost(body){
+  var bases = wongoBases(), i = 0, last = null;
+  function one(){
+    if(i >= bases.length) return Promise.reject(last || new Error("글감통 서버에 닿지 못했습니다"));
+    var base = bases[i++];
+    return fetch(base + "/api/wongo", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body) })
+      .then(function(r){ return r.json().catch(function(){ return null; }).then(function(j){
+        if(!r.ok || !j || !j.ok){ var e = new Error((j && j.error) || ("글감통 서버가 " + r.status + "로 답했습니다")); e.answered = true; throw e; }
+        return j; }); })
+      .catch(function(e){ last = e; if(e && e.answered) throw e; return one(); });
+  }
+  return one();
+}
+function wongoSave(w, quiet){
+  var text = wongoText(w), title = nmT(w.title);
+  if(!text.trim()){ if(!quiet) toast("저장할 본문이 없습니다"); return; }
+  wongoPost({ title:title, text:text }).then(function(j){
+    w.wongo = { at:Date.now(), file:j.file };
+    save(); renderList();
+    toast("wongo 폴더에 저장했습니다 · " + j.file, 5000);
+  }).catch(function(e){
+    if(e && e.answered){ toast("wongo에 저장하지 못했습니다 — " + e.message, 6000); return; }
+    downloadText(title, text);
+    toast("글감통 서버(맥)에 닿지 못해 파일로 내려받았습니다 · wongo 폴더에는 들어가지 않았습니다", 7000);
+  });
 }
 function clearWorkText(w, asked){
   var us = unitsOf(w).filter(function(m){ return m.text.trim(); });
@@ -5624,12 +5664,14 @@ function renderList(){
         var isD = !isRevision(w) && normKind(w.kind) === "초고", sB = isD ? sibOf(w, "본고", true) : null;
         if(isD && !sB) act("새 초고 열기", function(){ openBon(w); });
         if(!sB) act(isRevision(w) ? "작품 완성" : kindName(normKind(w.kind)) + " 완성", function(){ finishWork(w); });
+        if(us.some(function(m){ return m.text.trim(); })) act("wongo에 저장", function(){ wongoSave(w); });
         act("작품 지우기", function(){ deleteWork(w); });
       }
     }else{
       /* 완성한 작품의 개정 — 프린트해서 고치는 회차 */
       if(curRev(w)){ act("쪽수 적기", function(){ putPages(w); }); act(revLabel(curRev(w)) + " 마침", function(){ finishRev(w); }); }
       else act(lastRev(w) ? "개정 " + (lastRev(w).no + 1) + "차 시작" : "개정 시작", function(){ startRev(w); });
+      if(us.some(function(m){ return m.text.trim(); })) act("wongo에 저장", function(){ wongoSave(w); });
       if(us.some(function(m){ return m.text.trim(); })) act("본문 비우기", function(){ clearWorkText(w); });
       act("완성 취소", function(){
         var cl = us.some(function(m){ return m.cleared; });
