@@ -185,6 +185,12 @@ select#dateJump{font-size:12.5px;color:var(--ink-soft);background:transparent;bo
 #annBox .btns button{padding:7px 16px;border-radius:2px}
 #annBox .btns .save{background:var(--seal);color:#fff}
 #annBox .btns .cancel{color:var(--ink-soft);margin-right:6px}
+#annBox .btns .dari{background:var(--deep);color:#fff;margin-left:6px}
+#annBox .btns{white-space:nowrap}
+.entryBody .note .ndari{font-size:11.5px;color:var(--deep);margin-left:6px;border-bottom:1px dotted var(--deep)}
+.entryBody .note .ndari.sent{color:var(--faint);border-bottom:none}
+.entryBody .note .ndel,.entryBody .note .ndari,.entryBody .note .ndate{white-space:nowrap}
+@media (max-width:520px){ #annBox .row{flex-wrap:wrap;gap:10px} #annBox .row .today{flex:1 0 100%} #annBox .row .btns{margin-left:auto} }
 
 /* ── 오늘의 일정 (날짜 아래) ── */
 .agenda{margin:-8px 0 26px}
@@ -513,14 +519,14 @@ pre.sql{background:var(--paper-2);border:1px solid var(--line);padding:12px;font
   <section data-v="set" class="set" id="setHost"></section>
 </main>
 
-<div id="annPop"><button id="annPopBtn">붉은 주석 달기</button></div>
+<div id="annPop"><button id="annPopBtn">주석 달기</button></div>
 <div id="annBox" role="dialog" aria-modal="true">
   <div class="card">
     <div class="quoted" id="annQuoted"></div>
     <textarea id="annText" placeholder="그때의 문장에게, 지금의 내가."></textarea>
     <div class="row">
       <span class="today" id="annToday"></span>
-      <span class="btns"><button class="cancel" id="annCancel">취소</button><button class="save" id="annSave">주석 저장</button></span>
+      <span class="btns"><button class="cancel" id="annCancel">취소</button><button class="save" id="annSave">주석 저장</button><button class="dari" id="annDari" title="주석을 저장하고, 고른 본문과 주석을 다리의 인박스로 보냅니다">다리로</button></span>
     </div>
   </div>
 </div>
@@ -1247,18 +1253,23 @@ function renderEntry(host,k){
     if(a.start>pos) put(text.slice(pos,a.start));
     const an=document.createElement('span'); an.className='anchor'; an.textContent=text.slice(a.start,a.end); body.appendChild(an);
     const note=document.createElement('span'); note.className='note'; note.contentEditable='false';
+    annPaint(a, an, note);
     const nd=document.createElement('span'); nd.className='ndate'; nd.textContent=' 〔'+a.date+'〕 '; note.appendChild(nd);
     note.appendChild(document.createTextNode(a.note+' '));
     const del=document.createElement('button'); del.className='ndel'; del.textContent='지움';
     del.onclick=ev=>{ ev.stopPropagation(); if(confirm('이 주석을 지울까요?')){ e.annotations=e.annotations.filter(x=>x.id!==a.id); touchEntry(k); renderDirect(k); } };
-    note.appendChild(del); body.appendChild(note);
+    note.appendChild(del);
+    /* 다리로(12월 8일) — 모닝 앱의 지난 페이지와 같다. 보낸 주석은 「다리로 보냄」 */
+    if(a.dari){ const sent=document.createElement('span'); sent.className='ndari sent'; sent.textContent='다리로 보냄'; note.appendChild(sent); }
+    else{ const dr=document.createElement('button'); dr.className='ndari'; dr.textContent='다리로'; dr.onclick=ev=>{ ev.stopPropagation(); sendDari(k,a.id); }; note.appendChild(dr); }
+    body.appendChild(note);
     pos=Math.max(pos,a.end);
   });
   if(pos<text.length) put(text.slice(pos));
   host.appendChild(body);
   body.addEventListener('mouseup',()=>maybePop(body));
   body.addEventListener('touchend',()=>setTimeout(()=>maybePop(body),10));
-  $('archMeta').textContent=(e.words||countWords(text))+'단어 · 주석 '+(e.annotations||[]).length+'개 · 본문은 고칠 수 없고, 붉은 주석만 덧붙일 수 있습니다. 문장을 골라 보세요.';
+  $('archMeta').textContent=(e.words||countWords(text))+'단어 · 주석 '+(e.annotations||[]).length+'개 · 본문은 고칠 수 없고, 주석만 덧붙일 수 있습니다. 문장을 골라 보세요.';
 }
 $('navOlder').onclick=()=>{ agoN++; renderClose(); };
 $('navNewer').onclick=()=>{ if(agoN>1){ agoN--; renderClose(); } };
@@ -1305,15 +1316,57 @@ $('annPopBtn').onclick=()=>{
 };
 $('annCancel').onclick=()=>$('annBox').classList.remove('show');
 $('annBox').addEventListener('mousedown',e=>{ if(e.target===$('annBox')) $('annBox').classList.remove('show'); });
-$('annSave').onclick=()=>{
+/* 주석의 색 (2026년 12월 8일, 작가가 정함) — 주석을 달 때 짙은 색 여덟 가운데 하나를 뽑아 주석에 적는다(a.c, '#rrggbb').
+   종이 바탕에서 또렷이 읽히는 색만 둔다. 그 날의 마지막 주석과 같은 색은 피한다. 색이 없는 옛 주석은 전처럼 붉다.
+   시작의 리뷰(sijak.html)에 같은 목록 · 같은 함수가 있다 — 고칠 때는 함께 고친다 */
+const ANN_COLORS = ["#A93A2B","#2F5D8A","#2E6B4A","#7A3E8C","#7A4A21","#1F6F78","#8A2F5B","#4A4F9A"];
+function annPick(list){
+  const last = (list||[]).length ? String(list[list.length-1].c||ANN_COLORS[0]).toUpperCase() : "";
+  const pool = ANN_COLORS.filter(c => c.toUpperCase() !== last);
+  return pool[Math.floor(Math.random()*pool.length)];
+}
+function annPaint(a, anchor, note){
+  const c = /^#[0-9a-f]{6}$/i.test(String(a.c||"")) ? a.c : "";
+  if(!c) return;
+  if(anchor){ anchor.style.borderBottomColor = c; anchor.style.background = "color-mix(in srgb, "+c+" 13%, transparent)"; }
+  if(note) note.style.color = c;
+}
+function saveAnn(toDari){
   if(!pendingSel) return;
   const note=$('annText').value.trim(); if(!note){ $('annText').focus(); return; }
   const k=pendingSel.key, e=MP.entries[k];
-  (e.annotations=e.annotations||[]).push({id:Date.now()+'-'+Math.random().toString(36).slice(2,7),start:pendingSel.start,end:pendingSel.end,note,date:fmtShort(new Date())});
+  const ann={id:Date.now()+'-'+Math.random().toString(36).slice(2,7),start:pendingSel.start,end:pendingSel.end,note,date:fmtShort(new Date()),c:annPick(e.annotations)};
+  (e.annotations=e.annotations||[]).push(ann);
   touchEntry(k);
   $('annBox').classList.remove('show');
-  renderDirect(k); toast('붉은 주석을 남겼습니다'); pendingSel=null;
-};
+  renderDirect(k); toast('주석을 남겼습니다'); pendingSel=null;
+  if(toDari) sendDari(k, ann.id);
+}
+$('annSave').onclick=()=>saveAnn(false);
+$('annDari').onclick=()=>saveAnn(true);
+/* ── 다리로 (2026년 12월 8일, 작가가 정함) — 모닝 앱(morning.html의 sendDari)과 같은 길이다.
+   방점의 쪽지 표 bangjeom_act에 kind 'pick' 한 줄: target 'mp'+주석 id, text {at, on:1, t:"본문\n\n— 주석", mp:일지의 날}.
+   다리가 열릴 때 가져간다(dari.html의 pullHaru). 보낸 주석에는 dari(보낸 때)를 적는다 — 모닝에서도 「다리로 보냄」으로 보인다 */
+let dariBusy=false;
+async function sendDari(k, id){
+  if(dariBusy) return false;
+  const e=MP.entries[k], a=e&&(e.annotations||[]).find(x=>x.id===id);
+  if(!a||a.dari) return false;
+  if(!bjOn()){ toast('연결이 없어 다리로 보내지 못했습니다'); return false; }
+  dariBusy=true;
+  try{
+    const t=e.text.slice(a.start,a.end).trim()+'\n\n— '+a.note;
+    await rest(bjProj(),'bangjeom_act',{method:'POST',headers:{Prefer:'return=minimal'},
+      body:JSON.stringify({list:bjList(),kind:'pick',target:'mp'+a.id,text:JSON.stringify({at:Date.now(),on:1,t,mp:k}),device:'sijak-'+myDevice()})});
+  }catch(er){ dariBusy=false; toast('다리로 보내지 못했습니다 · 주석 옆의 「다리로」로 다시 보낼 수 있습니다'); return false; }
+  dariBusy=false;
+  const cur=(MP.entries[k].annotations||[]).find(x=>x.id===id);
+  if(cur){ cur.dari=new Date().toISOString(); touchEntry(k); }
+  if(curKey===k && view==='close') renderDirect(k);
+  toast('다리로 보냈습니다');
+  return true;
+}
+
 
 /* ═════════ 달력 — 일정을 적고, 오늘 화면에 매일 일정과 다가오는 일정을 보인다 ═════════
    일정 하나 = cal_events 한 줄. data: { id, title, date, time, place, memo,

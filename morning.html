@@ -154,7 +154,7 @@ select#dateJump{
 }
 .entryBody .note .ndate{
   font-family:var(--sans);font-size:11px;letter-spacing:.05em;
-  color:var(--vermilion);opacity:.75;
+  color:inherit;opacity:.75;
 }
 .entryBody .note .ndel{
   font-family:var(--sans);font-size:11px;color:var(--muted);
@@ -343,7 +343,7 @@ textarea#editor[readonly]{color:var(--ink-soft)}
 </div>
 
 <div id="pickPop"><button id="pickPopBtn">다리로</button></div>
-<div id="annPop"><button id="annPopBtn">붉은 주석 달기</button></div>
+<div id="annPop"><button id="annPopBtn">주석 달기</button></div>
 
 <div id="annBox" role="dialog" aria-modal="true">
   <div class="card">
@@ -1000,12 +1000,13 @@ function renderEntry(host, k, e){
   };
   anns.forEach(a=>{
     if(a.start > pos) put(text.slice(pos, a.start));
-    add(text.slice(a.start, a.end), piece => { const anchor = document.createElement("span"); anchor.className = "anchor"; anchor.textContent = piece; return anchor; });
+    add(text.slice(a.start, a.end), piece => { const anchor = document.createElement("span"); anchor.className = "anchor"; anchor.textContent = piece; annPaint(a, anchor, null); return anchor; });
     if (!para.firstChild && para.previousSibling) para = para.previousSibling;   /* 고른 글이 줄 끝에서 끝났으면 주석은 그 문단에 */
 
     const note = document.createElement("span");
     note.className = "note";
     note.contentEditable = "false";
+    annPaint(a, null, note);
     const nd = document.createElement("span");
     nd.className = "ndate";
     nd.textContent = " 〔"+a.date+"〕 ";
@@ -1037,7 +1038,7 @@ function renderEntry(host, k, e){
   body.addEventListener("mouseup", ()=>maybeShowPop(body));
   body.addEventListener("touchend", ()=>setTimeout(()=>maybeShowPop(body),10));
   const w = e.words != null ? e.words : countWords(e.text);
-  $("archMeta").textContent = w+"단어 · 주석 "+(e.annotations||[]).length+"개 · 본문은 고칠 수 없고, 붉은 주석만 덧붙일 수 있습니다. 문장을 골라 보세요.";
+  $("archMeta").textContent = w+"단어 · 주석 "+(e.annotations||[]).length+"개 · 본문은 고칠 수 없고, 주석만 덧붙일 수 있습니다. 문장을 골라 보세요.";
 }
 /* 손가락으로 고를 때: 고른 범위가 바뀌고 잠시 뒤에 단추를 띄운다 */
 let selT;
@@ -1142,6 +1143,21 @@ $("annPopBtn").onclick = ()=>{
 };
 $("annCancel").onclick = ()=>$("annBox").classList.remove("show");
 $("annBox").addEventListener("mousedown", e=>{ if(e.target===$("annBox")) $("annBox").classList.remove("show"); });
+/* 주석의 색 (2026년 12월 8일, 작가가 정함) — 주석을 달 때 짙은 색 여덟 가운데 하나를 뽑아 주석에 적는다(a.c, '#rrggbb').
+   종이 바탕에서 또렷이 읽히는 색만 둔다. 그 날의 마지막 주석과 같은 색은 피한다. 색이 없는 옛 주석은 전처럼 붉다.
+   시작의 리뷰(sijak.html)에 같은 목록 · 같은 함수가 있다 — 고칠 때는 함께 고친다 */
+const ANN_COLORS = ["#A93A2B","#2F5D8A","#2E6B4A","#7A3E8C","#7A4A21","#1F6F78","#8A2F5B","#4A4F9A"];
+function annPick(list){
+  const last = (list||[]).length ? String(list[list.length-1].c||ANN_COLORS[0]).toUpperCase() : "";
+  const pool = ANN_COLORS.filter(c => c.toUpperCase() !== last);
+  return pool[Math.floor(Math.random()*pool.length)];
+}
+function annPaint(a, anchor, note){
+  const c = /^#[0-9a-f]{6}$/i.test(String(a.c||"")) ? a.c : "";
+  if(!c) return;
+  if(anchor){ anchor.style.borderBottomColor = c; anchor.style.background = "color-mix(in srgb, "+c+" 13%, transparent)"; }
+  if(note) note.style.color = c;
+}
 async function saveAnn(toDari){
   if(!pendingSel) return;
   const note = $("annText").value.trim();
@@ -1149,7 +1165,7 @@ async function saveAnn(toDari){
   const p = pendingSel;
   const ann = { id: Date.now()+"-"+Math.random().toString(36).slice(2,7), start:p.start, end:p.end, note, date: fmtShort(new Date()) };
   /* 그 사이 다른 기기에서 같은 자리에 주석을 달았으면 겹치게 두지 않는다 */
-  const ok = await changeAnn(p.key, list => list.some(a => p.start < a.end && p.end > a.start) ? list : list.concat([ann]), "붉은 주석을 남겼습니다");
+  const ok = await changeAnn(p.key, list => list.some(a => p.start < a.end && p.end > a.start) ? list : list.concat([Object.assign(ann, { c: annPick(list) })]), "주석을 남겼습니다");
   if (!ok) return;
   $("annBox").classList.remove("show"); pendingSel = null;
   if (toDari && (cache[p.key].annotations||[]).some(a => a.id === ann.id)) await sendDari(p.key, ann);
