@@ -448,13 +448,34 @@ function ctx(){
   d.work = it ? it.key : '';
   return { kind:'write', list: L, it, key: d.work, name: d.work, stage: nm((S.W[d.work] || {}).genre) };   // 글쓰기 표의 그 칸에는 작품의 종류(장편…)
 }
+/* 주소 #일=<방점 일 id>(2026년 12월 9일) — 마당의 오늘 칸 · 「오늘」 앱에서 고른 일을 누르면 이 주소로 열린다. 그 일의 작품(글쓰기)이나 할일 갈래를 골라 둔다.
+   표가 돌고 있으면 바꾸지 않는다. 방점 목록을 아직 못 받았으면 받은 뒤에(pullBj) 한 번 더 본다 */
+let wantTid = '';
+function takeHash(){
+  let id = ''; try{ const m = /(?:^|&)일=([^&]+)/.exec(decodeURIComponent(String(location.hash || '').replace(/^#/, ''))); if (m) id = m[1]; }catch(e){}
+  if (!id) return;
+  try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){}
+  wantTid = id; applyWant(false);
+}
+function applyWant(last){
+  if (!wantTid) return;
+  const T = bjTasks(), t = T && T.find(x => x && String(x.id) === wantTid);
+  if (!t){ if (last) wantTid = ''; return; }
+  wantTid = '';
+  if (S.cur){ toast('표가 돌고 있어 지금 일을 그대로 둡니다.'); return; }
+  const d = sel();
+  if (WRITE[t.kind]){ d.tab = 'write'; d.main = 'write'; d.work = nm(t.ref && nm(t.ref.name) ? t.ref.name : t.text); }
+  else if (TODO[t.kind]){ d.tab = 'todo'; d.main = 'todo'; d.sub = t.kind; d.pick[t.kind] = ledgerOf(t.kind, nm(t.text)); }
+  else return;
+  store(); draw();
+}
 async function pullBj(){
   const c = conf(); if (!c || !c.list) return;
   try{
     const r = await fetch(c.url + '/rest/v1/bangjeom?id=eq.' + enc(c.list) + '&select=data', { headers:{ apikey:c.key, Authorization:'Bearer ' + c.key } });
     if (!r.ok) return;
     const j = await r.json(), d = j && j[0] && j[0].data;
-    if (d && Array.isArray(d.tasks)){ REMOTE = d; if (!typing()) draw(); }
+    if (d && Array.isArray(d.tasks)){ REMOTE = d; if (!typing()) draw(); applyWant(true); }
   }catch(e){ /* 연결이 없으면 이 기기의 방점 그대로 */ }
 }
 
@@ -949,6 +970,8 @@ window.addEventListener('storage', e => { if (e.key === KEY){ load(); if (!typin
 
 setInputs();
 draw();
+window.addEventListener('hashchange', takeHash);
+takeHash();
 pullBj();
 sync();
 </script>

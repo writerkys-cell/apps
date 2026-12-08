@@ -158,6 +158,11 @@ header .day{margin-left:auto;margin-right:4px;font-family:"Gowun Batang",serif;c
 .sai li label{display:grid;grid-template-columns:20px 1fr;gap:8px;align-items:start;padding:3px 0;cursor:pointer}
 .sai li input{width:17px;height:17px;margin:5px 0 0;accent-color:#1d2a47;cursor:pointer}
 .sai li .tt{font-family:"Nanum Pen Script",cursive;font-size:23px;line-height:1.13;word-break:keep-all;overflow-wrap:anywhere}
+.sai li.ap .lk{display:grid;grid-template-columns:20px 1fr;gap:8px;align-items:start;padding:3px 0;border-radius:4px}   /* 다른 앱의 일(2026-12-09): 체크 칸 자리에 화살표, 누르면 그 앱 */
+.sai li.ap .ar{font-style:normal;font-family:"Gowun Dodum",sans-serif;font-size:14px;line-height:27px;text-align:center;color:#1d2a47}
+.sai li.ap a.lk:hover .tt{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
+.sai li.ap a.lk:focus-visible{outline:3px solid #2a4a86;outline-offset:1px}
+.sai li.ap .wh{font-style:normal;font-family:"Gowun Dodum",sans-serif;font-size:11px;color:#6f7885;border:1px solid #b9c4d2;border-radius:8px;padding:0 5px;margin-left:6px;white-space:nowrap;vertical-align:3px;text-decoration:none;display:inline-block}
 .sai li.on .tt{text-decoration:line-through;text-decoration-color:#1d2a47;color:#8b9099}
 .sai li.on + li:not(.on),.sai li:not(.on) + li.on{border-top:1px dashed #b9c4d2;margin-top:4px;padding-top:4px}   /* 남은 일과 한 일 사이 */
 .sai .ms{margin:4px 0 0;font-family:"Nanum Pen Script",cursive;font-size:19px;line-height:1.2;color:#6f7885;min-height:1em}
@@ -789,14 +794,25 @@ function saiRepDue(t, k){
   if (r.type === 'days') return !t.repLast || Math.round((day(k) - day(t.repLast)) / 86400000) >= (+r.n || 1);
   return true;
 }
+/* 「오늘」에서 고른 다른 앱의 일(2026년 12월 9일, 작가가 정함) — 오늘 앱(sai.html)의 APPS · appOf와 같게. 바꾸면 함께.
+   체크 칸이 없다: 누르면 그 앱이 그 일을 고른 채 열리고(티켓 · 대출증 #일=<id>, 노트 #프리=<id>), 끝내기는 거기서. 거기서 오늘 끝낸 일은 줄 그은 채 남는다 */
+const SAI_APPS = { ticket:{ lab:'티켓', file:'ticket.html', key:'일' }, daechul:{ lab:'대출증', file:'daechul.html', key:'일' }, note:{ lab:'노트', file:'note.html', key:'프리' } };
+const SAI_PAID = { write:1, bon:1, gae:1, rev:1, lecture:1, etc:1 };
+const saiApp = t => { const k = (t && t.kind) || ''; return !t || t.rep ? '' : SAI_PAID[k] ? 'ticket' : k === 'read' ? 'daechul' : k === 'free' ? 'note' : ''; };
 function saiRows(){
   const { T } = amTasks(); if (!T) return null;
   const today = keyOf(new Date()), hl = saiPicks().hl, open = [], done = [];
   Object.keys(SAIS.prev).forEach(id => { if (SAIS.prev[id].day !== today){ delete SAIS.prev[id]; lsSet(SAI_KEY, SAIS); } });
   T.forEach(t => {
     if (!t || t.echo || t.gam || t.hold || t.fresh) return;
-    if (t.rep ? AM.some(a => a.re.test(String(t.text || ''))) : t.kind) return;      // 사이의 일만: 태그 없는 할일과 반복 일(기본 루틴 여섯은 빼고)
+    const app = saiApp(t);                                                           // 티켓 · 대출증 · 노트의 일(2026년 12월 9일) — 체크 칸 없이, 누르면 그 앱
+    if (t.rep ? AM.some(a => a.re.test(String(t.text || ''))) : (t.kind && !app)) return;      // 태그 없는 할일과 반복 일(기본 루틴 여섯은 빼고) + 세 앱의 일
     const id = String(t.id);
+    if (app){
+      if (t.done){ if (t.doneAt && keyOf(new Date(t.doneAt)) === today) done.push({ t, app, at: Date.parse(t.doneAt) || 0 }); }
+      else if (hl[id]) open.push({ t, app });
+      return;
+    }
     const theirs = t.rep ? t.repLast === today : !!(t.done && t.doneAt && keyOf(new Date(t.doneAt)) === today);   // 방점이 오늘 끝낸 것으로 안다(어디서 끝냈든)
     let m = SAIS.mark[id]; if (m && (m.day !== today || m.on === theirs)){ delete SAIS.mark[id]; m = null; lsSet(SAI_KEY, SAIS); }   // 방점이 받았거나 날이 지났다
     const isDone = m ? m.on : theirs;
@@ -804,11 +820,13 @@ function saiRows(){
     else if (hl[id] && (m || (t.rep ? saiRepDue(t, today) : !t.done))) open.push({ t });
   });
   done.sort((a, b) => a.at - b.at);                                                  // 한 일은 아래에, 한 차례대로
-  return open.map(x => ({ t: x.t, on: false })).concat(done.map(x => ({ t: x.t, on: true })));
+  return open.map(x => ({ t: x.t, on: false, app: x.app || '' })).concat(done.map(x => ({ t: x.t, on: true, app: x.app || '' })));
 }
 function drawSai(){
   const R = saiRows(), ul = $('#saiList');
-  ul.innerHTML = (R || []).map(({ t, on }) => `<li data-id="${esc(String(t.id))}"${on ? ' class="on"' : ''}><label><input type="checkbox"${on ? ' checked' : ''}><span class="tt">${esc(String(t.text || '').trim())}</span></label></li>`).join('');
+  ul.innerHTML = (R || []).map(({ t, on, app }) => app
+    ? `<li data-id="${esc(String(t.id))}" class="ap${on ? ' on' : ''}">${on ? '<span class="lk">' : `<a class="lk" href="${SAI_APPS[app].file}#${encodeURIComponent(SAI_APPS[app].key)}=${encodeURIComponent(String(t.id))}" data-app="${app}" title="누르면 ${SAI_APPS[app].lab}${app === 'ticket' ? '이' : '가'} 이 일을 고른 채 열립니다">`}<i class="ar" aria-hidden="true">${on ? '✓' : '→'}</i><span class="tt">${esc(String(t.text || '').trim())}<i class="wh">${SAI_APPS[app].lab}</i></span>${on ? '</span>' : '</a>'}</li>`
+    : `<li data-id="${esc(String(t.id))}"${on ? ' class="on"' : ''}><label><input type="checkbox"${on ? ' checked' : ''}><span class="tt">${esc(String(t.text || '').trim())}</span></label></li>`).join('');
   const left = R ? R.filter(x => !x.on).length : 0;
   $('#saiMsg').textContent = !R ? (K.mr && K.mr.url ? (bjTried ? '방점 목록을 받지 못했습니다.' : '') : '열쇠 꾸러미에 미래 열쇠를 넣으면 보입니다.')
     : AMS.out.length ? '방점에 보내지 못한 것이 ' + AMS.out.length + '개 있습니다.'

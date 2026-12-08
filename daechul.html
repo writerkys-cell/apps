@@ -191,7 +191,7 @@ async function pull(){
     S.cache = { tasks, books, at: Date.now() }; store();
     statMsg = '받음 ' + hm(Date.now()); statErr = false;
   }catch(e){ statMsg = '받지 못함 · ' + (e.status ? 'HTTP ' + e.status : '연결'); statErr = true; }
-  finally{ pulling = false; stat(); if (!typing()) draw(); }
+  finally{ pulling = false; stat(); if (!typing()) draw(); applyWant(true); }
   sync(); bjFlush();
 }
 /* 방점의 읽기 일 → 서가의 책: 건 책(ref.id) → 제목의 <책> → 일 제목과 같은 책 이름 */
@@ -205,6 +205,22 @@ function bookOf(t){
 function items(){
   const fin = new Set(Object.values(S.log).filter(e => e.fin && !e.unfin && !e.del).map(e => e.tid));   // 완독한 일은 방점이 받기 전에도 빼 둔다
   return (S.cache.tasks || []).filter(t => !fin.has(t.id)).map(t => { const b = bookOf(t); return { tid: t.id, text: t.text, title: b ? b.title : (bookInTitle(t.text) || (t.ref && t.ref.name) || t.text), book: b }; });
+}
+/* 주소 #일=<방점 일 id>(2026년 12월 9일) — 마당의 오늘 칸 · 「오늘」 앱에서 고른 읽기 일을 누르면 이 주소로 열린다. 그 책을 골라 둔다.
+   읽는 중이면 바꾸지 않는다. 아직 받지 못한 일이면 받은 뒤에(pull) 한 번 더 본다 */
+let wantTid = '';
+function takeHash(){
+  let id = ''; try{ const m = /(?:^|&)일=([^&]+)/.exec(decodeURIComponent(String(location.hash || '').replace(/^#/, ''))); if (m) id = m[1]; }catch(e){}
+  if (!id) return;
+  try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){}
+  wantTid = id; applyWant(false);
+}
+function applyWant(last){
+  if (!wantTid) return;
+  if (!items().some(x => x.tid === wantTid)){ if (last) wantTid = ''; return; }
+  const id = wantTid; wantTid = '';
+  if (S.cur) return;
+  S.dev.pick = id; tab = 'desk'; store(); draw();
 }
 const seogaHref = (b, title) => 'seoga-phone.html#' + enc('읽기') + '=' + enc(b ? b.id : title) + '&' + enc('돌아갈곳') + '=daechul.html';
 
@@ -499,6 +515,8 @@ setInterval(() => { if (document.visibilityState === 'visible') pull(); }, 18000
 
 lendSeogaCfg();
 draw();
+window.addEventListener('hashchange', takeHash);
+takeHash();
 pull();
 </script>
 </body>
