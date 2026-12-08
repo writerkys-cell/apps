@@ -1075,24 +1075,19 @@ const isGam = t => !!(t && t.gam && !t.done);
 let gamMemo = null;
 function gamCount(){
   if(gamMemo && Date.now() - gamMemo.at < 3000) return gamMemo.v;
-  const J = lsJson('jeongri.v1'), inb = lsJson('jeongri.in'), D = lsJson('dari-v1'), din = lsJson('dari.in');
+  const D = lsJson('dari-v1'), din = lsJson('dari.in');   // 2026년 12월 8일(작가가 정함): 정리가 흐름에서 빠져 다리만 센다 — jeongri.v1 · jeongri.in은 더 읽지 않는다
   let v = null;
-  if((J && typeof J === 'object') || Array.isArray(inb) || (D && typeof D === 'object') || Array.isArray(din)){
+  if((D && typeof D === 'object') || Array.isArray(din)){
     const ditems = ((D && Array.isArray(D.items)) ? D.items : []).filter(Boolean);
     const dhave = new Set(ditems.map(m => m.id));
     const dari = ditems.filter(m => !m.sentAt).length + (Array.isArray(din) ? din : []).filter(x => x && !dhave.has(x.id)).length;
-    const ideas = ((J && Array.isArray(J.ideas)) ? J.ideas : []).filter(i => i && !i.deleted && i.state === 'new');
-    const have = new Set(ideas.map(i => i.id));
-    const wait = (Array.isArray(inb) ? inb : []).filter(x => x && !have.has(x.id)).length;
-    const cards = ((J && Array.isArray(J.cards)) ? J.cards : []).filter(c => c && !c.dropped);
-    v = {dari, ideas:ideas.length + wait, cards:cards.length,
-         ready:cards.filter(c => String(c.title || '').trim() && String(c.text || '').replace(/\n/g, '').length >= 400).length};
+    v = {dari};
   }
   gamMemo = {at:Date.now(), v};
   return v;
 }
-const gamIdle = t => { const c = gamCount(); return !(c && (c.ideas > 0 || c.dari > 0)); };   // 처리할 아이디어가 없다(수를 모르는 기기에서도)
-const gamInfo = t => { if(!isGam(t)) return ''; const c = gamCount(); return c ? `<span class="repinfo">다리 ${c.dari} · 아이디어 ${c.ideas} · 카드 ${c.cards}${c.ready ? `(넘길 것 ${c.ready})` : ''}</span>` : ''; };
+const gamIdle = t => { const c = gamCount(); return !(c && c.dari > 0); };   // 처리할 아이디어가 없다(수를 모르는 기기에서도)
+const gamInfo = t => { if(!isGam(t)) return ''; const c = gamCount(); return c ? `<span class="repinfo">다리 ${c.dari}</span>` : ''; };
 const noRec = t => !!t.fresh || (!!t.gam && gamIdle(t));               // 추천이 보지 않는 일: 새 표시가 붙은 일. 글감도 2026년 11월 26일부터 오후에 추천한다(작가가 정함)
 const freshTag = t => t && t.fresh ? '<span class="kind fresh">새</span>' : '';
 const lsJson = k => { try{ return JSON.parse(localStorage.getItem(k) || 'null'); }catch(e){ return null; } };
@@ -1811,7 +1806,7 @@ document.addEventListener('click', e => { const a = e.target.closest && e.target
   if(a.dataset.pick === 'geul'){ const am = AM.find(x => x.geul); if(am) freePickOpen(am); } else { const am = AM.find(x => x.pick); if(am) tpPickOpen(am); } });
 function goTask(id){
   const t = byId(id); if(!goable(t)) return;
-  if(t.gam){ const c = gamCount(); if(c && c.dari > 0) callApp(appUrl('dari.html'), 'dari'); else callApp(appUrl('jeongri.html'), 'jeongri'); return; }   // 글감 처리하기: 다리에 기다리는 글감이 있으면 다리를, 없으면 정리를 연다
+  if(t.gam){ callApp(appUrl('dari.html'), 'dari'); return; }   // 글감 처리하기: 다리를 연다(2026년 12월 8일 — 정리는 흐름에서 빠졌다)
   const mg = amGo(t);
   if(mg){ callApp(appUrl(mg.go), 'morning'); return; }   // 모닝페이지 작성 · 리뷰(2026년 12월 7일): 단축어 없이 모닝 앱 — 작성은 오늘, 리뷰는 지난 페이지
   const sc = amSc(t);
@@ -2219,7 +2214,7 @@ function fomoToday(){
   return o && (o.done || o.void || o.plan) ? o : null;
 }
 window.addEventListener('storage', e => { if(e.key === 'fomo.v1') renderGoals(); });
-window.addEventListener('storage', e => { if(e.key === 'jeongri.v1' || e.key === 'jeongri.in' || e.key === 'dari-v1' || e.key === 'dari.in'){ gamMemo = null; if(S.tasks.some(isGam)) render(); } });   // 정리 창에서 아이디어·카드가 바뀌면 「글감 처리하기」의 수가 바로 따라간다   // fomo가 다른 창에서 돌면 바로 따라간다
+window.addEventListener('storage', e => { if(e.key === 'dari-v1' || e.key === 'dari.in'){ gamMemo = null; if(S.tasks.some(isGam)) render(); } });   // 정리 창에서 아이디어·카드가 바뀌면 「글감 처리하기」의 수가 바로 따라간다   // fomo가 다른 창에서 돌면 바로 따라간다
 function renderGoals(){
   const parts = ['write','read'].map(k => {
     const g = G[k];
