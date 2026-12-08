@@ -282,7 +282,7 @@ function bookHTML(){
     <div class="field"><div class="seg"><button class="${quoteOn?'':'on'}" onclick="setQuote(false)">아이디어</button><button class="${quoteOn?'on q':''}" onclick="setQuote(true)">모델 문장</button></div>
       <textarea id="tx" rows="4" placeholder="${quoteOn?'본보기로 삼을 책의 문장':'이 쪽에서 떠오른 생각 · 그냥 밑줄도 여기에 · 비워도 됩니다'}" aria-label="${quoteOn?'모델 문장':'아이디어'}"></textarea>
       <textarea id="cm" rows="2" style="font-size:15px;margin-top:6px" placeholder="${quoteOn?'왜 좋은가 · 짜임, 리듬, 시점, 시간의 흐름… · 비워도 됩니다':'코멘트 · 어디에 쓸지, 무엇과 이어지는지 · 비워도 됩니다'}" aria-label="${quoteOn?'왜 좋은가':'코멘트'}"></textarea></div>
-    <button class="toggle${scanWanted(b)?' on':''}" onclick="toggleScan()"><span class="box"></span>이 쪽을 스캔한다${b.lent?' · 빌린 책':''}</button>
+    <button class="toggle${scanWanted(b)?' on':''}" onclick="toggleScan()"><span class="box"></span>이 쪽을 스캔한다${b.lent?' · 빌린 책':''}</button>${isIOS()?'<button class="linkish" style="margin-left:6px" onclick="openVflat()">vFlat으로 찍기</button>':''}
     <div class="rowbtns"><button class="primary" onclick="${quoteOn?'saveQuote()':'save()'}">적기</button>${scanWanted(b)||quoteOn?'':'<button class="linkish" onclick="saveToDari()">적고 다리로</button>'}<button class="linkish" onclick="back()">뒤로</button>${retLink()}</div>
     <p class="hint">쪽만 적으면 현재 쪽이 바뀌고, 글만 적으면 그 쪽의 아이디어나 모델 문장으로 남습니다. 글과 함께 적은 쪽이 현재 쪽보다 앞이면 현재 쪽은 그대로 둡니다. 모델 문장은 서가의 모델 문장 뽑기에 나옵니다. 모델 문장은 적으면 늘 다리에도 들어가고, 맥의 다리에서 「모델로 저장」을 누르면 메모함의 모델 폴더로 바로 갑니다. 아이디어는 ‘적고 다리로’를 누른 것만 다리에 들어가 맥이나 아이패드의 다리에서 400자로 키웁니다(스캔을 켜면 ‘적고 다리로’는 보이지 않습니다).</p>${dariNote()}`;
 }
@@ -350,6 +350,21 @@ function keepInputs(fn){ const p=document.getElementById('pg').value, t=document
 function toggleScan(){ keepInputs(()=>{ scanOn=!scanWanted(findB(cur)); }); }
 /* 코멘트 / 밑줄: 코멘트가 기본. 밑줄은 책의 문장이고 서가의 밑줄 뽑기에 나온다. 적고 나면 코멘트로 돌아간다. */
 function setQuote(on){ keepInputs(()=>{ quoteOn=!!on; }); document.getElementById('tx').focus(); }
+/* vFlat으로 찍기(2026년 12월 9일, 작가가 정함) — 아이폰 · 아이패드에서만. 단축어 「북스캔」(vFlat의 「북스캔」 동작 하나, 이름은 서가 설정의 「vFlat 단축어」)을 불러 vFlat의 책 찍는 화면을 연다.
+   다녀오는 사이 화면이 새로 열려도 적던 것이 남게 쪽 · 글 · 코멘트를 'seoga.phone.draft'에 적어 두었다가 되살린다(30분). 화면이 그대로 살아 돌아오면 지운다 */
+function isIOS(){ const u=navigator.userAgent; return /iPhone|iPad/.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1); }
+const DRAFTKEY='seoga.phone.draft';
+function vflatName(){ const r=lsGet('seoga.read.v1',null); return (r&&r.settings&&r.settings.sc&&r.settings.sc.vflat)||'북스캔'; }
+function openVflat(){
+  const g=id=>{ const e=document.getElementById(id); return e?e.value:''; };
+  if(cur) lsSet(DRAFTKEY,{id:cur,pg:g('pg'),tx:g('tx'),cm:g('cm'),q:quoteOn,scan:scanOn,at:Date.now()});
+  location.href='shortcuts://run-shortcut?name='+enc(vflatName());
+}
+function restoreDraft(){
+  const d=lsGet(DRAFTKEY,null); try{ localStorage.removeItem(DRAFTKEY); }catch(e){}
+  if(!d||!d.id||Date.now()-(d.at||0)>1800000||!findB(d.id)) return null;
+  cur=d.id; view='book'; scanOn=d.scan===undefined?null:d.scan; quoteOn=!!d.q; return d;
+}
 function scanName(){ const r=lsGet('seoga.read.v1',null); return (r&&r.settings&&r.settings.sc&&r.settings.sc.scan)||'스캔'; }
 function save(){
   const b=findB(cur); if(!b) return;
@@ -421,13 +436,15 @@ takeScanLink();   /* 단축어 「스캔」에서 돌아왔으면 주소를 받�
 scanSay();
 restoreCur();     /* 수첩에 다녀왔으면 그 책을 펴 둔다 */
 fromHash();       /* 대출증에서 책을 눌러 왔으면 그 책을 편다 */
+const draft0=want?null:restoreDraft();   /* vFlat에 다녀오는 사이 화면이 새로 열렸으면 적던 것을 되살린다 */
 render();
+if(draft0&&view==='book'){ [['pg',draft0.pg],['tx',draft0.tx],['cm',draft0.cm]].forEach(([k,v])=>{ const e=document.getElementById(k); if(e&&v) e.value=v; }); }
 window.addEventListener('hashchange',()=>{ fromHash(); render(); window.scrollTo(0,0); }); setState(out.length?'on':'');
 load();
 const dariLater=()=>dariFlush().then(r=>{ if(r==='sent'&&view==='book') keepInputs(()=>{}); });
 dariLater();
 window.addEventListener('online',()=>{ load(); dariLater(); });
-document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'){ load(); dariLater(); } });
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'){ try{ localStorage.removeItem(DRAFTKEY); }catch(e){} load(); dariLater(); } });
 </script>
 </body>
 </html>
