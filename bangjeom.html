@@ -577,7 +577,6 @@ body.embed .sheet.editing #shTa{min-height:12rem;flex:none}
 <header>
   <h1 class="logo">방<b>점</b></h1>
   <a class="desk" id="toPick" href="#고르기" title="할 일을 한 장씩 넘기며 점을 찍고, 필요 없는 일은 지웁니다">고르기</a>
-  <a class="desk" id="toDesk" href="chaeksang.html" title="쓰고 있는 글을 모은 책상을 엽니다">책상</a>
   <div class="sync" id="sync"><i></i><span id="syncTxt">혼자 씀</span></div>
 </header>
 
@@ -1635,9 +1634,8 @@ async function openApp(url, name, app){
   try{ w.focus(); }catch(e){}
   return 'new';
 }
-const APP_NAMES = {lecture:'강연 원고', taiping:'타이핑', dari:'다리', jeongri:'정리', seoga:'서가', typewriter:'typewriter', chaeksang:'책상', morning:'모닝'};
-// 책상으로(2026년 11월 30일, 작가가 정함): 머리줄의 「책상」 — 쓰기·프리 일만 모은 chaeksang.html을 늘 같은 창에 연다
-document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('#toDesk'); if(!a) return; e.preventDefault(); callApp(appUrl('chaeksang.html'), 'chaeksang'); });
+const APP_NAMES = {lecture:'강연 원고', taiping:'타이핑', dari:'다리', jeongri:'정리', seoga:'서가', typewriter:'typewriter', chaeksang:'책상', morning:'모닝', note:'노트'};
+// 머리줄의 「책상」(2026년 11월 30일~12월 8일)은 뺐다 — 책상이 흐름에서 빠졌다(개편 5단계). 쓰기 일은 타이핑의 진행 탭, 프리는 노트로 간다
 const callApp = (url, app) => openApp(url, winName(app), app).then(r => { if(r === 'elsewhere') toast(`${APP_NAMES[app] || app} 창이 다른 탭에 열려 있습니다 · 맥 알림을 누르면 그리로 갑니다`); });
 const enc = encodeURIComponent;
 const taskBody = t => [t.text, (t.note || '').trim(), t.url && !KIND_URLS.includes(t.url) ? t.url : ''].filter(Boolean).join('\n\n');
@@ -1787,7 +1785,7 @@ function tpPickOpen(am){
 function freePickGo(am, it){
   tpPickClose();
   runSc(am, it ? it.name : am.name);
-  if(it) callApp(appUrl('chaeksang.html') + '#' + enc('일') + '=' + enc(it.t.id), 'chaeksang');
+  if(it) callApp(appUrl('note.html'), 'note');   // 12월 8일: 책상을 뺐다 — 프리는 노트에서 시간을 끊고 타자기로 간다
   else callApp(appUrl(am.app), am.win);
 }
 function freePickOpen(am){
@@ -1798,7 +1796,7 @@ function freePickOpen(am){
     freePickGo(am, null); return;
   }
   pickSheet(`${am.name} — 어느 글의 프리를 할까요`, items.map(it => [it.name, it.n ? `프리 ${it.n}` : '프리 없음']),
-    `고르면 단축어 「${am.sc}」에 이 이름을 넘기고(캘린더에 적힌다), 책상에 그 글을 띄웁니다. 거기서 프리의 문제를 고르거나 새 프리를 적습니다.`,
+    `고르면 단축어 「${am.sc}」에 이 이름을 넘기고(캘린더에 적힌다), 노트를 엽니다. 거기서 프리를 골라 시간을 끊습니다.`,
     i => freePickGo(am, items[i]));
 }
 // 카드의 「단축어 실행 · 오전타이핑」 · 「단축어 실행 · 프리라이팅」 — 단축어를 바로 돌리지 않고 고르는 창을 먼저 띄운다
@@ -1814,7 +1812,7 @@ function goTask(id){
   const ap = amApp(t);
   if(ap && ap.geul){   // 프리라이팅(2026년 12월 2일): 맥에서는 글을 고르는 창. 아이폰·아이패드에서는 단축어 없이 책상(모든 글)을 연다 — 쓰기 일이 없으면 전처럼 typewriter
     if(!isTouchApple) freePickOpen(ap);
-    else if(geulTasks().length) callApp(appUrl('chaeksang.html'), 'chaeksang');
+    else if(geulTasks().length) callApp(appUrl('note.html'), 'note');   // 12월 8일: 책상 대신 노트
     else callApp(appUrl(ap.app), ap.win);
     return;
   }
@@ -1827,7 +1825,9 @@ function goTask(id){
   const k = t.kind || '', ref = t.ref && t.ref.id;
   if(k === 'write' || k === 'bon' || k === 'gae'){   // 쓰기(2026년 12월 2일) — 책상에 그 글만 띄운다. 거기서 프리·초고 가운데 고른다
     if(t.ref && !t.ref.id){ try{ if(linkGeulNames()) commit(); }catch(e){} }
-    callApp(appUrl('chaeksang.html') + '#' + enc('일') + '=' + enc(t.id), 'chaeksang'); return; }
+    /* 2026년 12월 8일(작가가 정함, 개편 5단계): 책상이 아니라 타이핑의 진행 탭 — 글 이름으로 그 초고 작품을 찾는다. 아이폰에서는 아이폰용 타이핑 */
+    if(/iPhone|iPod/.test(navigator.userAgent)){ callApp(appUrl('taiping-phone.html'), 'taiping'); return; }
+    callApp(appUrl('taiping.html') + '#' + enc('진행') + '=' + enc(t.ref && nmS(t.ref.name) ? nmS(t.ref.name) : nmS(t.text)) + (t.ref && t.ref.id ? '&' + enc('진행id') + '=' + enc(t.ref.id) : ''), 'taiping'); return; }
   if(false){ goStage(t); return; }   // 본고·개정은 스크리브너에서(2026년 12월 1일)   // 쓰기도 타이핑에서(2026년 11월 25일)
   if(k === 'free'){ callApp(appUrl('typewriter.html') + '#' + enc('프리') + '=' + enc(String(t.text || '').replace(/\s+/g, ' ').trim()) + '&id=' + enc(t.id) + (t.ref && t.ref.id ? '&' + enc('작품id') + '=' + enc(t.ref.id) + '&' + enc('작품') + '=' + enc(t.ref.name || '') : ''), 'typewriter'); return; }   // 작품을 걸었으면 함께 넘긴다 — typewriter가 다리로 보낼 때 꼬리표로 단다. 프리(2026년 11월 30일): typewriter에 이 제목의 종이를 끼운다. 같은 일이면 며칠 뒤에도 같은 종이
   if(k === 'lecture'){ callApp(appUrl(LECTURE_URL), 'lecture'); return; }  // 강연 원고. 일은 그대로 남는다
@@ -2570,7 +2570,7 @@ function renderFresh(){
 
 // 새 표시가 붙은 일에 보이는 태그 단추 다섯(2026년 11월 26일). 쓰기·읽기는 고를 것(작품·책)을 묻는 칸이 줄 아래에 펼쳐진다. tagPick = {id, kind}
 const TAG_BTNS = [['write','쓰기'], ['rev','개정'], ['lecture','강연'], ['etc','기타'], ['read','읽기'], ['ask','요구'], ['todo','할일']];   // 앞의 넷이 돈을 받는 일(티켓으로 간다)
-const GO_TIP = {write:'누르면 책상에 그 글이 뜹니다 — 프리·초고 가운데 고릅니다', free:'누르면 typewriter에 이 문제의 종이가 끼워집니다', read:'누르면 서가의 읽기 탭이 열립니다', lecture:'누르면 강연 원고(lecture)가 열립니다', rev:'누르면 붙여 둔 링크(스크리브너의 개정 폴더)가 열립니다', etc:'누르면 붙여 둔 링크가 열립니다', idea:'누르면 다리(dari)로 보내고 끝낸 일이 됩니다', '':'누르면 링크가 열립니다'};
+const GO_TIP = {write:'누르면 타이핑의 진행 탭에서 그 글의 초고가 열립니다(글 이름이 타이핑의 초고 작품 이름과 같아야 합니다)', free:'누르면 typewriter에 이 문제의 종이가 끼워집니다', read:'누르면 서가의 읽기 탭이 열립니다', lecture:'누르면 강연 원고(lecture)가 열립니다', rev:'누르면 붙여 둔 링크(스크리브너의 개정 폴더)가 열립니다', etc:'누르면 붙여 둔 링크가 열립니다', idea:'누르면 다리(dari)로 보내고 끝낸 일이 됩니다', '':'누르면 링크가 열립니다'};
 let tagPick = null;
 // 새 글 이름 칸 — 적는 동안 목록이 다시 그려져도 적던 이름이 남게 tagPick.name에 적어 둔다. Enter는 「새 글로 걸기」
 document.addEventListener('input', e => { if(e.target && e.target.id === 'tpNew' && tagPick) tagPick.name = e.target.value; });
