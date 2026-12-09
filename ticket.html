@@ -299,7 +299,10 @@ create policy "anon edit"  on ticket for update using (true) with check (true);<
 /* ══════════ 티켓 ══════════
    글 쓰는 시간을 표로 끊는다. 작품·단계·시간을 고르고 발권 → 표의 작품 이름을 눌러 개찰(이때부터 시간이 흐르고, 단축어를 부르고, 책상에서 그 글을 연다)
    → 시간을 채우고 「끝」을 누르면 구멍이 뚫려 유효, 일찍 끝내면 무효. 무효도 쓴 분과 이유를 남긴다.
-   · 탭 셋: 글쓰기(방점의 쓰기 일 — 작품) · 할일(방점의 개정·강연·기타 태그의 일) · 설정. 티켓에 들어오는 일은 모두 돈을 받는 일이다.
+   · 탭 셋: 글쓰기(방점의 쓰기 일 — 작품) · 할일(방점의 개정·강연·기타 태그의 일) · 설정.
+     2026년 12월 10일(작가가 정함): 티켓은 「타이핑으로 쓰는 원고의 시간」을 잰다 — 돈을 받지 않는 글(여행 중에 쓰는 글 같은 것)도 쓰기 일이면 들어온다.
+     장부의 「돈 받지 않는 글」 표시(W[이름].free)를 켜면 정산 · 1시간 값 견주기에서 빠지고 시간만 쌓인다. 개정 · 강연 · 기타는 지금처럼 돈을 받는 일.
+     조사 시간: 방점에서 그 일(프로젝트)에 매단 읽기 일을 대출증으로 읽은 분(daechul.v1 · 표 daechul의 log, tid가 그 읽기 일). 장부에 보이고, 받은 돈을 시간으로 나눌 때 함께 센다(researchOf).
      방점은 읽기만 한다. 방점에는 아무것도 쓰지 않는다.
    · 저장: localStorage 'ticket.v1'
        cfg  {mins:[5,20,40], etc:['심사','기획'], at}  권종과 기타의 종류 목록. 기기 사이에 맞춘다
@@ -379,19 +382,37 @@ function groupOf(name, g0){
   if (w.kind === 'etc') return nm(w.genre) || TODO.etc;   // 기타는 종류(심사·기획 …)로 견준다
   return nm(w.genre) || nm(g0);
 }
+/* 조사 시간(2026년 12월 10일): 이 장부의 방점 일(끝낸 것 포함)과 거기에 매달린 읽기 일(pj)을 찾아, 대출증이 잰 분을 더한다. 읽기만 */
+let DC = null, dcAt = 0;
+function dcLog(){ const a = (lsJson('daechul.v1') || {}).log || {}; return Object.assign({}, DC || {}, a); }
+async function dcPull(){
+  const c = conf(); if (!c || Date.now() - dcAt < 120000) return; dcAt = Date.now();
+  try{ const r = await fetch(c.url + '/rest/v1/daechul?select=data&id=eq.main', { headers: { apikey: c.key, Authorization: 'Bearer ' + c.key }, cache: 'no-store' });
+    if (r.ok){ const j = await r.json(); if (j && j[0] && j[0].data && j[0].data.log){ DC = j[0].data.log; if ($('#led').open && ledName != null) ledger(ledName); } } }catch(e){}
+}
+function researchOf(name){
+  const T = bjTasks() || []; if (!T.length) return 0;
+  const own = new Set(T.filter(t => t && !t.echo && ((WRITE[t.kind] && nm(t.ref && nm(t.ref.name) ? t.ref.name : t.text) === name) || (TODO[t.kind] && ledgerOf(t.kind, nm(t.text)) === name))).map(t => String(t.id)));
+  if (!own.size) return 0;
+  const reads = new Set(T.filter(t => t && t.kind === 'read' && t.pj && own.has(String(t.pj))).map(t => String(t.id)));
+  if (!reads.size) return 0;
+  return Object.values(dcLog()).reduce((s, x) => s + (x && !x.del && reads.has(String(x.tid)) ? (+x.used || 0) : 0), 0);
+}
+const isFree = name => !!(S.W[name] || {}).free;
 /* 분당 값: 돈을 받은 장부는 받은 돈의 합 ÷ 든 분(무효 표의 분도 넣는다). 아니면 같은 묶음에서 정산한 장부들의 받은 돈 ÷ 든 분. 없으면 null */
 function rateOf(name, g0){
+  if (isFree(name)) return null;   // 돈 받지 않는 글
   const p = paid(name);
-  if (p > 0){ const m = sumUsed(tks(name)); return m ? { r: p / m, real: true } : null; }   // 돈은 받았는데 적은 시간이 없으면 값을 내지 않는다
+  if (p > 0){ const m = sumUsed(tks(name)) + researchOf(name); return m ? { r: p / m, real: true } : null; }   // 돈은 받았는데 적은 시간이 없으면 값을 내지 않는다
   const g = groupOf(name, g0); if (!g) return null;
   const x = groupRate(g); return x ? { r: x.r, real: false } : null;
 }
 function groupRate(g){
   let fee = 0, mins = 0, n = 0;
-  Object.keys(S.W).forEach(k => { const p = paid(k); if (p > 0 && groupOf(k) === g){ const m = sumUsed(tks(k)); if (m){ fee += p; mins += m; n++; } } });
+  Object.keys(S.W).forEach(k => { const p = paid(k); if (p > 0 && !isFree(k) && groupOf(k) === g){ const m = sumUsed(tks(k)) + researchOf(k); if (m){ fee += p; mins += m; n++; } } });
   return mins ? { r: fee / mins, n } : null;
 }
-const price = (name, min, g0) => { const x = rateOf(name, g0); return x ? (x.real ? '표값 ' : '예상 ') + won(x.r * min) : '정산 전'; };
+const price = (name, min, g0) => { if (isFree(name)) return '돈 받지 않는 글'; const x = rateOf(name, g0); return x ? (x.real ? '표값 ' : '예상 ') + won(x.r * min) : '정산 전'; };
 const isFin = name => !!(S.W[name] || {}).fin;
 const lastMemo = name => { const a = tks(name); for (let i = a.length - 1; i >= 0; i--) if (a[i].memo) return a[i].memo; return ''; };
 function setW(name, patch){ S.W[name] = Object.assign({}, S.W[name], patch, { at: Date.now() }); save(); }
@@ -592,7 +613,8 @@ let toastT; function toast(s){   /* 장부 창이 열려 있으면 그 안에 �
 function groupStats(){
   const G = {};
   new Set([...Object.keys(S.W), ...all().map(t => t.work)]).forEach(k => {
-    const m = sumUsed(tks(k)); if (!m) return;
+    if (isFree(k)) return;   // 돈 받지 않는 글은 견주지 않는다
+    const m = sumUsed(tks(k)) + researchOf(k); if (!m) return;
     const g = groupOf(k) || '종류 없음', o = G[g] = G[g] || { g, fee:0, mins:0, n:0, wait:0, wn:0 }, p = paid(k);
     if (p > 0){ o.fee += p; o.mins += m; o.n++; } else { o.wait += m; o.wn++; }
   });
@@ -602,6 +624,7 @@ function groupStats(){
 let ledName = null, ledKind = '';
 /* kind는 발권기에서 열 때 넘긴다 — 아직 표가 없는 할일(강연 당일의 시간만 적는 일)도 장부를 열어 시간과 받은 돈을 적는다 */
 function ledger(name, kind){
+  dcPull();
   if (name !== ledName || kind) ledKind = name == null ? '' : kind || (S.W[name] || {}).kind || '';
   ledName = name;
   const ts = name == null ? all() : tks(name), w = name == null ? {} : (S.W[name] || {});
@@ -617,7 +640,7 @@ function ledger(name, kind){
   if (ts.length){
     const d0 = new Date(ts[0].at).setHours(0, 0, 0, 0), d1 = new Date(ts[ts.length - 1].at).setHours(0, 0, 0, 0);
     head = row('기간', `${dayKo(ts[0].at)} ~ ${dayKo(ts[ts.length - 1].at)}`) + row('걸린 날', Math.round((d1 - d0) / 864e5) + 1 + '일') + row('표를 끊은 날', days.length + '일')
-      + row('든 시간', dur(tot), 'big') + row('유효 표의 시간', dur(sumUsed(ok))) + (no.length ? row('무효 표의 시간', dur(sumUsed(no))) : '') + (man.length ? row('표 없이 쓴 시간', dur(sumUsed(man))) : '');
+      + row('든 시간', dur(tot), 'big') + (name != null && researchOf(name) ? row('조사 시간 (대출증)', dur(researchOf(name))) + row('쓰기와 조사', dur(tot + researchOf(name)), 'big') : '') + row('유효 표의 시간', dur(sumUsed(ok))) + (no.length ? row('무효 표의 시간', dur(sumUsed(no))) : '') + (man.length ? row('표 없이 쓴 시간', dur(sumUsed(man))) : '');
   }
   const cmp = name != null ? '' : `<div class="sep"></div><h3>1시간 값 견주기</h3>` + (groupStats().map(o => `<div class="cmp">`
       + row(esc(o.g), o.mins ? '1시간 ' + won(o.fee / o.mins * 60) : '정산 전', o.mins ? 'big' : '')
@@ -632,7 +655,8 @@ function ledger(name, kind){
   if (name != null){
     const g = groupOf(name, TODO[ledKind]), r = rateOf(name, g), ps = pays(name), td = dayKey(Date.now());
     let money;
-    if (ps.length) money = ps.map(p => row(dayY(p.at), `${won(p.amt)}<button class="x" data-act="paydel" data-v="${esc(p.id)}">지우기</button>`)).join('')
+    if (isFree(name)) money = row('정산', '돈 받지 않는 글');
+    else if (ps.length) money = ps.map(p => row(dayY(p.at), `${won(p.amt)}<button class="x" data-act="paydel" data-v="${esc(p.id)}">지우기</button>`)).join('')
       + row('받은 돈', won(paid(name)), 'big') + (r ? row('1시간', won(r.r * 60), 'big') + row('1분', won(r.r)) + dens.map(m => row(`${m}분권 한 장`, won(r.r * m))).join('') : row('1시간', '든 시간을 적으면 나옵니다'));
     else if (r) money = row(`예상 (${esc(g)}의 평균)`, won(r.r * tot)) + row('1시간', won(r.r * 60));
     else money = row('정산 전', g ? `${esc(g)}의 정산이 아직 없음` : '종류 없음');
@@ -641,17 +665,17 @@ function ledger(name, kind){
       <div class="fee two"><label for="addMin">시간</label><input id="addMin" type="number" min="1" max="6000" inputmode="numeric" placeholder="분">분<input id="addDay" type="date" value="${td}" max="${td}" aria-label="날짜"><button class="btn sm" data-act="addtime">더한다</button></div>
       <div class="sep"></div><h3>정산</h3>
       ${money}
-      <div class="fee"><label for="fee">받은 돈</label><input id="fee" type="number" min="0" step="10000" inputmode="numeric" placeholder="이번에 받은 돈">원<button class="btn sm" data-act="fee">더한다</button></div>`;
+      ${isFree(name) ? '' : `<div class="fee"><label for="fee">받은 돈</label><input id="fee" type="number" min="0" step="10000" inputmode="numeric" placeholder="이번에 받은 돈">원<button class="btn sm" data-act="fee">더한다</button></div>`}`;
   }
   $('#led').innerHTML = `<div class="paper">
-    <h2>${name == null ? '전체' : esc(name)}</h2><p class="sub">${name == null ? '모든 일의 장부' : esc(groupOf(name, TODO[ledKind]) || '종류 없음') + ' 장부'}</p>${w.fin ? '<span class="fin">완성</span>' : ''}
+    <h2>${name == null ? '전체' : esc(name)}</h2><p class="sub">${name == null ? '모든 일의 장부' : esc(groupOf(name, TODO[ledKind]) || '종류 없음') + ' 장부' + (w.free ? ' · 돈 받지 않는 글' : '')}</p>${w.fin ? '<span class="fin">완성</span>' : ''}
     ${cmp}
     <div class="sep"></div>
     ${head}
     ${tk}
     ${extra}
     <div class="sep"></div>
-    <div class="acts">${name == null ? '' : `<button class="btn ghost sm" data-act="fin">${w.fin ? '완성 표시를 지운다' : '완성으로 표시한다'}</button>`}<button class="btn sm" data-act="shut">닫는다</button></div>
+    <div class="acts">${name == null ? '' : `<button class="btn ghost sm" data-act="free" title="켜면 정산과 1시간 값 견주기에서 빠지고 시간만 쌓입니다">${w.free ? '돈 받는 글로 되돌린다' : '돈 받지 않는 글로 표시한다'}</button>`}${name == null ? '' : `<button class="btn ghost sm" data-act="fin">${w.fin ? '완성 표시를 지운다' : '완성으로 표시한다'}</button>`}<button class="btn sm" data-act="shut">닫는다</button></div>
   </div>`;
   if (!$('#led').open) $('#led').showModal();
 }
@@ -880,6 +904,7 @@ document.addEventListener('click', e => {
   else if (a === 'timedel'){ const t = S.T[v]; if (!t || !t.manual || !confirm(`${dayY(t.at)}에 더한 ${dur(t.used)}을 지웁니다.`)) return;
     S.T[v] = Object.assign({}, t, { del: true, fat: Date.now() }); save(); ledger(ledName); }   // 지운 표시만 남긴다 — 다른 기기에서 되살아나지 않게
   else if (a === 'askshut'){ $('#ask').close(); }
+  else if (a === 'free'){ const on = !isFree(ledName); setW(ledName, Object.assign({ free: on }, ledPatch())); ledger(ledName); book(); toast(on ? '돈 받지 않는 글로 표시했습니다. 정산과 견주기에서 빠지고 시간만 쌓입니다.' : '돈 받는 글로 되돌렸습니다.'); }
   else if (a === 'fin'){ const m = finToggle(ledName); ledger(ledName); toast(m); }   // 장부를 다시 그린 뒤에 알린다(다시 그리면 창 안의 알림이 지워진다)
   else if (a === 'copysql'){ try{ navigator.clipboard.writeText($('#sql').textContent).then(() => toast('SQL을 복사했습니다.')); }catch(err){ toast('복사하지 못했습니다. 글을 골라 복사해 주세요.'); } }
 });

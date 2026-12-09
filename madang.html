@@ -201,6 +201,20 @@ dialog.pgd::backdrop{background:rgba(37,34,29,.45)}
 .sai li.ap a.lk:hover .tt{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
 .sai li.ap a.lk:focus-visible{outline:3px solid #2a4a86;outline-offset:1px}
 .sai li.ap .wh{font-style:normal;font-family:"Gowun Dodum",sans-serif;font-size:11px;color:#6f7885;border:1px solid #b9c4d2;border-radius:8px;padding:0 5px;margin-left:6px;white-space:nowrap;vertical-align:3px;text-decoration:none;display:inline-block}
+.sai li .tkl{font-family:"Gowun Dodum",sans-serif;font-size:11px;color:#1d2a47;border:1px solid #8b97a8;border-radius:8px;padding:0 6px;margin-left:6px;white-space:nowrap;vertical-align:4px;text-decoration:none}   /* 돈 받는 프로젝트의 걸음 → 티켓(2026-12-10) */
+.sai li .tkl:hover{background:#fff}
+.sai li.pend label{cursor:default;opacity:.7}
+.sai li.pend .wh{font-family:"Gowun Dodum",sans-serif;font-size:11px;color:#6f7885;border:1px solid #b9c4d2;border-radius:8px;padding:0 5px;margin-left:6px;white-space:nowrap;vertical-align:4px}
+.brf .steps{margin:0 0 6px}
+.brf .steps h3{font-family:"Gowun Batang",serif;font-size:16px;margin:4px 0 4px;border-bottom:1px solid var(--ground-d);padding-bottom:3px}
+.brf .steps ol{margin:0;padding-left:20px}
+.brf .steps li{margin:0 0 9px;font-size:15px;line-height:1.6}
+.brf .steps li .pj{font-size:12.5px;color:var(--soft);white-space:nowrap}
+.brf .steps li p{margin:2px 0 3px;font-size:14px;color:#3c3833}
+.brf .steps button{font:inherit;font-size:12.5px;border:1.2px solid var(--ink);border-radius:14px;background:#fff;padding:1px 10px;cursor:pointer}
+.brf .steps button[disabled]{border-color:var(--faint);color:var(--soft);background:transparent;cursor:default}
+.brf .steps .all{margin:2px 0 0}
+.brf .steps li > button{margin-left:4px}
 .sai li.on .tt{text-decoration:line-through;text-decoration-color:#1d2a47;color:#8b9099}
 .sai li.on + li:not(.on),.sai li:not(.on) + li.on{border-top:1px dashed #b9c4d2;margin-top:4px;padding-top:4px}   /* 남은 일과 한 일 사이 */
 .sai .ms{margin:4px 0 0;font-family:"Nanum Pen Script",cursive;font-size:19px;line-height:1.2;color:#6f7885;min-height:1em}
@@ -569,6 +583,8 @@ button:focus-visible,.keybtn:focus-visible{outline:3px solid #2a4a86;outline-off
   <h2 id="brfT">아침 말</h2>
   <p class="when" id="brfWhen"></p>
   <p class="old" id="brfOld" hidden></p>
+  <div class="bd" id="brfLead"></div>
+  <div class="steps" id="brfSteps" hidden></div>
   <div class="bd" id="brfBody"></div>
   <div class="asks" id="brfAsks" hidden><h3>클로드가 묻는 것</h3><ul id="brfAskList" style="padding:0;margin:0"></ul></div>
   <div class="acts"><button type="button" data-brf="close">닫기</button></div>
@@ -873,13 +889,18 @@ function saiRows(){
     else if (hl[id] && (m || (t.rep ? saiRepDue(t, today) : !t.done))) open.push({ t });
   });
   done.sort((a, b) => a.at - b.at);                                                  // 한 일은 아래에, 한 차례대로
-  return open.map(x => ({ t: x.t, on: false, app: x.app || '' })).concat(done.map(x => ({ t: x.t, on: true, app: x.app || '' })));
+  const ord = briefOrder();                                                          // 아침 말에서 넣은 걸음은 맨 위에, 아침 말의 차례로(2026년 12월 10일)
+  if (ord.length){ const ix = x => { const i = ord.indexOf(String(x.t.id)); return i < 0 ? 1e9 : i; }; open.sort((a, b) => ix(a) - ix(b)); }
+  const have = new Set(T.map(x => x && String(x.id)));
+  const pend = ord.filter(id => /^ab-/.test(id) && !have.has(id)).map(id => ({ t: briefPend(id), on: false, app: '', pend: true })).filter(x => x.t);
+  return pend.concat(open.map(x => ({ t: x.t, on: false, app: x.app || '' })), done.map(x => ({ t: x.t, on: true, app: x.app || '' })));
 }
 function drawSai(){
   const R = saiRows(), ul = $('#saiList');
-  ul.innerHTML = (R || []).map(({ t, on, app }) => app
+  ul.innerHTML = (R || []).map(({ t, on, app, pend }) => app
     ? `<li data-id="${esc(String(t.id))}" class="ap${on ? ' on' : ''}">${pgBtn(t)}${on ? '<span class="lk">' : `<a class="lk" href="${SAI_APPS[app].file}#${encodeURIComponent(SAI_APPS[app].key)}=${encodeURIComponent(String(t.id))}" data-app="${app}" title="누르면 ${SAI_APPS[app].lab}${app === 'ticket' ? '이' : '가'} 이 일을 고른 채 열립니다">`}<i class="ar" aria-hidden="true">${on ? '✓' : '→'}</i><span class="tt">${esc(String(t.text || '').trim())}<i class="wh">${SAI_APPS[app].lab}</i></span>${on ? '</span>' : '</a>'}</li>`
-    : `<li data-id="${esc(String(t.id))}"${on ? ' class="on"' : ''}>${pgBtn(t)}<label><input type="checkbox"${on ? ' checked' : ''}><span class="tt">${esc(String(t.text || '').trim())}</span></label></li>`).join('');
+    : pend ? `<li class="pend"><label><input type="checkbox" disabled><span class="tt">${esc(String(t.text || '').trim())}<span class="wh">방점에 가는 중</span></span></label></li>`
+    : `<li data-id="${esc(String(t.id))}"${on ? ' class="on"' : ''}>${pgBtn(t)}<label><input type="checkbox"${on ? ' checked' : ''}><span class="tt">${esc(String(t.text || '').trim())}${on ? '' : tkLink(t)}</span></label></li>`).join('');
   const left = R ? R.filter(x => !x.on).length : 0;
   $('#saiMsg').textContent = !R ? (K.mr && K.mr.url ? (bjTried ? '방점 목록을 받지 못했습니다.' : '') : '열쇠 꾸러미에 미래 열쇠를 넣으면 보입니다.')
     : AMS.out.length ? '방점에 보내지 못한 것이 ' + AMS.out.length + '개 있습니다.'
@@ -943,6 +964,9 @@ $('#pgd').addEventListener('click', e => {
   const a = e.target.closest('[data-pg]'); if (!a) return;
   if (a.dataset.pg === 'close') $('#pgd').close(); else pgSend();
 });
+/* 아침 말의 물음에서 연 페이지 창은 닫으면(그만두기 · 바깥 · Esc) 아침 말로 돌아간다(2026년 12월 10일, 작가가 정함) */
+let pgBack = false;
+$('#pgd').addEventListener('close', () => { if (pgBack){ pgBack = false; if (BRIEF){ briefFill(); $('#brf').showModal(); $('#brf').scrollTop = BRIEF_Y; } } });
 $('#pgdIn').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)){ e.preventDefault(); pgSend(); } });
 async function saiSync(force){
   if (saiBusy || !(K.mr && K.mr.url && K.mr.key) || (!force && Date.now() - SAIV.at < 60000)) return;
@@ -1383,7 +1407,21 @@ function briefFill(){
   $('#brfWhen').textContent = isNaN(d) ? '' : `${d.getMonth() + 1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}에 클로드가 씀`;
   $('#brfOld').hidden = BRIEF.day === today;
   $('#brfOld').textContent = '오늘 것이 아직 오지 않았습니다. 맥이 깨어 있고 Claude 앱이 켜져 있으면 곧 옵니다. 아래는 지난 것입니다.';
-  $('#brfBody').innerHTML = briefMd(BRIEF.text);
+  { const tx = String(BRIEF.text || '').replace(/\r/g, '').trim(), k = tx.indexOf('\n\n'), first = k < 0 ? tx : tx.slice(0, k);
+    const lead = /^(#|\s*[-*]\s|\s*\d+\.\s)/.test(first) ? '' : first;   // 첫 문단(날짜와 그날 일정)은 걸음보다 위에
+    $('#brfLead').innerHTML = lead ? briefMd(lead) : '';
+    $('#brfBody').innerHTML = briefMd(lead ? tx.slice(first.length) : tx); }
+  const steps = Array.isArray(BRIEF.steps) ? BRIEF.steps.filter(x => x && x.title) : [];
+  $('#brfSteps').hidden = !steps.length;
+  if (steps.length){
+    const { T } = amTasks(), isToday = BRIEF.day === today;
+    const nameOf = id => { const p = T && T.find(x => String(x.id) === String(id)); return p ? String(p.text || '').trim() : ''; };
+    const done = briefDone();
+    $('#brfSteps').innerHTML = `<h3>오늘 꼭 할 일</h3><ol>${steps.map((x, i) => {
+      const pj = x.pj ? (nameOf(x.pj) || x.pjTitle || '') : '', got = done.has(briefStepId(x, i));
+      return `<li><b>${briefInline(x.title)}</b>${pj ? ` <span class="pj">· ${esc(pj)}</span>` : ''}${x.note ? `<p>${briefInline(x.note)}</p>` : ''}${isToday ? `<button type="button" data-brstep="${i}"${got ? ' disabled' : ''}>${got ? '넣음' : x.ref ? '오늘에 고르기' : '오늘에 넣기'}</button>` : ''}</li>`;
+    }).join('')}</ol>${isToday && steps.some((x, i) => !done.has(briefStepId(x, i))) ? `<p class="all"><button type="button" data-brall>모두 오늘에 넣기</button></p>` : ''}`;
+  }
   const asks = Array.isArray(BRIEF.asks) ? BRIEF.asks.filter(a => a && a.q) : [];
   $('#brfAsks').hidden = !asks.length;
   const { T } = amTasks();
@@ -1392,16 +1430,64 @@ function briefFill(){
     return `<li>${a.title ? `<b>${esc(a.title)}</b>` : ''}${briefInline(a.q)}${has ? `<br><button type="button" data-brfpg="${esc(String(a.id))}">페이지에 적기</button>` : ''}</li>`;
   }).join('');
 }
+/* 아침 말의 걸음(2026년 12월 10일, 작가가 정함) — BRIEF.steps = [{ title, note, pj: 방점 프로젝트 일 id, pjTitle, ref: 이미 있는 방점 일 id }]
+   「오늘에 넣기」: 새 걸음은 방점에 쪽지 add {"t":title,"k":"todo","n":"— 월/일 시:분 · [클로드] note","pj":pj}, target = 'ab-<날>-<차례>'(같은 걸음이 두 번 들어가지 않는다).
+   ref가 있으면 새로 만들지 않고 그 일을 고르기만. 어느 쪽이든 「오늘」에서 고른 일로 표시(SAIS.on → 표 sai의 hl)하고, 오늘 칸 맨 위에 아침 말의 차례로 보인다.
+   방점이 받기 전에는 오늘 칸에 「방점에 가는 중」으로. 넣은 것은 이 기기의 madang.brief.added {day, ids} */
+const BRIEF_ADD = 'madang.brief.added';
+let BRIEF_Y = 0;
+const briefStepId = (x, i) => x && x.ref ? String(x.ref) : `ab-${BRIEF.day}-${i + 1}`;
+function briefAdded(){ const o = lsJson(BRIEF_ADD); return o && o.day === keyOf(new Date()) && Array.isArray(o.ids) ? o.ids : []; }
+function briefDone(){
+  const ids = new Set(briefAdded()), hl = saiPicks().hl;
+  (BRIEF && Array.isArray(BRIEF.steps) ? BRIEF.steps : []).forEach((x, i) => { const id = briefStepId(x, i); if (hl[id]) ids.add(id); });
+  return ids;
+}
+function briefOrder(){
+  try{ if (!BRIEF) return []; }catch(e){ return []; }   // 처음 그릴 때 아침 말이 아직 선언 전일 수 있다
+  if (BRIEF.day !== keyOf(new Date()) || !Array.isArray(BRIEF.steps)) return [];
+  const got = new Set(briefAdded());
+  return BRIEF.steps.map((x, i) => briefStepId(x, i)).filter(id => got.has(id) || saiPicks().hl[id]);
+}
+function briefPend(id){ const i = BRIEF.steps.findIndex((x, k) => briefStepId(x, k) === id); return i < 0 ? null : { id, text: BRIEF.steps[i].title }; }
+function briefAdd(list){
+  if (!BRIEF || !Array.isArray(BRIEF.steps)) return;
+  if (!canSend()){ toast('열쇠 꾸러미에 미래 열쇠가 없어 보내지 못합니다'); return; }
+  const { T } = amTasks(), d = new Date(BRIEF.at || Date.now()), at = `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const ids = briefAdded(), now = Date.now(); let n = 0;
+  list.forEach((i, k) => {
+    const x = BRIEF.steps[i]; if (!x || !x.title) return;
+    const id = briefStepId(x, i); if (ids.includes(id)) return;
+    if (!x.ref){
+      const pj = x.pj && T && T.some(t => String(t.id) === String(x.pj) && !t.done) ? String(x.pj) : '';
+      amSend('add', id, JSON.stringify({ t: oneLine(x.title), k: 'todo', ...(x.note ? { n: `— ${at} · [클로드] ${oneLine(x.note)}` } : {}), ...(pj ? { pj } : {}) }));
+    }
+    SAIS.on[id] = now + k; delete SAIS.off[id];
+    ids.push(id); n++;
+  });
+  lsSet(BRIEF_ADD, { day: keyOf(new Date()), ids }); lsSet(SAI_KEY, SAIS);
+  briefFill(); drawSai(); saiSync(true);
+  if (n) toast(n > 1 ? `${n}개를 오늘에 넣었습니다` : '오늘에 넣었습니다');
+}
+/* 돈 받는 프로젝트(쓰기 · 개정 · 강연 · 기타)에 매달린 걸음 옆에 「티켓」 — 누르면 티켓이 그 프로젝트를 고른 채 열린다. 시간은 프로젝트 장부에 쌓인다 */
+function tkLink(t){
+  if (!t || !t.pj || SAI_PAID[t.kind || '']) return '';
+  const { T } = amTasks(), p = T && T.find(x => String(x.id) === String(t.pj));
+  return p && SAI_PAID[p.kind || ''] ? `<a class="tkl" href="ticket.html#일=${encodeURIComponent(String(p.id))}" data-app="ticket" title="누르면 티켓이 열리고 「${esc(String(p.text || '').trim())}」 장부로 시간을 잽니다">티켓</a>` : '';
+}
 function briefOpen(){
   if (!BRIEF) return;
-  briefFill(); $('#brf').showModal(); $('#brf').scrollTop = 0;
+  briefFill(); $('#brf').showModal(); $('#brf').scrollTop = 0; BRIEF_Y = 0;
   if (BRIEF.day === keyOf(new Date())){ lsSet(BRIEF_SEEN, BRIEF.day); drawBrief(); }
 }
 $('#brf').addEventListener('click', e => {
   if (e.target.id === 'brf'){ e.target.close(); return; }
   if (e.target.closest('[data-brf="close"]')){ $('#brf').close(); return; }
   const pg = e.target.closest('[data-brfpg]');
-  if (pg){ $('#brf').close(); pgOpen(pg.dataset.brfpg); }
+  if (pg){ const y = $('#brf').scrollTop; $('#brf').close(); pgBack = true; pgOpen(pg.dataset.brfpg); if (!$('#pgd').open){ pgBack = false; $('#brf').showModal(); } BRIEF_Y = y; return; }
+  const st = e.target.closest('[data-brstep]');
+  if (st){ briefAdd([+st.dataset.brstep]); return; }
+  if (e.target.closest('[data-brall]')){ briefAdd((BRIEF.steps || []).map((x, i) => i)); return; }
 });
 function refresh(){ briefSync(); pullMan(); drawFlow(); drawDay(); drawCounts(); drawAm(); drawSai(); drawWarn(); pullCalView(); memoSync(); pullBang(); saiSync(); amFlush(); }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
