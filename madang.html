@@ -155,6 +155,25 @@ header .day{margin-left:auto;margin-right:4px;font-family:"Gowun Batang",serif;c
 .sai .nm:focus-visible{outline:3px solid #2a4a86;outline-offset:3px}
 .sai .nm mark{background:linear-gradient(180deg,transparent 45%,#ffe65a 45%,#ffe65a 90%,transparent 90%);color:inherit}
 .sai ul{list-style:none;margin:6px 0 0;padding:0;flex:1 1 0;min-height:0;overflow-y:auto}   /* 높이는 옆 카드 두 줄이 정하고, 넘치면 칸 안에서 굴린다 */
+/* 페이지 네모(2026-12-10, 작가가 정함): 붉은 세로줄 왼쪽 여백에 일마다 작은 네모 — 누르면 방점의 그 일 페이지에 적는 창 */
+.sai li{position:relative}
+.sai ul#saiList{margin-left:-36px;padding-left:36px}   /* 목록이 칸 안에서 굴러도 네모가 잘리지 않게 붉은 줄 왼쪽까지 넓힌다 */
+.sai li .pgb{position:absolute;left:-33px;top:7px;width:14px;height:14px;border:1.4px solid #8b97a8;border-radius:2px;background:#fffef8;padding:0;cursor:pointer}
+.sai li .pgb:hover{border-color:#1d2a47;background:#fff}
+.sai li .pgb:focus-visible{outline:3px solid #2a4a86;outline-offset:2px}
+.sai li .pgb.has::after{content:"";position:absolute;left:2px;right:2px;top:3px;height:5px;border-top:1.2px solid #8b97a8;border-bottom:1.2px solid #8b97a8}
+dialog.pgd{border:1.5px solid #1d2a47;border-radius:10px;background:#f5f5ef;color:#1d2a47;padding:16px 18px 14px;width:520px;max-width:calc(100vw - 24px);max-height:calc(100vh - 40px);font-family:"Gowun Dodum",sans-serif;
+  background-image:linear-gradient(90deg,transparent 10px,#e9a0a6 10px,#e9a0a6 11.5px,transparent 11.5px)}
+dialog.pgd::backdrop{background:rgba(37,34,29,.45)}
+.pgd h2{font-family:"Gowun Batang",serif;font-size:19px;line-height:1.35;margin:0 0 8px;word-break:keep-all;overflow-wrap:anywhere}
+.pgd .old{font-size:13px;line-height:1.6;color:#4d5562;white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;border-top:1px dashed #b9c4d2;border-bottom:1px dashed #b9c4d2;padding:6px 2px;margin:0 0 10px}
+.pgd .old:empty::before{content:"페이지가 비어 있습니다.";color:#8b9099}
+.pgd .old .nw{color:#1d2a47}
+.pgd textarea{width:100%;box-sizing:border-box;min-height:84px;font:inherit;font-size:15px;line-height:1.55;border:1.2px solid #b9c4d2;border-radius:6px;padding:8px 10px;background:#fff;color:#1d2a47;resize:vertical}
+.pgd .hint{font-size:12px;color:#6f7885;margin:5px 0 0;word-break:keep-all}
+.pgd .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
+.pgd .acts button{font:inherit;font-size:14px;border:1.2px solid #1d2a47;border-radius:6px;padding:5px 14px;background:#fff;color:#1d2a47;cursor:pointer}
+.pgd .acts button.go{background:#1d2a47;color:#fff}
 .sai li label{display:grid;grid-template-columns:20px 1fr;gap:8px;align-items:start;padding:3px 0;cursor:pointer}
 .sai li input{width:17px;height:17px;margin:5px 0 0;accent-color:#1d2a47;cursor:pointer}
 .sai li .tt{font-family:"Nanum Pen Script",cursive;font-size:23px;line-height:1.13;word-break:keep-all;overflow-wrap:anywhere}
@@ -527,6 +546,13 @@ button:focus-visible,.keybtn:focus-visible{outline:3px solid #2a4a86;outline-off
 
   <div class="acts"><button type="button" data-act="close">닫는다</button></div>
 </dialog>
+<dialog class="pgd" id="pgd" aria-labelledby="pgdT">
+  <h2 id="pgdT"></h2>
+  <div class="old" id="pgdOld"></div>
+  <textarea id="pgdIn" placeholder="이 일에 대해 적습니다. 지금 날짜와 시각이 앞에 붙어 방점의 페이지에 들어갑니다."></textarea>
+  <p class="hint">줄을 바꾸면 줄마다 따로 들어갑니다. 「12/13까지 …」처럼 할 일의 날짜를 적어도 됩니다. 맥에서는 ⌘+엔터로도 적습니다.</p>
+  <div class="acts"><button type="button" data-pg="close">그만두기</button><button type="button" class="go" data-pg="send">페이지에 적기</button></div>
+</dialog>
 <div id="toast" role="status"></div>
 <div id="pull" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg><span>당겨서 새로고침</span></div>
 <script>
@@ -825,12 +851,13 @@ function saiRows(){
 function drawSai(){
   const R = saiRows(), ul = $('#saiList');
   ul.innerHTML = (R || []).map(({ t, on, app }) => app
-    ? `<li data-id="${esc(String(t.id))}" class="ap${on ? ' on' : ''}">${on ? '<span class="lk">' : `<a class="lk" href="${SAI_APPS[app].file}#${encodeURIComponent(SAI_APPS[app].key)}=${encodeURIComponent(String(t.id))}" data-app="${app}" title="누르면 ${SAI_APPS[app].lab}${app === 'ticket' ? '이' : '가'} 이 일을 고른 채 열립니다">`}<i class="ar" aria-hidden="true">${on ? '✓' : '→'}</i><span class="tt">${esc(String(t.text || '').trim())}<i class="wh">${SAI_APPS[app].lab}</i></span>${on ? '</span>' : '</a>'}</li>`
-    : `<li data-id="${esc(String(t.id))}"${on ? ' class="on"' : ''}><label><input type="checkbox"${on ? ' checked' : ''}><span class="tt">${esc(String(t.text || '').trim())}</span></label></li>`).join('');
+    ? `<li data-id="${esc(String(t.id))}" class="ap${on ? ' on' : ''}">${pgBtn(t)}${on ? '<span class="lk">' : `<a class="lk" href="${SAI_APPS[app].file}#${encodeURIComponent(SAI_APPS[app].key)}=${encodeURIComponent(String(t.id))}" data-app="${app}" title="누르면 ${SAI_APPS[app].lab}${app === 'ticket' ? '이' : '가'} 이 일을 고른 채 열립니다">`}<i class="ar" aria-hidden="true">${on ? '✓' : '→'}</i><span class="tt">${esc(String(t.text || '').trim())}<i class="wh">${SAI_APPS[app].lab}</i></span>${on ? '</span>' : '</a>'}</li>`
+    : `<li data-id="${esc(String(t.id))}"${on ? ' class="on"' : ''}>${pgBtn(t)}<label><input type="checkbox"${on ? ' checked' : ''}><span class="tt">${esc(String(t.text || '').trim())}</span></label></li>`).join('');
   const left = R ? R.filter(x => !x.on).length : 0;
   $('#saiMsg').textContent = !R ? (K.mr && K.mr.url ? (bjTried ? '방점 목록을 받지 못했습니다.' : '') : '열쇠 꾸러미에 미래 열쇠를 넣으면 보입니다.')
     : AMS.out.length ? '방점에 보내지 못한 것이 ' + AMS.out.length + '개 있습니다.'
     : left ? '' : R.length ? '고른 일을 다 했습니다.' : '「오늘」에서 동그라미로 고르면 여기에 나옵니다.';
+  if ($('#pgd') && $('#pgd').open) pgDraw();   // 방점이 받으면 「보내는 중」이 페이지 줄로 바뀐다
 }
 $('#saiList').addEventListener('change', e => {
   const li = e.target.closest('li'); if (!li) return;
@@ -852,6 +879,44 @@ $('#saiList').addEventListener('change', e => {
   }
   lsSet(SAI_KEY, SAIS); drawSai(); saiSync(true);
 });
+/* ── 페이지 네모(2026년 12월 10일, 작가가 정함) ──
+   오늘 칸의 일마다 붉은 줄 왼쪽에 네모. 누르면 방점의 그 일 페이지의 끝 줄들과 적는 칸이 뜬다.
+   적으면 줄마다 방점에 쪽지 line {target: 일 id, text: "월/일 시:분 글"}. 방점의 pullActs가 datedLine으로 읽어 그날 기록 줄(— 12/10 14:32 · 글)로 차례에 넣는다.
+   방점이 받기 전까지 이 창에서는 PGS(이 탭에만)로 「보내는 중」 줄을 보인다. 페이지 글은 BJV.tasks(없으면 bangjeom.state)의 note — 읽기만 */
+const PGS = {};
+const pgLines = t => String((t && t.note) || '').replace(/\s+$/, '').split('\n');
+function pgBtn(t){ return `<button type="button" class="pgb${String(t.note || '').trim() ? ' has' : ''}" data-pg="${esc(String(t.id))}" title="페이지에 적기" aria-label="${esc(String(t.text || '').trim())} — 페이지에 적기"></button>`; }   // 함수 선언 — drawSai가 이 줄보다 먼저 불릴 수 있다
+let pgId = '';
+function pgDraw(){
+  const { T } = amTasks(), t = T && T.find(x => String(x.id) === pgId); if (!t) return;
+  $('#pgdT').textContent = String(t.text || '').trim();
+  const L = pgLines(t).filter(l => l.trim()), note = L.join('\n');
+  const mine = (PGS[pgId] || []).filter(x => !note.includes(x.body));
+  PGS[pgId] = mine;
+  $('#pgdOld').innerHTML = L.slice(-8).map(l => esc(l)).join('\n') + (mine.length ? (L.length ? '\n' : '') + mine.map(x => `<span class="nw">— ${esc(x.at)} · ${esc(x.body)}  (보내는 중)</span>`).join('\n') : '');
+  if (L.length > 8) $('#pgdOld').insertAdjacentHTML('afterbegin', `<span style="color:#8b9099">… 앞의 ${L.length - 8}줄은 방점에서</span>\n`);
+  $('#pgdOld').scrollTop = $('#pgdOld').scrollHeight;
+}
+function pgOpen(id){
+  pgId = id; $('#pgdIn').value = ''; pgDraw();
+  if (!$('#pgdT').textContent) return;
+  $('#pgd').showModal(); $('#pgdIn').focus();
+}
+function pgSend(){
+  const v = $('#pgdIn').value.split('\n').map(oneLine).filter(Boolean); if (!v.length || !pgId) return;
+  if (!canSend()){ toast('열쇠 꾸러미에 미래 열쇠가 없어 보내지 못합니다'); return; }
+  const d = new Date(), at = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  v.forEach(body => { amSend('line', pgId, at + ' ' + body); (PGS[pgId] = PGS[pgId] || []).push({ at, body }); });
+  $('#pgdIn').value = ''; pgDraw();
+  toast(v.length > 1 ? `${v.length}줄을 페이지에 보냈습니다` : '페이지에 보냈습니다');
+}
+$('#saiList').addEventListener('click', e => { const b = e.target.closest('.pgb'); if (!b) return; e.preventDefault(); e.stopPropagation(); pgOpen(b.dataset.pg); });
+$('#pgd').addEventListener('click', e => {
+  if (e.target.id === 'pgd'){ e.target.close(); return; }
+  const a = e.target.closest('[data-pg]'); if (!a) return;
+  if (a.dataset.pg === 'close') $('#pgd').close(); else pgSend();
+});
+$('#pgdIn').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)){ e.preventDefault(); pgSend(); } });
 async function saiSync(force){
   if (saiBusy || !(K.mr && K.mr.url && K.mr.key) || (!force && Date.now() - SAIV.at < 60000)) return;
   saiBusy = true;
