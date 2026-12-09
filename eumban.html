@@ -99,6 +99,7 @@ details.pr pre{white-space:pre-wrap;font-family:inherit;font-size:13.5px;line-he
 .alb .sec{font-size:15px;line-height:1.75;white-space:pre-wrap;margin:0}
 .alb .listen{display:flex;gap:10px;flex-wrap:wrap;font-size:13px;margin-top:10px}
 .songs{margin-top:12px}
+a.tb{text-decoration:none;display:inline-block}
 .songs summary{cursor:pointer;font-size:14px;color:var(--soft)}
 .songs ol{list-style:none;margin:8px 0 0;padding:0;font-size:14.5px;line-height:1.5}
 .songs li{display:grid;grid-template-columns:2.2em 1fr auto auto;gap:4px 8px;align-items:center;padding:5px 0;border-bottom:1px solid #ece7db}
@@ -550,7 +551,7 @@ function listenLinks(a){
   const am = a.art && a.art.url ? esc(a.art.url) : `https://music.apple.com/kr/search?term=${q}`;
   return `<div class="listen">듣기:
     <a href="${am}" target="_blank" rel="noopener">애플 뮤직</a>
-    <a href="${a.sp && a.sp.url ? esc(a.sp.url) : `https://open.spotify.com/search/${q}`}" target="_blank" rel="noopener">스포티파이</a>
+    ${spLink(a, '스포티파이')}
     <a href="https://www.youtube.com/results?search_query=${q}" target="_blank" rel="noopener">유튜브</a></div>`;
 }
 
@@ -707,9 +708,19 @@ async function useLink(a, text){
     }
   } catch(e){ view.pickMsg = '링크에서 음반을 찾지 못했습니다. 링크를 다시 복사해 보세요.'; if (!typing()) render(); }
 }
+/* 「듣기」의 스포티파이 링크(2026-12-09): 맥에서는 spotify: 주소로 스포티파이 앱을 바로 연다(작가가 그대로 두기로 함).
+   아이폰 · 아이패드는 https 주소(설치된 앱이 받아 연다). 맥에서는 크롬 바로가기로 쓴다 — 거기서는 끼운 플레이어도 전곡이 나온다 */
+function spLink(a, label, cls){
+  const q = `${a.artist || ''} ${a.title || ''}`.trim();
+  const app = DEV === 'mac';
+  const href = a.sp && a.sp.id
+    ? (app ? `spotify:album:${a.sp.id}` : `https://open.spotify.com/album/${a.sp.id}`)
+    : (app ? `spotify:search:${encodeURIComponent(q)}` : `https://open.spotify.com/search/${encodeURIComponent(q)}`);
+  return `<a href="${esc(href)}"${app ? '' : ' target="_blank" rel="noopener"'}${cls ? ` class="${cls}"` : ''}>${label}</a>`;
+}
 function spHTML(a, isNow){
   if (!a.sp || !a.sp.id) return '';
-  const open = view.spOpen[a.id] ?? (isNow && !(a.songs && a.songs.length));
+  const open = view.spOpen[a.id] ?? isNow;   // 지금 듣는 음반은 늘 펼쳐 둔다 — 여기서 듣는다
   return `<details class="songs" data-sp="${a.id}" ${open ? 'open' : ''}><summary>스포티파이 플레이어</summary>
     <iframe src="https://open.spotify.com/embed/album/${encodeURIComponent(a.sp.id)}" title="스포티파이 플레이어" style="width:100%;height:352px;border:0;border-radius:12px;margin-top:8px" loading="lazy" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"></iframe></details>`;
 }
