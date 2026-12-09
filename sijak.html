@@ -735,12 +735,14 @@ async function loadTodo(k){
    끝냄은 반복 일이 남기는 기록 사본(echo)으로 본다: data.log의 그날 items + data.tasks의 끝낸 것. 정오와 관계없이 그날 끝냈으면 한 것.
    읽는 곳: 이 브라우저의 방점 저장소(bangjeom.state)와 방점의 표 가운데 판(rev)이 새것. 끼워 넣은 방점이 저장소를 고치면 바로 다시 그린다(storage).
    하루의 경계는 방점처럼 자정. RT_FROM(다섯을 정한 날)보다 앞선 날은 세지 않는다 */
+/* 2026년 12월 10일(작가가 정함): 몰입1 · 몰입2 → 오전 2시간 · 오후 2시간, 호수 한 바퀴 뒤에 저녁 2시간(일곱). 셋 다 단축어 「몰입」. 옛 이름도 같은 자리로 알아본다(지난 기록). 저녁은 12/10부터 센다. 저녁(from)은 그날부터만 「모두」에 센다 */
 const RT_AM=[
   {re:/^\s*프로페시아\s*복용\s*$/, name:'프로페시아 복용'},
   {re:/^\s*모닝\s*페이지\s*작성\s*$/, name:'모닝페이지 작성'},
-  {re:/^\s*몰입\s*1\s*$/, name:'몰입1'},
-  {re:/^\s*몰입\s*2\s*$/, name:'몰입2'},
+  {re:/^\s*(?:오전\s*2\s*시간|몰입\s*1)\s*$/, name:'오전 2시간'},
+  {re:/^\s*(?:오후\s*2\s*시간|몰입\s*2)\s*$/, name:'오후 2시간'},
   {re:/^\s*호수\s*한\s*바퀴\s*$/, name:'호수 한 바퀴'},
+  {re:/^\s*저녁\s*2\s*시간\s*$/, name:'저녁 2시간', from:'2026-12-10'},
   {re:/^\s*모닝\s*페이지\s*리뷰\s*$/, name:'모닝페이지 리뷰'}
 ];
 const RT_FROM='2026-11-28', RT_DAYS=30, RT_DAYS_PHONE=14;
@@ -760,7 +762,7 @@ function rtData(){
   const mk=t=>keyOf(new Date(t)), today=mk(Date.now());
   const by={};   /* 날짜 → 자리마다 가장 이른 끝낸 시각 */
   const see=(text,at)=>{ const ms=Date.parse(at); if(!ms) return; const i=RT_AM.findIndex(x=>x.re.test(String(text||''))); if(i<0) return;
-    const k=mk(ms), a=by[k]||(by[k]=[0,0,0,0,0]); if(!a[i]||ms<a[i]) a[i]=ms; };
+    const k=mk(ms), a=by[k]||(by[k]=RT_AM.map(()=>0)); if(!a[i]||ms<a[i]) a[i]=ms; };
   (D.log||[]).forEach(e=>e&&(e.items||[]).forEach(i=>{ if(i&&i.echo) see(i.text,i.at); }));
   D.tasks.forEach(t=>{ if(t&&t.done&&t.echo&&t.doneAt) see(t.text,t.doneAt); });
   const d0=new Date(), md0=(d0.getMonth()+1)+'/'+d0.getDate()+' ';
@@ -768,8 +770,8 @@ function rtData(){
   /* 칸: RT_FROM부터 앞에서 채우고, 30칸이 차면 가장 오래된 날이 왼쪽에서 빠진다. 오늘 뒤의 칸은 비워 둔다 */
   const t0=new Date(d0.getFullYear(),d0.getMonth(),d0.getDate()), f=parseKey(RT_FROM), N=rtN(), old=new Date(t0.getFullYear(),t0.getMonth(),t0.getDate()-(N-1));
   const start=f>old?f:old, days=[];
-  for(let n=0;n<N;n++){ const d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+n), k=keyOf(d), at=(by[k]||[0,0,0,0,0]).slice();
-    days.push({k, d, at, fut:k>today, today:k===today, n:at.filter(Boolean).length}); }
+  for(let n=0;n<N;n++){ const d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+n), k=keyOf(d), at=(by[k]||RT_AM.map(()=>0)).slice(), need=RT_AM.filter(x=>!x.from||x.from<=k).length;
+    days.push({k, d, at, need, fut:k>today, today:k===today, n:at.filter((v,j)=>v&&(!RT_AM[j].from||RT_AM[j].from<=k)).length}); }
   return {days, touch:RT_AM.map((x,i)=>touched(i))};
 }
 function renderRoutine(){
@@ -779,20 +781,20 @@ function renderRoutine(){
   el.hidden=false;
   const N=RT_AM.length, hm=ms=>{ const t=new Date(ms); return pad(t.getHours())+':'+pad(t.getMinutes()); };
   const day=x=>(x.d.getMonth()+1)+'월 '+x.d.getDate()+'일 ('+WD[x.d.getDay()]+')';
-  const td=R.days.find(x=>x.today), nDone=td?td.n:0, full=R.days.filter(x=>!x.fut&&x.n>=N).length;
+  const td=R.days.find(x=>x.today), nDone=td?td.n:0, full=R.days.filter(x=>!x.fut&&x.n>=x.need).length;
   /* 오늘 다섯을 다 했으면 「모두」 한 줄만 보이고 다섯 줄은 접는다(2026년 12월 1일, 작가가 정함). 「모두」를 누르면 펼치고 접는다 */
-  const allDone=nDone>=N, tdk=td?td.k:'';
+  const allDone=!!td&&nDone>=td.need, tdk=td?td.k:'';
   if(rtOpen&&rtOpen!==tdk) rtOpen=null;
   const fold=allDone&&!rtOpen;
-  let h=`<div class="strip-head"><span class="strip-name">루틴</span><span class="strip-num">${nDone}<span class="of"> / ${N}</span></span></div><div class="rtg${fold?' fold':''}" style="grid-template-columns:max-content repeat(${R.days.length},minmax(0,1fr))">`;
+  let h=`<div class="strip-head"><span class="strip-name">루틴</span><span class="strip-num">${nDone}<span class="of"> / ${td?td.need:N}</span></span></div><div class="rtg${fold?' fold':''}" style="grid-template-columns:max-content repeat(${R.days.length},minmax(0,1fr))">`;
   /* 날짜: 첫 칸·1일·월요일·오늘에만 적는다(오늘 바로 앞 칸은 겹치므로 비운다) */
   h+=`<span class="nm"></span>`+R.days.map((x,i)=>{
     const nx=R.days[i+1], show=!x.fut&&(x.today||((i===0||x.d.getDate()===1||x.d.getDay()===1)&&!(nx&&nx.today)));
     const lbl=show?((i===0||x.d.getDate()===1)?(x.d.getMonth()+1)+'/'+x.d.getDate():x.d.getDate()):'';
     return `<span class="dt${x.today?' today':''}">${lbl!==''?`<span>${lbl}</span>`:''}</span>`; }).join('');
   /* 종합: 다섯을 다 한 날은 꽉 찬 원, 일부는 개수만큼 옅게. 다 한 날이 이어지면 잇는다 */
-  h+=`<span class="nm all sumrow${allDone?' tg':''}"${allDone?` id="rtTg" title="${fold?'루틴 여섯 줄 펼치기':'접기'}"`:''}>모두${allDone?(fold?' ▸':' ▾'):''}</span>`+R.days.map((x,i)=>x.fut?`<span class="c sumrow"></span>`:
-    `<span class="c sumrow n${x.n}${x.today?' now':''}${i&&x.n>=N&&R.days[i-1].n>=N?' lk':''}" title="${day(x)} · ${x.n} / ${N}"><i></i></span>`).join('');
+  h+=`<span class="nm all sumrow${allDone?' tg':''}"${allDone?` id="rtTg" title="${fold?'루틴 일곱 줄 펼치기':'접기'}"`:''}>모두${allDone?(fold?' ▸':' ▾'):''}</span>`+R.days.map((x,i)=>x.fut?`<span class="c sumrow"></span>`:
+    `<span class="c sumrow ${x.n>=x.need?'n5':x.n?'n'+Math.min(4,Math.ceil(x.n/x.need*4)):''}${x.today?' now':''}${i&&x.n>=x.need&&R.days[i-1].n>=R.days[i-1].need?' lk':''}" title="${day(x)} · ${x.n} / ${x.need}"><i></i></span>`).join('');
   RT_AM.forEach((r,j)=>{
     h+=`<span class="nm rr">${esc(r.name)}</span>`+R.days.map((x,i)=>{
       if(x.fut) return `<span class="c rr"></span>`;
@@ -2421,7 +2423,7 @@ function renderSet(){
 
   <h3>보이는 칸</h3>
   <p class="note">처음 화면에 보일 칸을 고릅니다. 이 기기에만 적어 둡니다.</p>
-  <label class="shw"><input type="checkbox" id="shRt"${cfg.show.rt?' checked':''}> 루틴 — 방점의 기본 루틴 여섯</label>
+  <label class="shw"><input type="checkbox" id="shRt"${cfg.show.rt?' checked':''}> 루틴 — 방점의 기본 루틴 일곱</label>
   <label class="shw"><input type="checkbox" id="shT"${cfg.show.todo?' checked':''}> 할 일 — 방점의 오늘 화면, 티켓 열기 · 책상 열기</label>
 
   <h3>여는 앱</h3>
