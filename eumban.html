@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="ko"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>음반 공부</title>
+<meta name="apple-mobile-web-app-title" content="음반 공부">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#e9e5da">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Gowun+Dodum&display=swap" rel="stylesheet">
+<!--
+  음반 공부(2026-12-09) — 한 분야(모던재즈 · 오페라 · 국악 …)를 음반 한 장씩 들으며 익힌다.
+  흐름: 분야를 만든다 → 앱이 프롬프트를 만든다 → 작가가 클로드에 붙여 넣는다 → 클로드의 답을 앱에 붙여 넣으면 음반 · 설명으로 나눠 저장
+        → 듣고 감상을 적는다 → 다음 프롬프트에 지금까지의 음반과 감상이 모두 실린다 → 되풀이.
+  ▸ 클로드와는 복사 · 붙여 넣기로만 잇는다(API 키를 박지 않는다). 클로드의 답 모양은 promptFor()의 [머리] 목록, 읽는 법은 parseAnswer().
+    머리를 바꾸면 두 함수를 함께 고친다.
+  ▸ 저장: localStorage 'eumban.v1' { v:1, cur:분야 id, fields:[{ id, name, goal, at, maps:[{at, text, after}], albums:[album…] }] }
+      album = { id, title, artist, year, tracks, intro, listen, terms:[{w,d}], at(추천받은 날), heard(들은 날), note(감상), like('좋음'|'그저'|'낯섦'|''), answer(그 감상에 대한 클로드의 답) }
+    'eumban.bak' = 가져오기 직전의 사본. 수파베이스 없음, 다른 앱과 주고받는 것 없음 — 이 기기에만. 기기를 옮길 때는 내보내기 · 가져오기.
+-->
+<style>
+:root{ --ground:#e9e5da; --paper:#fbf9f3; --ink:#25221d; --soft:#5f594d; --faint:#8a8476; --line:#d5cfc0; --accent:#6b3a1f; --accent-bg:#f1e6dc; --teal:#1f5f6b; --teal-bg:#e3ecec; --red:#9b2c25 }
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--ground);color:var(--ink);font-family:"Gowun Dodum",system-ui,sans-serif;min-height:100vh;word-break:keep-all;overflow-wrap:anywhere;-webkit-text-size-adjust:100%}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+.wrap{max-width:760px;margin:0 auto;padding:22px 18px 80px}
+a{color:var(--teal)}
+
+header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+header h1{font-family:"Gowun Batang",serif;font-weight:700;font-size:28px;letter-spacing:.2em;margin:0;white-space:nowrap}
+header p{margin:0;color:var(--soft);font-size:14px}
+header .sp{flex:1}
+
+.tb{border:1.4px solid var(--ink);background:transparent;border-radius:20px;padding:4px 13px;font-size:13.5px;white-space:nowrap}
+.tb:hover{background:rgba(255,255,255,.5)}
+.tb.on,.tb[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.tb.main{background:var(--accent);border-color:var(--accent);color:#fff}
+.tb.main:hover{background:#5a2f18}
+.tb.quiet{border-color:var(--line);color:var(--soft)}
+.tb:disabled{opacity:.4;cursor:default}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+
+/* 분야 */
+#fields{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+#fields .tb small{opacity:.7;margin-left:4px;font-variant-numeric:tabular-nums}
+
+.card{background:var(--paper);border-radius:6px;padding:20px 22px;box-shadow:0 1px 0 rgba(0,0,0,.06),0 10px 22px -16px rgba(40,30,10,.5);margin-bottom:16px}
+.card h2{font-family:"Gowun Batang",serif;font-size:22px;line-height:1.3;margin:0 0 4px}
+.card h3{font-family:"Gowun Batang",serif;font-size:15px;margin:18px 0 6px;color:var(--soft)}
+.card .goal{color:var(--soft);font-size:14px;line-height:1.6;margin:0}
+.fhead{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.fhead .t{flex:1;min-width:200px}
+.fhead .btns{display:flex;gap:6px;flex-wrap:wrap}
+.stat{font-size:13px;color:var(--faint);margin-top:6px;font-variant-numeric:tabular-nums}
+
+#tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
+
+label.l{display:block;font-size:13px;color:var(--soft);margin:14px 0 5px}
+input[type=text],textarea{width:100%;border:1.4px solid var(--line);border-radius:5px;background:#fff;padding:8px 10px;font-size:15px;line-height:1.6}
+textarea{resize:vertical;min-height:90px}
+textarea.big{min-height:200px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.hint{font-size:13px;color:var(--faint);line-height:1.6;margin:8px 0 0}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chips button{border:1px solid var(--line);background:#fff;border-radius:14px;padding:2px 10px;font-size:13px;color:var(--soft)}
+
+/* 다음 차례 */
+.step{border-left:5px solid var(--accent)}
+.step .k{font-size:12px;letter-spacing:.08em;color:var(--accent);margin:0 0 4px}
+details.pr{margin-top:12px}
+details.pr summary{cursor:pointer;font-size:13.5px;color:var(--soft)}
+details.pr pre{white-space:pre-wrap;font-family:inherit;font-size:13.5px;line-height:1.65;background:#f4f1e8;border-radius:5px;padding:12px 14px;max-height:340px;overflow:auto;margin:8px 0 0}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:8px 16px;border-radius:20px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9;max-width:90vw;text-align:center}
+.toast.on{opacity:1}
+
+/* 음반 */
+.alb .no{font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums}
+.alb h2{margin-top:2px}
+.alb .who{font-size:15px;color:var(--soft);margin:0}
+.alb .sec{font-size:15px;line-height:1.75;white-space:pre-wrap;margin:0}
+.alb .listen{display:flex;gap:10px;flex-wrap:wrap;font-size:13px;margin-top:10px}
+.alb .terms{margin:0;padding:0;list-style:none;display:grid;gap:4px;font-size:14.5px;line-height:1.6}
+.alb .terms b{font-weight:700}
+.mine{background:var(--accent-bg);border-radius:5px;padding:12px 14px;margin-top:14px}
+.mine .h{font-size:12.5px;color:var(--accent);margin:0 0 4px}
+.mine .sec{font-size:15px}
+.ans{background:var(--teal-bg);border-radius:5px;padding:12px 14px;margin-top:8px}
+.ans .h{font-size:12.5px;color:var(--teal);margin:0 0 4px}
+.likes{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.alb .foot{display:flex;gap:6px;flex-wrap:wrap;margin-top:14px;align-items:center}
+.alb .foot .sp{flex:1}
+.alb .date{font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums}
+.alb.fold .body{display:none}
+.alb .opener{all:unset;cursor:pointer;display:block}
+.badge{font-size:12px;border-radius:10px;padding:1px 9px;white-space:nowrap;background:var(--accent-bg);color:var(--accent);margin-left:6px;vertical-align:middle;font-family:"Gowun Dodum",sans-serif;font-weight:400}
+.badge.now{background:var(--accent);color:#fff}
+
+/* 지도 · 용어 */
+.map .sec{white-space:pre-wrap;font-size:15px;line-height:1.75;margin:0}
+.map .date{font-size:12px;color:var(--faint);margin-bottom:6px}
+.gl{list-style:none;margin:0;padding:0}
+.gl li{padding:9px 0;border-bottom:1px solid var(--line);font-size:15px;line-height:1.6}
+.gl li b{font-family:"Gowun Batang",serif}
+.gl .from{display:block;font-size:12px;color:var(--faint)}
+.empty{color:var(--faint);font-size:14px;line-height:1.7}
+
+/* 미리 보기 */
+.pv{border:1.4px dashed var(--accent);border-radius:6px;padding:12px 14px;margin-top:14px;background:#fff}
+.pv .warn{color:var(--red);font-size:13.5px}
+
+#printbook{display:none}
+@page{size:A5 portrait;margin:14mm 13mm}
+@media print{
+  body{background:#fff}
+  .wrap,.toast{display:none!important}
+  #printbook{display:block;font-family:"Gowun Batang",serif;color:#000;font-size:10pt;line-height:1.65}
+  #printbook h1{font-size:16pt;margin:0 0 2mm}
+  #printbook .goal{font-size:9.5pt;margin:0 0 6mm}
+  #printbook .a{break-inside:auto;margin-bottom:7mm;padding-top:3mm;border-top:.6pt solid #000}
+  #printbook h2{font-size:12.5pt;margin:0}
+  #printbook .who{margin:0 0 2mm;font-size:9.5pt}
+  #printbook h3{font-size:9pt;margin:3mm 0 1mm;letter-spacing:.05em}
+  #printbook p{margin:0;white-space:pre-wrap}
+  #printbook .map{break-before:page}
+}
+@media (max-width:520px){
+  .wrap{padding:16px 12px 70px}
+  .card{padding:16px 15px}
+  header h1{font-size:24px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>음반 공부</h1>
+    <p>한 장씩 듣고, 적고, 다음 장으로.</p>
+    <span class="sp"></span>
+    <button class="tb quiet" id="btnData">자료</button>
+  </header>
+
+  <nav id="fields"></nav>
+  <main id="main"></main>
+</div>
+<div id="printbook"></div>
+<div class="toast" id="toast"></div>
+<input type="file" id="fileIn" accept="application/json,.json" hidden>
+
+<script>
+'use strict';
+const KEY = 'eumban.v1';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+const fmtDay = s => s ? s.slice(0,10).replace(/-/g, '.') : '';
+
+let S = load();
+let view = { tab: 'flow', open: {}, draft: '', wish: '', parsed: null, edit: null, dataOpen: false, newField: false };
+
+function load(){
+  try { const o = JSON.parse(localStorage.getItem(KEY)); if (o && Array.isArray(o.fields)) return o; } catch(e){}
+  return { v:1, cur:null, fields:[] };
+}
+function save(){
+  try { localStorage.setItem(KEY, JSON.stringify(S)); }
+  catch(e){ toast('저장하지 못했습니다. 「자료」에서 내보내기를 해 두세요.'); }
+}
+function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2400); }
+const curField = () => S.fields.find(f => f.id === S.cur) || null;
+
+/* ───────── 프롬프트 ───────── */
+function albumLine(a, i){
+  const head = `${i+1}. 「${a.title}」 — ${a.artist}${a.year ? ` (${a.year})` : ''}`;
+  if (!a.heard) return head + ' / 아직 듣지 않음';
+  const like = a.like ? ` [${likeWord(a.like)}]` : '';
+  const note = (a.note || '').trim().replace(/\s*\n+\s*/g, ' ');
+  return head + like + (note ? `\n   내 감상: ${note}` : '\n   내 감상: (적지 않음)');
+}
+function likeWord(k){ return ({'좋음':'좋았다','그저':'그저 그랬다','낯섦':'낯설었다'})[k] || k; }
+
+function promptFor(f, wish){
+  const A = f.albums;
+  const L = [];
+  L.push(`너는 음악을 가르치는 다정하고 정확한 선생님이다. 나는 소설가이고, 음반을 한 장씩 들으며 「${f.name}」을(를) 공부하고 있다. 나는 음악 전공자가 아니다. 전문 용어는 처음 나올 때 풀어 주면 좋겠다.`);
+  if (f.goal) L.push(`\n내가 이 분야에서 알고 싶은 것: ${f.goal}`);
+  const others = S.fields.filter(x => x.id !== f.id && x.albums.some(a => a.heard));
+  if (others.length){
+    L.push(`\n(참고: 다른 분야에서 이미 들은 것 — ` + others.map(x => {
+      const liked = x.albums.filter(a => a.heard && a.like === '좋음').slice(-3).map(a => `「${a.title}」`).join(', ');
+      return `${x.name} ${x.albums.filter(a => a.heard).length}장${liked ? `, 좋았던 것 ${liked}` : ''}`;
+    }).join(' / ') + '. 이어 줄 수 있으면 이어 줘.)');
+  }
+  if (!A.length){
+    L.push(`\n아직 이 분야에서 들은 음반이 없다. 이 분야에 들어서는 첫 음반으로 한 장을 골라 달라. 처음 듣는 사람이 이 분야의 중심을 귀로 붙잡을 수 있는 음반이면 좋겠다. 앞으로 여러 장을 차례로 들으며 이 분야의 지도를 그려 갈 것이니, 그 첫걸음이 되게 골라 달라.`);
+  } else {
+    L.push(`\n지금까지 들은 음반(들은 차례):`);
+    A.forEach((a, i) => L.push(albumLine(a, i)));
+    const last = A[A.length - 1];
+    L.push(`\n가장 최근에 들은 「${last.title}」에 대한 내 감상을 특히 잘 읽어 달라. 내가 좋아한 것은 더 깊이 들어가고, 낯설어하거나 잘 모르겠다고 한 것은 다른 길로 풀어 주면 좋겠다. 감상에 질문이 있으면 답해 주고, 내가 잘못 들은 것이 있으면 바로잡아 달라. 그다음 앞의 음반과 겹치지 않게, 이 분야의 지도를 넓혀 가는 다음 음반 한 장을 골라 달라.`);
+    const m = f.maps && f.maps[f.maps.length - 1];
+    if (m) L.push(`\n지난번 네가 정리해 준 내 공부의 지도:\n${m.text}`);
+  }
+  if (wish && wish.trim()) L.push(`\n이번에 바라는 것: ${wish.trim()}`);
+  L.push(`
+답은 꼭 아래 모양으로, 대괄호 머리를 그대로 써서 해 달라(앱이 이 머리로 나눠 저장한다). 실제로 나온 음반만, 정확한 제목과 연도로. 음반 제목은 원래 제목 그대로 쓰고 필요하면 괄호에 우리말 풀이를 붙여 달라.
+
+[감상에 대한 답]
+${A.length ? '내 감상을 읽고 해 줄 말. 내가 들은 것을 음악의 말로 짚어 주기. 서너 문단 이내.' : '없음'}
+[음반]
+음반 제목
+[음악가]
+음악가(연주자 · 지휘자 · 악단)
+[연도]
+녹음 또는 발매 연도
+[먼저 들을 곡]
+두세 곡
+[소개]
+이 음반이 무엇이고 왜 지금 이 차례인지. 역사 속의 자리, 사람들, 소리의 특징. 다섯 문단 이내.
+[귀 기울일 점]
+들으면서 따라갈 것 서너 가지(악기, 형식, 연주 방식, 가사나 줄거리 등)
+[용어]
+이 음반에서 익힐 낱말 서너 개. 한 줄에 하나씩 「낱말: 뜻」
+[지도]
+지금까지 들은 음반으로 내가 이 분야의 어디쯤 와 있는지, 다음에는 어디로 가면 좋을지. 짧게.`);
+  return L.join('\n');
+}
+
+/* ───────── 답 읽기 ───────── */
+const HEADS = [
+  ['answer', /감상/],
+  ['tracks', /곡/],
+  ['artist', /음악가|연주자|아티스트/],
+  ['year',   /연도|년도/],
+  ['listen', /귀|들을 점|기울/],
+  ['intro',  /소개|설명/],
+  ['terms',  /용어|낱말/],
+  ['map',    /지도/],
+  ['title',  /음반|앨범/],
+];
+function parseAnswer(txt){
+  const out = {};
+  let key = null, buf = [];
+  const flush = () => { if (key){ const v = buf.join('\n').trim(); out[key] = out[key] ? out[key] + '\n' + v : v; } buf = []; };
+  for (const raw of String(txt).replace(/\r/g, '').split('\n')){
+    const m = raw.match(/^\s*(?:#+\s*)?[*_]*\s*\[([^\]\n]{1,20})\]\s*[*_]*\s*:?\s*(.*)$/);
+    if (m){
+      const name = m[1].trim();
+      const hit = HEADS.find(([, re]) => re.test(name));
+      if (hit){ flush(); key = hit[0]; if (m[2].trim()) buf.push(m[2].replace(/[*_]+$/,'').trim()); continue; }
+    }
+    if (key) buf.push(raw);
+  }
+  flush();
+  for (const k of Object.keys(out)) out[k] = tidy(out[k]);
+  if (out.answer && /^(없음|해당 없음|-)\.?$/.test(out.answer)) out.answer = '';
+  if (out.title) out.title = out.title.split('\n')[0].replace(/^[「『"“]|[」』"”]$/g, '').trim();
+  if (out.artist) out.artist = out.artist.split('\n')[0].trim();
+  if (out.year) out.year = out.year.split('\n')[0].trim();
+  out.terms = parseTerms(out.terms || '');
+  return out;
+}
+function tidy(s){
+  return s.replace(/\*\*(.+?)\*\*/g, '$1').replace(/^\s*```.*$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+}
+function parseTerms(s){
+  return s.split('\n').map(l => l.replace(/^\s*(?:[-•*·]|\d+[.)])\s*/, '').replace(/[「」]/g, '').trim()).filter(Boolean).map(l => {
+    const m = l.match(/^(.{1,40}?)\s*(?::|：| — | - | – )\s*(.+)$/);
+    return m ? { w: m[1].trim(), d: m[2].trim() } : { w: l, d: '' };
+  });
+}
+const termsText = t => (t || []).map(x => x.d ? `${x.w}: ${x.d}` : x.w).join('\n');
+
+/* ───────── 그리기 ───────── */
+function render(){
+  renderFields();
+  const f = curField();
+  const M = $('#main');
+  if (view.dataOpen){ M.innerHTML = dataHTML(); return; }
+  if (!f || view.newField){ M.innerHTML = newFieldHTML(); const i = $('#nfName'); if (i && !S.fields.length) {} return; }
+  const heard = f.albums.filter(a => a.heard).length;
+  let h = `<section class="card"><div class="fhead"><div class="t">
+      <h2>${esc(f.name)}</h2>
+      ${f.goal ? `<p class="goal">${esc(f.goal)}</p>` : ''}
+      <div class="stat">${fmtDay(f.at)}에 시작 · 음반 ${f.albums.length}장 · 들은 것 ${heard}장</div>
+    </div><div class="btns">
+      <button class="tb quiet" data-act="editField">고치기</button>
+      <button class="tb quiet" data-act="print">공책 인쇄</button>
+    </div></div>
+    ${view.edit === 'field' ? fieldEditHTML(f) : ''}
+  </section>`;
+  h += `<div id="tabs">
+    ${tabBtn('flow','차례')}${tabBtn('albums',`음반 ${f.albums.length}`)}${tabBtn('map','지도')}${tabBtn('terms',`용어 ${allTerms(f).length}`)}
+  </div>`;
+  if (view.tab === 'flow') h += flowHTML(f);
+  else if (view.tab === 'albums') h += albumsHTML(f);
+  else if (view.tab === 'map') h += mapHTML(f);
+  else h += termsHTML(f);
+  M.innerHTML = h;
+}
+const tabBtn = (k, t) => `<button class="tb ${view.tab === k ? 'on' : ''}" data-tab="${k}">${t}</button>`;
+
+function renderFields(){
+  const N = $('#fields');
+  if (!S.fields.length){ N.innerHTML = ''; return; }
+  N.innerHTML = S.fields.map(f => `<button class="tb ${f.id === S.cur && !view.newField && !view.dataOpen ? 'on' : ''}" data-field="${f.id}">${esc(f.name)}<small>${f.albums.filter(a => a.heard).length}</small></button>`).join('')
+    + `<button class="tb quiet ${view.newField ? 'on' : ''}" data-act="newField">＋ 새 분야</button>`;
+}
+
+const EXAMPLES = ['모던재즈','오페라','국악','바로크 음악','블루스','보사노바','현대음악','샹송','1970년대 한국 포크','교향곡','실내악','펑크(funk)'];
+function newFieldHTML(){
+  return `<section class="card step">
+    <p class="k">새 분야</p>
+    <h2>무엇을 들어 볼까요</h2>
+    <label class="l" for="nfName">분야</label>
+    <input type="text" id="nfName" placeholder="예: 모던재즈">
+    <div class="chips">${EXAMPLES.map(x => `<button data-ex="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+    <label class="l" for="nfGoal">알고 싶은 것 (적지 않아도 됩니다)</label>
+    <textarea id="nfGoal" placeholder="예: 비밥에서 하드밥, 모달까지 어떻게 흘러왔는지 귀로 알고 싶다. 소설을 쓰며 틀어 둘 음반도 찾고 싶다."></textarea>
+    <div class="row">
+      <button class="tb main" data-act="makeField">만들기</button>
+      ${S.fields.length ? `<button class="tb quiet" data-act="cancelField">그만두기</button>` : ''}
+    </div>
+    ${S.fields.length ? '' : `<p class="hint">분야를 만들면 클로드에게 건넬 프롬프트가 생깁니다. 클로드의 답을 붙여 넣으면 음반과 설명이 저장되고, 듣고 나서 감상을 적으면 그 감상을 읽은 클로드가 다음 음반을 고릅니다. 들을수록 이 분야의 지도와 용어집이 쌓입니다.</p>`}
+  </section>`;
+}
+function fieldEditHTML(f){
+  return `<div class="pv">
+    <label class="l" for="efName">분야 이름</label><input type="text" id="efName" value="${esc(f.name)}">
+    <label class="l" for="efGoal">알고 싶은 것</label><textarea id="efGoal">${esc(f.goal || '')}</textarea>
+    <div class="row"><button class="tb main" data-act="saveField">저장</button><button class="tb quiet" data-act="cancelEdit">그만두기</button><span style="flex:1"></span><button class="tb quiet" data-act="delField" style="color:var(--red)">이 분야 지우기</button></div>
+  </div>`;
+}
+
+/* 차례: 지금 할 일 하나 */
+function flowHTML(f){
+  const last = f.albums[f.albums.length - 1];
+  if (last && !last.heard){
+    return `<section class="card step"><p class="k">지금 듣는 음반 · ${f.albums.length}번째</p>
+      <p class="hint" style="margin:0 0 10px">다 듣고 감상을 적으면, 그 감상을 실은 다음 프롬프트가 생깁니다.</p></section>`
+      + albumHTML(f, last, f.albums.length - 1, true);
+  }
+  return askHTML(f) + (last ? `<h3 style="font-family:'Gowun Batang',serif;color:var(--soft);font-size:15px;margin:22px 0 8px">지난 음반</h3>` + albumHTML(f, last, f.albums.length - 1, false) : '');
+}
+
+function askHTML(f){
+  const first = !f.albums.length;
+  const p = promptFor(f, view.wish);
+  let h = `<section class="card step">
+    <p class="k">${first ? '첫 음반' : `다음 음반 · ${f.albums.length + 1}번째`}</p>
+    <h2>${first ? '클로드에게 첫 음반을 묻습니다' : '감상을 실어 다음 음반을 묻습니다'}</h2>
+    <label class="l" for="wish">이번에 바라는 것 (적지 않아도 됩니다)</label>
+    <input type="text" id="wish" value="${esc(view.wish)}" placeholder="예: 피아노 트리오를 듣고 싶다 / 조금 더 쉬운 것 / 가사가 있는 것">
+    <div class="row">
+      <button class="tb main" data-act="copyPrompt">① 프롬프트 복사</button>
+      <button class="tb" data-act="openClaude">② 클로드 열기</button>
+    </div>
+    <details class="pr"><summary>프롬프트 보기</summary><pre id="promptPre">${esc(p)}</pre></details>
+    <label class="l" for="answer">③ 클로드의 답을 여기에 붙여 넣기</label>
+    <textarea id="answer" class="big" placeholder="클로드의 답 전체를 붙여 넣으세요. [음반] [소개] 같은 머리로 나눠 읽습니다.">${esc(view.draft)}</textarea>
+    <div class="row"><button class="tb main" data-act="readAnswer">④ 읽기</button>
+      <button class="tb quiet" data-act="manual">손으로 적기</button></div>`;
+  if (view.parsed) h += previewHTML(view.parsed);
+  h += `</section>`;
+  return h;
+}
+
+function previewHTML(p){
+  const miss = !p.title || !p.artist;
+  return `<div class="pv" id="pv">
+    ${miss ? `<p class="warn">음반 제목이나 음악가를 찾지 못했습니다. 아래 칸에 적어 주세요.</p>` : `<p class="hint" style="margin:0">이렇게 읽었습니다. 고칠 곳을 고친 뒤 저장하세요.</p>`}
+    ${editFields(p)}
+    ${p.answer !== undefined ? `<label class="l" for="e_answer">지난 감상에 대한 클로드의 답</label><textarea id="e_answer">${esc(p.answer || '')}</textarea>` : ''}
+    <label class="l" for="e_map">지도 (내가 어디쯤 와 있는지)</label><textarea id="e_map">${esc(p.map || '')}</textarea>
+    <div class="row"><button class="tb main" data-act="saveAlbum">이 음반 저장</button><button class="tb quiet" data-act="dropParsed">버리기</button></div>
+  </div>`;
+}
+function editFields(a){
+  return `<label class="l" for="e_title">음반</label><input type="text" id="e_title" value="${esc(a.title || '')}">
+    <label class="l" for="e_artist">음악가</label><input type="text" id="e_artist" value="${esc(a.artist || '')}">
+    <label class="l" for="e_year">연도</label><input type="text" id="e_year" value="${esc(a.year || '')}">
+    <label class="l" for="e_tracks">먼저 들을 곡</label><textarea id="e_tracks" style="min-height:60px">${esc(a.tracks || '')}</textarea>
+    <label class="l" for="e_intro">소개</label><textarea id="e_intro" class="big">${esc(a.intro || '')}</textarea>
+    <label class="l" for="e_listen">귀 기울일 점</label><textarea id="e_listen">${esc(a.listen || '')}</textarea>
+    <label class="l" for="e_terms">용어 (한 줄에 하나, 「낱말: 뜻」)</label><textarea id="e_terms">${esc(termsText(a.terms))}</textarea>`;
+}
+function readEdit(){
+  const g = id => { const e = document.getElementById(id); return e ? e.value.trim() : undefined; };
+  return { title: g('e_title'), artist: g('e_artist'), year: g('e_year'), tracks: g('e_tracks'), intro: g('e_intro'), listen: g('e_listen'),
+           terms: parseTerms(g('e_terms') || ''), answer: g('e_answer'), map: g('e_map') };
+}
+
+function listenLinks(a){
+  const q = encodeURIComponent(`${a.artist} ${a.title}`);
+  return `<div class="listen">듣기:
+    <a href="https://music.apple.com/kr/search?term=${q}" target="_blank" rel="noopener">애플 뮤직</a>
+    <a href="https://open.spotify.com/search/${q}" target="_blank" rel="noopener">스포티파이</a>
+    <a href="https://www.youtube.com/results?search_query=${q}" target="_blank" rel="noopener">유튜브</a></div>`;
+}
+
+function albumHTML(f, a, i, isNow){
+  if (view.edit === a.id){
+    return `<section class="card alb"><p class="no">${i+1}번째 · 고치기</p>${editFields(a)}
+      <label class="l" for="e_note">내 감상</label><textarea id="e_note">${esc(a.note || '')}</textarea>
+      ${a.answer ? `<label class="l" for="e_answer">클로드의 답</label><textarea id="e_answer">${esc(a.answer)}</textarea>` : ''}
+      <div class="row"><button class="tb main" data-act="saveEditAlbum" data-id="${a.id}">저장</button><button class="tb quiet" data-act="cancelEdit">그만두기</button>
+      <span style="flex:1"></span><button class="tb quiet" style="color:var(--red)" data-act="delAlbum" data-id="${a.id}">이 음반 지우기</button></div></section>`;
+  }
+  const fold = !isNow && !view.open[a.id] && view.tab !== 'flow';
+  const sec = (t, v) => v ? `<h3>${t}</h3><p class="sec">${esc(v)}</p>` : '';
+  let h = `<section class="card alb ${fold ? 'fold' : ''}">
+    <button class="opener" data-toggle="${a.id}" ${isNow ? 'disabled' : ''}>
+      <span class="no">${i+1}번째${a.heard ? ` · ${fmtDay(a.heard)}에 들음` : ''}</span>
+      <h2>${esc(a.title)}${!a.heard ? `<span class="badge now">듣는 중</span>` : (a.like ? `<span class="badge">${esc(likeWord(a.like))}</span>` : '')}</h2>
+      <p class="who">${esc(a.artist)}${a.year ? ` · ${esc(a.year)}` : ''}</p>
+    </button>
+    <div class="body">
+      ${listenLinks(a)}
+      ${sec('먼저 들을 곡', a.tracks)}
+      ${sec('소개', a.intro)}
+      ${sec('귀 기울일 점', a.listen)}
+      ${a.terms && a.terms.length ? `<h3>용어</h3><ul class="terms">${a.terms.map(t => `<li><b>${esc(t.w)}</b>${t.d ? ` — ${esc(t.d)}` : ''}</li>`).join('')}</ul>` : ''}`;
+  if (isNow){
+    h += `<div class="mine"><p class="h">내 감상</p>
+      <textarea id="note" class="big" placeholder="무엇이 들렸는지, 어디서 좋았고 어디서 낯설었는지, 궁금한 것. 클로드가 이 글을 읽고 다음 음반을 고릅니다.">${esc(a.note || '')}</textarea>
+      <div class="likes">${['좋음','그저','낯섦'].map(k => `<button class="tb ${a.like === k ? 'on' : 'quiet'}" data-like="${k}">${likeWord(k)}</button>`).join('')}</div>
+      <div class="row"><button class="tb main" data-act="heard" data-id="${a.id}">다 들었다 · 감상 저장</button></div>
+      <p class="hint">적는 대로 이 기기에 저장됩니다.</p></div>`;
+  } else {
+    if (a.heard) h += `<div class="mine"><p class="h">내 감상</p><p class="sec">${a.note ? esc(a.note) : '<span class="empty">적지 않음</span>'}</p></div>`;
+    if (a.answer) h += `<div class="ans"><p class="h">클로드의 답</p><p class="sec">${esc(a.answer)}</p></div>`;
+  }
+  h += `<div class="foot"><span class="date">${fmtDay(a.at)}에 추천받음</span><span class="sp"></span>
+      ${a.heard ? `<button class="tb quiet" data-act="reopen" data-id="${a.id}">감상 다시 적기</button>` : ''}
+      <button class="tb quiet" data-act="editAlbum" data-id="${a.id}">고치기</button></div>
+    </div></section>`;
+  return h;
+}
+
+function albumsHTML(f){
+  if (!f.albums.length) return `<section class="card"><p class="empty">아직 음반이 없습니다. 「차례」에서 첫 음반을 물어보세요.</p></section>`;
+  const allOpen = f.albums.every(a => view.open[a.id]);
+  return `<div class="row" style="margin:0 0 10px"><button class="tb quiet" data-act="toggleAll">${allOpen ? '모두 접기' : '모두 펼치기'}</button></div>`
+    + f.albums.map((a, i) => [a, i]).reverse().map(([a, i]) => albumHTML(f, a, i, false)).join('');
+}
+
+function mapHTML(f){
+  const M = (f.maps || []).slice().reverse();
+  if (!M.length) return `<section class="card"><p class="empty">클로드가 음반을 고를 때마다 「지도」 — 내가 이 분야의 어디쯤 와 있는지 — 를 함께 적어 줍니다. 그것이 여기에 쌓입니다.</p></section>`;
+  return M.map((m, k) => {
+    const a = f.albums.find(x => x.id === m.after);
+    return `<section class="card map"><p class="date">${fmtDay(m.at)}${a ? ` · 「${esc(a.title)}」을 고를 때` : ''}${k === 0 ? ' · 지금' : ''}</p><p class="sec">${esc(m.text)}</p></section>`;
+  }).join('');
+}
+
+function allTerms(f){
+  const out = [];
+  f.albums.forEach(a => (a.terms || []).forEach(t => out.push({ ...t, from: a.title })));
+  return out;
+}
+function termsHTML(f){
+  const T = allTerms(f).sort((x, y) => x.w.localeCompare(y.w, 'ko'));
+  if (!T.length) return `<section class="card"><p class="empty">음반마다 익힐 낱말이 여기에 모입니다.</p></section>`;
+  return `<section class="card"><ul class="gl">${T.map(t => `<li><b>${esc(t.w)}</b>${t.d ? ` — ${esc(t.d)}` : ''}<span class="from">「${esc(t.from)}」에서</span></li>`).join('')}</ul></section>`;
+}
+
+function dataHTML(){
+  const n = S.fields.reduce((s, f) => s + f.albums.length, 0);
+  return `<section class="card">
+    <h2>자료</h2>
+    <p class="goal">이 앱의 기록은 이 기기(이 브라우저)에만 있습니다. 분야 ${S.fields.length}개, 음반 ${n}장.</p>
+    <div class="row">
+      <button class="tb main" data-act="export">내보내기 (파일로 저장)</button>
+      <button class="tb" data-act="import">가져오기</button>
+      <button class="tb quiet" data-act="closeData">닫기</button>
+    </div>
+    <p class="hint">다른 기기로 옮기거나 사본을 남길 때 내보내기를 합니다. 가져오기는 지금의 기록을 파일의 것으로 바꿉니다(바꾸기 전 것은 이 기기에 한 벌 남겨 둡니다).</p>
+  </section>`;
+}
+
+/* ───────── 인쇄 ───────── */
+function printBook(f){
+  const sec = (t, v) => v ? `<h3>${t}</h3><p>${esc(v)}</p>` : '';
+  let h = `<h1>${esc(f.name)}</h1><p class="goal">${esc(f.goal || '')}${f.goal ? ' · ' : ''}${fmtDay(f.at)} ~ ${fmtDay(today())}, 음반 ${f.albums.length}장</p>`;
+  f.albums.forEach((a, i) => {
+    h += `<div class="a"><h2>${i+1}. ${esc(a.title)}</h2><p class="who">${esc(a.artist)}${a.year ? ` · ${esc(a.year)}` : ''}${a.heard ? ` · ${fmtDay(a.heard)} 들음` : ''}</p>
+      ${sec('먼저 들을 곡', a.tracks)}${sec('소개', a.intro)}${sec('귀 기울일 점', a.listen)}
+      ${a.terms && a.terms.length ? `<h3>용어</h3><p>${esc(termsText(a.terms))}</p>` : ''}
+      ${sec('내 감상', a.note)}${sec('클로드의 답', a.answer)}</div>`;
+  });
+  const m = f.maps && f.maps[f.maps.length - 1];
+  if (m) h += `<div class="a map"><h2>지금의 지도</h2><p>${esc(m.text)}</p></div>`;
+  $('#printbook').innerHTML = h;
+  window.print();
+}
+
+/* ───────── 손잡이 ───────── */
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const f = curField();
+  if (b.dataset.field){ S.cur = b.dataset.field; view = freshView(); save(); render(); scrollTo(0,0); return; }
+  if (b.dataset.tab){ view.tab = b.dataset.tab; view.edit = null; render(); return; }
+  if (b.dataset.ex){ $('#nfName').value = b.dataset.ex; $('#nfGoal').focus(); return; }
+  if (b.dataset.toggle){ view.open[b.dataset.toggle] = !view.open[b.dataset.toggle]; render(); return; }
+  if (b.dataset.like){
+    const a = f.albums[f.albums.length - 1];
+    a.like = a.like === b.dataset.like ? '' : b.dataset.like; save(); render(); return;
+  }
+  const act = b.dataset.act, id = b.dataset.id;
+  const A = id && f ? f.albums.find(x => x.id === id) : null;
+  switch (act){
+    case 'newField': view = freshView(); view.newField = true; render(); $('#nfName').focus(); break;
+    case 'cancelField': view.newField = false; render(); break;
+    case 'makeField': {
+      const name = $('#nfName').value.trim(); if (!name){ toast('분야를 적어 주세요.'); $('#nfName').focus(); return; }
+      const nf = { id: uid(), name, goal: $('#nfGoal').value.trim(), at: today(), maps: [], albums: [] };
+      S.fields.push(nf); S.cur = nf.id; view = freshView(); save(); render(); break;
+    }
+    case 'editField': view.edit = view.edit === 'field' ? null : 'field'; render(); break;
+    case 'saveField': {
+      const name = $('#efName').value.trim(); if (!name) return toast('이름을 비울 수 없습니다.');
+      f.name = name; f.goal = $('#efGoal').value.trim(); view.edit = null; save(); render(); break;
+    }
+    case 'delField':
+      if (!confirm(`「${f.name}」과 그 음반 ${f.albums.length}장의 기록을 지웁니다. 되돌릴 수 없습니다. 지울까요?`)) return;
+      S.fields = S.fields.filter(x => x.id !== f.id); S.cur = S.fields[0]?.id || null; view = freshView(); save(); render(); break;
+    case 'cancelEdit': view.edit = null; render(); break;
+    case 'print': printBook(f); break;
+    case 'copyPrompt': await copy(promptFor(f, view.wish)); break;
+    case 'openClaude': await copy(promptFor(f, view.wish), true); window.open('https://claude.ai/new', 'claude'); break;
+    case 'readAnswer': {
+      const t = $('#answer').value; view.draft = t;
+      if (!t.trim()) return toast('클로드의 답을 먼저 붙여 넣어 주세요.');
+      const p = parseAnswer(t);
+      if (!f.albums.length) delete p.answer;
+      if (!p.title && !p.intro){ toast('[음반] [소개] 같은 머리를 찾지 못했습니다. 손으로 적어도 됩니다.'); }
+      view.parsed = p; render(); $('#pv')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); break;
+    }
+    case 'manual': view.parsed = { title:'', artist:'', year:'', tracks:'', intro:'', listen:'', terms:[], map:'', ...(f.albums.length ? { answer:'' } : {}) }; render(); $('#e_title')?.focus(); break;
+    case 'dropParsed': view.parsed = null; render(); break;
+    case 'saveAlbum': {
+      const p = readEdit();
+      if (!p.title) return toast('음반 제목을 적어 주세요.');
+      const prev = f.albums[f.albums.length - 1];
+      if (prev && p.answer) prev.answer = p.answer;
+      const a = { id: uid(), title: p.title, artist: p.artist || '', year: p.year || '', tracks: p.tracks || '', intro: p.intro || '', listen: p.listen || '',
+                  terms: p.terms, at: today(), heard: '', note: '', like: '', answer: '' };
+      f.albums.push(a);
+      if (p.map) (f.maps = f.maps || []).push({ at: today(), text: p.map, after: a.id });
+      view.parsed = null; view.draft = ''; view.wish = ''; save(); render(); scrollTo(0, 0); toast('저장했습니다. 이제 들어 보세요.'); break;
+    }
+    case 'heard': {
+      const n = $('#note').value.trim(); A.note = n;
+      if (!n && !confirm('감상이 비어 있습니다. 감상 없이 다음으로 갈까요? (클로드는 감상을 읽고 다음 음반을 고릅니다)')) return;
+      A.heard = today(); save(); render(); scrollTo(0, 0); toast('다음 음반을 물을 프롬프트가 생겼습니다.'); break;
+    }
+    case 'reopen': {
+      const isLast = f.albums[f.albums.length - 1] === A;
+      if (isLast){ A.heard = ''; view.tab = 'flow'; save(); render(); scrollTo(0,0); }
+      else { view.edit = A.id; render(); $('#e_note')?.focus(); }
+      break;
+    }
+    case 'editAlbum': view.edit = id; render(); break;
+    case 'saveEditAlbum': {
+      const p = readEdit(); if (!p.title) return toast('음반 제목을 적어 주세요.');
+      Object.assign(A, { title: p.title, artist: p.artist, year: p.year, tracks: p.tracks, intro: p.intro, listen: p.listen, terms: p.terms });
+      const ne = $('#e_note'); if (ne) A.note = ne.value.trim();
+      if (p.answer !== undefined) A.answer = p.answer;
+      view.edit = null; save(); render(); break;
+    }
+    case 'delAlbum':
+      if (!confirm(`「${A.title}」의 기록(소개 · 감상)을 지웁니다. 지울까요?`)) return;
+      f.albums = f.albums.filter(x => x !== A); f.maps = (f.maps || []).filter(m => m.after !== A.id);
+      view.edit = null; save(); render(); break;
+    case 'toggleAll': { const all = f.albums.every(a => view.open[a.id]); f.albums.forEach(a => view.open[a.id] = !all); render(); break; }
+    case 'export': exportData(); break;
+    case 'import': $('#fileIn').click(); break;
+    case 'closeData': view.dataOpen = false; render(); break;
+  }
+});
+$('#btnData').addEventListener('click', () => { view.dataOpen = !view.dataOpen; view.newField = false; render(); });
+
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 'wish'){ view.wish = t.value; const pre = $('#promptPre'); if (pre) pre.textContent = promptFor(curField(), view.wish); }
+  else if (t.id === 'answer') view.draft = t.value;
+  else if (t.id === 'note'){ const f = curField(); const a = f.albums[f.albums.length - 1]; a.note = t.value; clearTimeout(save.t); save.t = setTimeout(save, 600); }
+});
+
+function freshView(){ return { tab: 'flow', open: {}, draft: '', wish: '', parsed: null, edit: null, dataOpen: false, newField: false }; }
+
+async function copy(text, quiet){
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch(e){
+    const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select(); try { ok = document.execCommand('copy'); } catch(_){} ta.remove();
+  }
+  toast(ok ? (quiet ? '프롬프트를 복사했습니다. 클로드 창에 붙여 넣으세요.' : '프롬프트를 복사했습니다.') : '복사하지 못했습니다. 「프롬프트 보기」에서 직접 골라 복사하세요.');
+}
+
+function exportData(){
+  const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `음반공부_${today()}.json`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+$('#fileIn').addEventListener('change', async e => {
+  const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+  try {
+    const o = JSON.parse(await file.text());
+    if (!o || !Array.isArray(o.fields)) throw 0;
+    const n = o.fields.reduce((s, f) => s + (f.albums || []).length, 0);
+    if (!confirm(`파일에는 분야 ${o.fields.length}개, 음반 ${n}장이 있습니다. 지금의 기록을 이것으로 바꿀까요?`)) return;
+    localStorage.setItem('eumban.bak', JSON.stringify(S));
+    o.fields.forEach(f => { f.albums = f.albums || []; f.maps = f.maps || []; });
+    S = o; if (!curField()) S.cur = S.fields[0]?.id || null;
+    view = freshView(); save(); render(); toast('가져왔습니다.');
+  } catch(_){ toast('이 앱의 파일이 아닌 것 같습니다.'); }
+});
+
+if (!curField() && S.fields.length) S.cur = S.fields[0].id;
+render();
+</script>
+</body>
+</html>
