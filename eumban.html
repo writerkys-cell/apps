@@ -18,7 +18,7 @@
   ▸ 클로드와는 복사 · 붙여 넣기로만 잇는다(API 키를 박지 않는다). 클로드의 답 모양은 promptFor()의 [머리] 목록, 읽는 법은 parseAnswer().
     머리를 바꾸면 두 함수를 함께 고친다.
   ▸ 저장: localStorage 'eumban.v1' { v:1, cur:분야 id, fields:[{ id, name, goal, at, maps:[{at, text, after}], albums:[album…] }] }
-      album = { id, title, artist, year, tracks, intro, listen, terms:[{w,d}], at(추천받은 날), heard(들은 날), note(감상), like('좋음'|'그저'|'낯섦'|''), answer(그 감상에 대한 클로드의 답),
+      album = { id, title, artist, year, tracks, intro, listen, bytrack(곡마다 들을 점, 12/9), terms:[{w,d}], at(추천받은 날), heard(들은 날), note(감상), like('좋음'|'그저'|'낯섦'|''), answer(그 감상에 대한 클로드의 답),
                 art:{img, url, cid(애플 음반 번호), name, artist, year} | {none:1} | 없음,
                 sp:{id, url, img, name} — 스포티파이 링크를 넣은 음반(플레이어 · 듣기 링크),
                 songs:[{d 몇째 장, n 곡 번호, t 곡 이름, ms 길이, pv 30초 미리 듣기 주소}] — 고른 자켓의 판에서 받는다(fetchSongs) }
@@ -256,6 +256,8 @@ function conn(){
 const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, kk) => (o[kk] = x[kk], o), {}) : x);
 const doc = () => ({ v:1, fields: S.fields, gone: S.gone || {} });
 const upOf = o => +(o && o.up) || 0;
+/* 지도 하나의 열쇠: 만든 때 c(12/9 맞추기부터 붙는다), 없으면 옛 모양대로 음반 id + 글. 고치면 up, 지우면 gone[열쇠] */
+const mapKey = m => m.c ? 'm' + m.c : 'm:' + m.after + '|' + m.text;
 const byC = (x, y) => (+x.c || 0) - (+y.c || 0);
 /* 두 쪽을 합친다: 분야의 이름 · 알고 싶은 것은 그 분야의 up이 늦은 쪽, 음반은 하나하나 up이 늦은 쪽, 지도는 둘을 모아 겹친 것을 뺀다 */
 function merge(a, b){
@@ -271,12 +273,12 @@ function merge(a, b){
     const al = new Map();
     [...o.albums, ...(f.albums || [])].forEach(x => { if (gone[x.id]) return; const y = al.get(x.id); if (!y || upOf(x) >= upOf(y)) al.set(x.id, x); });
     const mp = new Map();
-    [...o.maps, ...(f.maps || [])].forEach(m => { const k = m.after + '|' + m.text; if (!mp.has(k)) mp.set(k, m); });
+    [...o.maps, ...(f.maps || [])].forEach(m => { const k = mapKey(m), y = mp.get(k); if (!y || upOf(m) > upOf(y)) mp.set(k, m); });
     F.set(f.id, { ...win, albums: [...al.values()], maps: [...mp.values()] });
   });
   const fields = [...F.values()].map(f => ({ ...f,
     albums: f.albums.filter(x => !gone[x.id]).sort(byC),
-    maps: f.maps.filter(m => !gone[m.after]).sort((x, y) => String(x.at).localeCompare(String(y.at)) || (+x.c || 0) - (+y.c || 0)) })).sort(byC);
+    maps: f.maps.filter(m => !gone[m.after] && !gone[mapKey(m)]).sort((x, y) => String(x.at).localeCompare(String(y.at)) || (+x.c || 0) - (+y.c || 0)) })).sort(byC);
   return { v:1, fields, gone };
 }
 let syncT = null, syncing = false, syncMsg = '', syncErr = false, syncAgain = false;
@@ -334,14 +336,11 @@ function promptFor(f, wish){
   const A = f.albums;
   const L = [];
   L.push(`너는 음악을 가르치는 다정하고 정확한 선생님이다. 나는 소설가이고, 음반을 한 장씩 들으며 「${f.name}」을(를) 공부하고 있다. 나는 음악 전공자가 아니다. 전문 용어는 처음 나올 때 풀어 주면 좋겠다.`);
+  /* 사실만(2026-12-09, 작가가 정함) — 맨 앞과 답 모양 앞, 두 번 말한다 */
+  L.push(`\n꼭 지킬 것:\n- 확실하게 검증된 사실만 적는다. 지어내거나 추측하지 않는다.\n- 모르는 것은 말하지 않는다. 확실하지 않으면 그 내용을 빼거나 「확실하지 않다」고 밝힌다.\n- 음반 · 곡 이름, 연도, 연주자, 녹음 장소, 일화, 인용은 틀림없을 때만 쓴다. 그럴듯하게 메우지 않는다.\n- 길이를 채우려고 확실하지 않은 내용을 보태지 않는다.`);
   if (f.goal) L.push(`\n내가 이 분야에서 알고 싶은 것: ${f.goal}`);
-  const others = S.fields.filter(x => x.id !== f.id && x.albums.some(a => a.heard));
-  if (others.length){
-    L.push(`\n(참고: 다른 분야에서 이미 들은 것 — ` + others.map(x => {
-      const liked = x.albums.filter(a => a.heard && a.like === '좋음').slice(-3).map(a => `「${a.title}」`).join(', ');
-      return `${x.name} ${x.albums.filter(a => a.heard).length}장${liked ? `, 좋았던 것 ${liked}` : ''}`;
-    }).join(' / ') + '. 이어 줄 수 있으면 이어 줘.)');
-  }
+  /* 분야끼리 섞지 않는다(2026-12-09, 작가가 정함) — 다른 분야에서 들은 것은 싣지 않고, 이 분야 안에서만 말하게 한다 */
+  L.push(`\n이 공부는 「${f.name}」 하나만 다룬다. 설명하거나 음반을 고를 때 다른 장르나 내가 따로 공부하는 다른 분야와 잇지 말고, 이 분야 안의 음악가 · 음반 · 흐름으로만 이야기해 달라.`);
   if (!A.length){
     L.push(`\n아직 이 분야에서 들은 음반이 없다. 이 분야에 들어서는 첫 음반으로 한 장을 골라 달라. 처음 듣는 사람이 이 분야의 중심을 귀로 붙잡을 수 있는 음반이면 좋겠다. 앞으로 여러 장을 차례로 들으며 이 분야의 지도를 그려 갈 것이니, 그 첫걸음이 되게 골라 달라.`);
   } else {
@@ -355,9 +354,10 @@ function promptFor(f, wish){
   if (wish && wish.trim()) L.push(`\n이번에 바라는 것: ${wish.trim()}`);
   L.push(`
 답은 꼭 아래 모양으로, 대괄호 머리를 그대로 써서 해 달라(앱이 이 머리로 나눠 저장한다). 실제로 나온 음반만, 정확한 제목과 연도로. 음반 제목은 원래 제목 그대로 쓰고 필요하면 괄호에 우리말 풀이를 붙여 달라.
+설명은 아무리 길어도 괜찮다. 줄이거나 요약하지 말고, 필요한 만큼 충분히 자세히 써 달라. 단, 앞의 「꼭 지킬 것」대로 확실하게 검증된 사실만 — 지어내거나 추측하지 말고, 모르는 것은 말하지 말 것. 다만 [지도]만은 다음 프롬프트에 다시 실리므로 짧게.
 
 [감상에 대한 답]
-${A.length ? '내 감상을 읽고 해 줄 말. 내가 들은 것을 음악의 말로 짚어 주기. 서너 문단 이내.' : '없음'}
+${A.length ? '내 감상을 읽고 해 줄 말. 내가 들은 것을 음악의 말로 짚어 주기. 길이는 얼마든지.' : '없음'}
 [음반]
 음반 제목
 [음악가]
@@ -367,11 +367,13 @@ ${A.length ? '내 감상을 읽고 해 줄 말. 내가 들은 것을 음악의 �
 [먼저 들을 곡]
 두세 곡
 [소개]
-이 음반이 무엇이고 왜 지금 이 차례인지. 역사 속의 자리, 사람들, 소리의 특징. 다섯 문단 이내.
+이 음반이 무엇이고 왜 지금 이 차례인지. 역사 속의 자리, 사람들, 소리의 특징. 길이는 얼마든지.
 [귀 기울일 점]
-들으면서 따라갈 것 서너 가지(악기, 형식, 연주 방식, 가사나 줄거리 등)
+들으면서 따라갈 것(악기, 형식, 연주 방식, 가사나 줄거리 등). 몇 가지든, 얼마나 길든 괜찮다.
+[곡마다 들을 점]
+이 음반의 원래 수록곡 순서대로, 곡마다 그 곡에서 귀 기울일 점을 충분히(몇 줄이든). 곡마다 「1. 곡 이름 — 들을 점」으로 시작해서. 곡이 아주 많은 음반(오페라 전곡 등)은 막이나 장면으로 묶어도 된다. 수록곡이 확실하지 않으면 확실한 곡만 쓰고 그렇다고 밝혀 달라.
 [용어]
-이 음반에서 익힐 낱말 서너 개. 한 줄에 하나씩 「낱말: 뜻」
+이 음반에서 익힐 낱말, 필요한 만큼. 한 줄에 하나씩 「낱말: 뜻」
 [지도]
 지금까지 들은 음반으로 내가 이 분야의 어디쯤 와 있는지, 다음에는 어디로 가면 좋을지. 짧게.`);
   return L.join('\n');
@@ -380,6 +382,7 @@ ${A.length ? '내 감상을 읽고 해 줄 말. 내가 들은 것을 음악의 �
 /* ───────── 답 읽기 ───────── */
 const HEADS = [
   ['answer', /감상/],
+  ['bytrack', /곡마다|곡별|트랙별|순서대로/],
   ['tracks', /곡/],
   ['artist', /음악가|연주자|아티스트/],
   ['year',   /연도|년도/],
@@ -533,11 +536,12 @@ function editFields(a){
     <label class="l" for="e_tracks">먼저 들을 곡</label><textarea id="e_tracks" style="min-height:60px">${esc(a.tracks || '')}</textarea>
     <label class="l" for="e_intro">소개</label><textarea id="e_intro" class="big">${esc(a.intro || '')}</textarea>
     <label class="l" for="e_listen">귀 기울일 점</label><textarea id="e_listen">${esc(a.listen || '')}</textarea>
+    <label class="l" for="e_bytrack">곡마다 들을 점</label><textarea id="e_bytrack" class="big">${esc(a.bytrack || '')}</textarea>
     <label class="l" for="e_terms">용어 (한 줄에 하나, 「낱말: 뜻」)</label><textarea id="e_terms">${esc(termsText(a.terms))}</textarea>`;
 }
 function readEdit(){
   const g = id => { const e = document.getElementById(id); return e ? e.value.trim() : undefined; };
-  return { title: g('e_title'), artist: g('e_artist'), year: g('e_year'), tracks: g('e_tracks'), intro: g('e_intro'), listen: g('e_listen'),
+  return { title: g('e_title'), artist: g('e_artist'), year: g('e_year'), tracks: g('e_tracks'), intro: g('e_intro'), listen: g('e_listen'), bytrack: g('e_bytrack'),
            terms: parseTerms(g('e_terms') || ''), answer: g('e_answer'), map: g('e_map') };
 }
 
@@ -577,6 +581,7 @@ function albumHTML(f, a, i, isNow){
       ${sec('먼저 들을 곡', a.tracks)}
       ${sec('소개', a.intro)}
       ${sec('귀 기울일 점', a.listen)}
+      ${sec('곡마다 들을 점', a.bytrack)}
       ${a.terms && a.terms.length ? `<h3>용어</h3><ul class="terms">${a.terms.map(t => `<li><b>${esc(t.w)}</b>${t.d ? ` — ${esc(t.d)}` : ''}</li>`).join('')}</ul>` : ''}`;
   if (isNow){
     h += `<div class="mine"><p class="h">내 감상</p>
@@ -811,8 +816,14 @@ function mapHTML(f){
   const M = (f.maps || []).slice().reverse();
   if (!M.length) return `<section class="card"><p class="empty">클로드가 음반을 고를 때마다 「지도」 — 내가 이 분야의 어디쯤 와 있는지 — 를 함께 적어 줍니다. 그것이 여기에 쌓입니다.</p></section>`;
   return M.map((m, k) => {
-    const a = f.albums.find(x => x.id === m.after);
-    return `<section class="card map"><p class="date">${fmtDay(m.at)}${a ? ` · 「${esc(a.title)}」을 고를 때` : ''}${k === 0 ? ' · 지금' : ''}</p><p class="sec">${esc(m.text)}</p></section>`;
+    const a = f.albums.find(x => x.id === m.after), key = mapKey(m);
+    const head = `<p class="date">${fmtDay(m.at)}${a ? ` · 「${esc(a.title)}」을 고를 때` : ''}${k === 0 ? ' · <b style="color:var(--accent)">지금 — 다음 프롬프트에 실립니다</b>' : ''}${m.ed ? ` · ${fmtDay(m.ed)}에 고침` : ''}</p>`;
+    if (view.mapEdit === key) return `<section class="card map">${head}
+      <textarea id="mapText" class="big">${esc(m.text)}</textarea>
+      <div class="row"><button class="tb main" data-act="saveMap" data-key="${esc(key)}">저장</button><button class="tb quiet" data-act="cancelMap">그만두기</button>
+        <span style="flex:1"></span><button class="tb quiet" style="color:var(--red)" data-act="delMap" data-key="${esc(key)}">이 지도 지우기</button></div></section>`;
+    return `<section class="card map">${head}<p class="sec">${esc(m.text)}</p>
+      <div class="row" style="justify-content:flex-end"><button class="tb quiet" data-act="editMap" data-key="${esc(key)}">고치기</button></div></section>`;
   }).join('');
 }
 
@@ -865,7 +876,7 @@ function printBook(f){
   let h = `<h1>${esc(f.name)}</h1><p class="goal">${esc(f.goal || '')}${f.goal ? ' · ' : ''}${fmtDay(f.at)} ~ ${fmtDay(today())}, 음반 ${f.albums.length}장</p>`;
   f.albums.forEach((a, i) => {
     h += `<div class="a"><h2>${i+1}. ${esc(a.title)}</h2><p class="who">${esc(a.artist)}${a.year ? ` · ${esc(a.year)}` : ''}${a.heard ? ` · ${fmtDay(a.heard)} 들음` : ''}</p>
-      ${sec('먼저 들을 곡', a.tracks)}${a.songs && a.songs.length ? `<h3>수록곡</h3><p class="songs">${esc(a.songs.map(x => `${x.n}. ${x.t}${x.ms ? ' ' + mmss(x.ms) : ''}`).join('\n'))}</p>` : ''}${sec('소개', a.intro)}${sec('귀 기울일 점', a.listen)}
+      ${sec('먼저 들을 곡', a.tracks)}${a.songs && a.songs.length ? `<h3>수록곡</h3><p class="songs">${esc(a.songs.map(x => `${x.n}. ${x.t}${x.ms ? ' ' + mmss(x.ms) : ''}`).join('\n'))}</p>` : ''}${sec('소개', a.intro)}${sec('귀 기울일 점', a.listen)}${sec('곡마다 들을 점', a.bytrack)}
       ${a.terms && a.terms.length ? `<h3>용어</h3><p>${esc(termsText(a.terms))}</p>` : ''}
       ${sec('내 감상', a.note)}${sec('클로드의 답', a.answer)}</div>`;
   });
@@ -880,7 +891,7 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const f = curField();
   if (b.dataset.field){ S.cur = b.dataset.field; view = freshView(); save(); render(); scrollTo(0,0); return; }
-  if (b.dataset.tab){ view.tab = b.dataset.tab; view.edit = null; view.detail = null; view.pick = null; render(); return; }
+  if (b.dataset.tab){ view.tab = b.dataset.tab; view.edit = null; view.mapEdit = null; view.detail = null; view.pick = null; render(); return; }
   if (b.dataset.detail !== undefined){ if (!b.dataset.detail) return; view.detail = b.dataset.detail; view.edit = null; view.pick = null; render(); scrollTo(0, $('#tabs').offsetTop - 10); return; }
   if (b.dataset.bpage){ view.bpage = +b.dataset.bpage; render(); scrollTo(0, $('#tabs').offsetTop - 10); return; }
   if (b.dataset.blike !== undefined){ view.blike = b.dataset.blike; view.bpage = 1; render(); return; }
@@ -929,14 +940,14 @@ document.addEventListener('click', async e => {
       if (!p.title && !p.intro){ toast('[음반] [소개] 같은 머리를 찾지 못했습니다. 손으로 적어도 됩니다.'); }
       view.parsed = p; render(); $('#pv')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); break;
     }
-    case 'manual': view.parsed = { title:'', artist:'', year:'', tracks:'', intro:'', listen:'', terms:[], map:'', ...(f.albums.length ? { answer:'' } : {}) }; render(); $('#e_title')?.focus(); break;
+    case 'manual': view.parsed = { title:'', artist:'', year:'', tracks:'', intro:'', listen:'', bytrack:'', terms:[], map:'', ...(f.albums.length ? { answer:'' } : {}) }; render(); $('#e_title')?.focus(); break;
     case 'dropParsed': view.parsed = null; render(); break;
     case 'saveAlbum': {
       const p = readEdit();
       if (!p.title) return toast('음반 제목을 적어 주세요.');
       const prev = f.albums[f.albums.length - 1];
       if (prev && p.answer){ prev.answer = p.answer; touch(prev); }
-      const a = { id: uid(), c: Date.now(), up: Date.now(), title: p.title, artist: p.artist || '', year: p.year || '', tracks: p.tracks || '', intro: p.intro || '', listen: p.listen || '',
+      const a = { id: uid(), c: Date.now(), up: Date.now(), title: p.title, artist: p.artist || '', year: p.year || '', tracks: p.tracks || '', intro: p.intro || '', listen: p.listen || '', bytrack: p.bytrack || '',
                   terms: p.terms, at: today(), heard: '', note: '', like: '', answer: '' };
       f.albums.push(a);
       if (p.map) (f.maps = f.maps || []).push({ at: today(), c: Date.now(), text: p.map, after: a.id });
@@ -957,7 +968,7 @@ document.addEventListener('click', async e => {
     case 'editAlbum': view.edit = id; render(); break;
     case 'saveEditAlbum': {
       const p = readEdit(); if (!p.title) return toast('음반 제목을 적어 주세요.');
-      Object.assign(A, { title: p.title, artist: p.artist, year: p.year, tracks: p.tracks, intro: p.intro, listen: p.listen, terms: p.terms });
+      Object.assign(A, { title: p.title, artist: p.artist, year: p.year, tracks: p.tracks, intro: p.intro, listen: p.listen, bytrack: p.bytrack, terms: p.terms });
       const ne = $('#e_note'); if (ne) A.note = ne.value.trim();
       if (p.answer !== undefined) A.answer = p.answer;
       touch(A); view.edit = null; save(); render(); break;
@@ -976,6 +987,21 @@ document.addEventListener('click', async e => {
     case 'pickSearch': { const q = $('#pickQ').value.trim(); if (q){ document.activeElement?.blur(); searchArt(A, q); } break; }
     case 'noArt': A.art = { none: 1 }; A.songs = []; touch(A); view.pick = null; view.cands = null; save(); render(); break;
     case 'closePick': view.pick = null; view.cands = null; render(); break;
+    case 'editMap': view.mapEdit = b.dataset.key; render(); $('#mapText')?.focus(); break;
+    case 'cancelMap': view.mapEdit = null; render(); break;
+    case 'saveMap': {
+      const m = (f.maps || []).find(x => mapKey(x) === b.dataset.key); if (!m) break;
+      const t = $('#mapText').value.trim();
+      if (!t) return toast('비우려면 「이 지도 지우기」를 누르세요.');
+      if (!m.c){ bury(mapKey(m)); m.c = Date.now(); }   // 옛 열쇠(글)가 다른 기기에서 되살아나지 않게
+      m.text = t; m.ed = today(); touch(m); touch(f); view.mapEdit = null; save(); render(); toast('지도를 고쳤습니다.'); break;
+    }
+    case 'delMap': {
+      const m = (f.maps || []).find(x => mapKey(x) === b.dataset.key); if (!m) break;
+      const last = f.maps[f.maps.length - 1] === m;
+      if (!confirm(last ? '이 지도를 지웁니다. 다음 프롬프트에는 그 앞의 지도가 실립니다. 지울까요?' : '이 지도를 지웁니다. 지울까요?')) return;
+      bury(mapKey(m)); f.maps = f.maps.filter(x => x !== m); touch(f); view.mapEdit = null; save(); render(); break;
+    }
     case 'toBoard': view.detail = null; view.edit = null; view.pick = null; render(); break;
     case 'gridOn': view.grid = true; view.edit = null; render(); break;
     case 'gridOff': view.grid = false; render(); break;
@@ -1009,7 +1035,7 @@ document.addEventListener('input', e => {
   else if (t.id === 'note'){ const f = curField(); const a = f.albums[f.albums.length - 1]; a.note = t.value; touch(a); clearTimeout(save.t); save.t = setTimeout(save, 600); }
 });
 
-function freshView(){ return { tab: 'flow', open: {}, draft: '', wish: '', parsed: null, edit: null, dataOpen: false, newField: false, grid: false, pick: null, pickQ: '', cands: null, pickMsg: '', songsOpen: {}, spOpen: {}, detail: null, bq: '', blike: '', bpage: 1 }; }
+function freshView(){ return { tab: 'flow', open: {}, draft: '', wish: '', parsed: null, edit: null, dataOpen: false, newField: false, grid: false, pick: null, pickQ: '', cands: null, pickMsg: '', songsOpen: {}, spOpen: {}, detail: null, bq: '', blike: '', bpage: 1, mapEdit: null }; }
 
 async function copy(text, quiet, msg){
   let ok = false;
