@@ -17,7 +17,11 @@
     머리를 바꾸면 두 함수를 함께 고친다.
   ▸ 저장: localStorage 'eumban.v1' { v:1, cur:분야 id, fields:[{ id, name, goal, at, maps:[{at, text, after}], albums:[album…] }] }
       album = { id, title, artist, year, tracks, intro, listen, terms:[{w,d}], at(추천받은 날), heard(들은 날), note(감상), like('좋음'|'그저'|'낯섦'|''), answer(그 감상에 대한 클로드의 답) }
-    'eumban.bak' = 가져오기 직전의 사본. 수파베이스 없음, 다른 앱과 주고받는 것 없음 — 이 기기에만. 기기를 옮길 때는 내보내기 · 가져오기.
+    'eumban.bak' = 가져오기 직전의 사본. 다른 앱과 주고받는 것 없음.
+  ▸ 기기 사이 맞추기(2026-12-09, 작가가 정함): 미래 프로젝트의 표 eumban, 한 줄 id 'main', data = { v:1, fields, gone }.
+    분야 · 음반마다 고친 때 up(ms)을 달고, 늦은 쪽이 이긴다(merge). 지운 것은 gone{id: 지운 때}에 남아 되살아나지 않는다.
+    cur(보고 있는 분야)와 sb(이 기기에 적은 연결)는 이 기기에만. 표는 SQL을 「자료」에 두고 작가가 SQL Editor에서 돌린다.
+    주소 · 키는 파일에 없다 — eumban.v1의 sb → 시작 sijak.cfg의 mr → 마당 madang.keys의 mr → 방점 bangjeom.cfg 순으로 빌린다.
 -->
 <style>
 :root{ --ground:#e9e5da; --paper:#fbf9f3; --ink:#25221d; --soft:#5f594d; --faint:#8a8476; --line:#d5cfc0; --accent:#6b3a1f; --accent-bg:#f1e6dc; --teal:#1f5f6b; --teal-bg:#e3ecec; --red:#9b2c25 }
@@ -139,6 +143,7 @@ details.pr pre{white-space:pre-wrap;font-family:inherit;font-size:13.5px;line-he
     <h1>음반 공부</h1>
     <p>한 장씩 듣고, 적고, 다음 장으로.</p>
     <span class="sp"></span>
+    <span id="syncMsg" class="hint" style="margin:0;font-size:12px"></span>
     <button class="tb quiet" id="btnData">자료</button>
   </header>
 
@@ -163,11 +168,99 @@ let view = { tab: 'flow', open: {}, draft: '', wish: '', parsed: null, edit: nul
 
 function load(){
   try { const o = JSON.parse(localStorage.getItem(KEY)); if (o && Array.isArray(o.fields)) return o; } catch(e){}
-  return { v:1, cur:null, fields:[] };
+  return { v:1, cur:null, fields:[], gone:{} };
 }
 function save(){
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
   catch(e){ toast('저장하지 못했습니다. 「자료」에서 내보내기를 해 두세요.'); }
+  syncSoon();
+}
+const touch = o => { o.up = Date.now(); return o; };
+const bury = id => { (S.gone = S.gone || {})[id] = Date.now(); };
+
+/* ───────── 기기 맞추기: 표 eumban의 한 줄 'main' ───────── */
+const ROW = 'main', DEV = /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 ? 'ios' : 'mac';
+const SQL = `create table if not exists eumban (
+  id text primary key,
+  data jsonb not null,
+  device text,
+  updated_at timestamptz not null default now()
+);
+alter table eumban enable row level security;
+drop policy if exists "anon read"  on eumban;
+drop policy if exists "anon write" on eumban;
+drop policy if exists "anon edit"  on eumban;
+create policy "anon read"  on eumban for select using (true);
+create policy "anon write" on eumban for insert with check (true);
+create policy "anon edit"  on eumban for update using (true) with check (true);`;
+const lsJson = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch(e){ return null; } };
+function conn(){
+  const pick = o => (o && o.url && o.key) ? { url: String(o.url).trim().replace(/\/+$/, ''), key: String(o.key).trim() } : null;
+  const own = pick(S.sb); if (own) return { ...own, from: '' };
+  const sj = pick((lsJson('sijak.cfg') || {}).mr); if (sj) return { ...sj, from: '시작' };
+  const md = pick((lsJson('madang.keys') || {}).mr); if (md) return { ...md, from: '마당' };
+  const bj = pick(lsJson('bangjeom.cfg')); if (bj) return { ...bj, from: '방점' };
+  return null;
+}
+const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, kk) => (o[kk] = x[kk], o), {}) : x);
+const doc = () => ({ v:1, fields: S.fields, gone: S.gone || {} });
+const upOf = o => +(o && o.up) || 0;
+const byC = (x, y) => (+x.c || 0) - (+y.c || 0);
+/* 두 쪽을 합친다: 분야의 이름 · 알고 싶은 것은 그 분야의 up이 늦은 쪽, 음반은 하나하나 up이 늦은 쪽, 지도는 둘을 모아 겹친 것을 뺀다 */
+function merge(a, b){
+  if (!b || !Array.isArray(b.fields)) return a;
+  const gone = { ...(b.gone || {}) };
+  Object.entries(a.gone || {}).forEach(([k, t]) => { if (!gone[k] || t > gone[k]) gone[k] = t; });
+  const F = new Map();
+  [...b.fields, ...a.fields].forEach(f => {
+    if (gone[f.id]) return;
+    const o = F.get(f.id);
+    if (!o){ F.set(f.id, { ...f, albums: [...(f.albums || [])], maps: [...(f.maps || [])] }); return; }
+    const win = upOf(f) >= upOf(o) ? f : o;
+    const al = new Map();
+    [...o.albums, ...(f.albums || [])].forEach(x => { if (gone[x.id]) return; const y = al.get(x.id); if (!y || upOf(x) >= upOf(y)) al.set(x.id, x); });
+    const mp = new Map();
+    [...o.maps, ...(f.maps || [])].forEach(m => { const k = m.after + '|' + m.text; if (!mp.has(k)) mp.set(k, m); });
+    F.set(f.id, { ...win, albums: [...al.values()], maps: [...mp.values()] });
+  });
+  const fields = [...F.values()].map(f => ({ ...f,
+    albums: f.albums.filter(x => !gone[x.id]).sort(byC),
+    maps: f.maps.filter(m => !gone[m.after]).sort((x, y) => String(x.at).localeCompare(String(y.at)) || (+x.c || 0) - (+y.c || 0)) })).sort(byC);
+  return { v:1, fields, gone };
+}
+let syncT = null, syncing = false, syncMsg = '', syncErr = false, syncAgain = false;
+function syncSoon(){ clearTimeout(syncT); syncT = setTimeout(sync, 1500); }
+const typing = () => { const e = document.activeElement; return !!e && /^(INPUT|TEXTAREA)$/.test(e.tagName); };
+async function sync(){
+  const c = conn();
+  if (!c){ syncMsg = ''; showSync(); return; }
+  if (syncing){ syncAgain = true; return; }
+  syncing = true;
+  try {
+    const h = { apikey: c.key, Authorization: 'Bearer ' + c.key };
+    const r = await fetch(c.url + '/rest/v1/eumban?select=data&id=eq.' + ROW, { headers: h });
+    if (!r.ok){ syncErr = true; syncMsg = (r.status === 404 || r.status === 400) ? '기기 맞추기 꺼짐 · 「자료」의 SQL을 한 번 돌려 주세요' : `맞추지 못함 (HTTP ${r.status})`; return; }
+    const rows = await r.json(), remote = (rows && rows[0] && rows[0].data) || null;
+    const before = canon(doc()), m = merge(doc(), remote), after = canon(m);
+    if (after !== before){
+      S.fields = m.fields; S.gone = m.gone;
+      if (!curField()) S.cur = S.fields[0]?.id || null;
+      try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e){}
+      if (!typing()) render(); else needDraw = true;
+    }
+    if (!remote || canon(merge({ v:1, fields:[], gone:{} }, remote)) !== after){
+      const p = await fetch(c.url + '/rest/v1/eumban', { method: 'POST', headers: { ...h, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({ id: ROW, data: m, device: DEV, updated_at: new Date().toISOString() }) });
+      if (!p.ok){ syncErr = true; syncMsg = `올리지 못함 (HTTP ${p.status})`; return; }
+    }
+    syncErr = false; syncMsg = '기기 맞춤 ' + new Date().toTimeString().slice(0, 5);
+  } catch(e){ syncErr = true; syncMsg = '연결이 없어 이 기기에만 적었습니다'; }
+  finally { syncing = false; showSync(); if (syncAgain){ syncAgain = false; syncSoon(); } }
+}
+let needDraw = false;
+function showSync(){
+  const el = document.getElementById('syncMsg'); if (el){ el.textContent = syncMsg; el.style.color = syncErr ? 'var(--red)' : ''; }
+  const d = document.getElementById('syncState'); if (d) d.textContent = syncMsg || '연결이 없습니다';
 }
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2400); }
 const curField = () => S.fields.find(f => f.id === S.cur) || null;
@@ -468,16 +561,34 @@ function termsHTML(f){
 }
 
 function dataHTML(){
+  const c = conn();
   const n = S.fields.reduce((s, f) => s + f.albums.length, 0);
   return `<section class="card">
     <h2>자료</h2>
-    <p class="goal">이 앱의 기록은 이 기기(이 브라우저)에만 있습니다. 분야 ${S.fields.length}개, 음반 ${n}장.</p>
+    <p class="goal">분야 ${S.fields.length}개, 음반 ${n}장. ${c ? '아래의 기기 맞추기로 다른 기기와 함께 봅니다.' : '지금은 이 기기(이 브라우저)에만 있습니다.'}</p>
     <div class="row">
       <button class="tb main" data-act="export">내보내기 (파일로 저장)</button>
       <button class="tb" data-act="import">가져오기</button>
       <button class="tb quiet" data-act="closeData">닫기</button>
     </div>
-    <p class="hint">다른 기기로 옮기거나 사본을 남길 때 내보내기를 합니다. 가져오기는 지금의 기록을 파일의 것으로 바꿉니다(바꾸기 전 것은 이 기기에 한 벌 남겨 둡니다).</p>
+    <p class="hint">사본을 남길 때 내보내기를 합니다. 가져오기는 지금의 기록을 파일의 것으로 바꿉니다(바꾸기 전 것은 이 기기에 한 벌 남겨 둡니다).</p>
+  </section>
+  <section class="card">
+    <h2>기기 맞추기</h2>
+    <p class="goal">맥과 아이폰이 같은 기록을 봅니다. 미래 프로젝트(방점과 같은 곳)의 표 <b>eumban</b>에 한 줄로 둡니다.</p>
+    <p class="stat" id="syncState">${esc(syncMsg || (c ? '' : '연결이 없습니다'))}</p>
+    <p class="hint">${c ? (c.from ? `연결은 ${c.from}의 것을 빌려 씁니다.` : '이 기기에 적은 연결을 씁니다.') : '같은 주소의 시작 · 마당 · 방점에 연결이 있으면 저절로 빌립니다. 홈 화면에 둔 앱처럼 빌릴 것이 없으면 아래에 적어 주세요.'}</p>
+    <div class="row"><button class="tb main" data-act="syncNow">지금 맞추기</button></div>
+    <details class="pr"><summary>연결 직접 적기</summary>
+      <label class="l" for="sbUrl">주소</label><input type="text" id="sbUrl" value="${esc((S.sb || {}).url || '')}" placeholder="https://….supabase.co">
+      <label class="l" for="sbKey">공개 키(anon)</label><input type="text" id="sbKey" value="${esc((S.sb || {}).key || '')}">
+      <div class="row"><button class="tb" data-act="saveSb">적기</button><button class="tb quiet" data-act="clearSb">지우기(빌려 쓰기로)</button></div>
+    </details>
+    <details class="pr"><summary>처음 한 번: 표를 만드는 SQL</summary>
+      <p class="hint">수파베이스의 미래 프로젝트 → SQL Editor에 붙여 넣고 Run.</p>
+      <pre>${esc(SQL)}</pre>
+      <div class="row"><button class="tb" data-act="copySql">SQL 복사</button></div>
+    </details>
   </section>`;
 }
 
@@ -507,7 +618,7 @@ document.addEventListener('click', async e => {
   if (b.dataset.toggle){ view.open[b.dataset.toggle] = !view.open[b.dataset.toggle]; render(); return; }
   if (b.dataset.like){
     const a = f.albums[f.albums.length - 1];
-    a.like = a.like === b.dataset.like ? '' : b.dataset.like; save(); render(); return;
+    a.like = a.like === b.dataset.like ? '' : b.dataset.like; touch(a); save(); render(); return;
   }
   const act = b.dataset.act, id = b.dataset.id;
   const A = id && f ? f.albums.find(x => x.id === id) : null;
@@ -516,17 +627,17 @@ document.addEventListener('click', async e => {
     case 'cancelField': view.newField = false; render(); break;
     case 'makeField': {
       const name = $('#nfName').value.trim(); if (!name){ toast('분야를 적어 주세요.'); $('#nfName').focus(); return; }
-      const nf = { id: uid(), name, goal: $('#nfGoal').value.trim(), at: today(), maps: [], albums: [] };
+      const nf = touch({ id: uid(), c: Date.now(), name, goal: $('#nfGoal').value.trim(), at: today(), maps: [], albums: [] });
       S.fields.push(nf); S.cur = nf.id; view = freshView(); save(); render(); break;
     }
     case 'editField': view.edit = view.edit === 'field' ? null : 'field'; render(); break;
     case 'saveField': {
       const name = $('#efName').value.trim(); if (!name) return toast('이름을 비울 수 없습니다.');
-      f.name = name; f.goal = $('#efGoal').value.trim(); view.edit = null; save(); render(); break;
+      f.name = name; f.goal = $('#efGoal').value.trim(); touch(f); view.edit = null; save(); render(); break;
     }
     case 'delField':
       if (!confirm(`「${f.name}」과 그 음반 ${f.albums.length}장의 기록을 지웁니다. 되돌릴 수 없습니다. 지울까요?`)) return;
-      S.fields = S.fields.filter(x => x.id !== f.id); S.cur = S.fields[0]?.id || null; view = freshView(); save(); render(); break;
+      bury(f.id); S.fields = S.fields.filter(x => x.id !== f.id); S.cur = S.fields[0]?.id || null; view = freshView(); save(); render(); break;
     case 'cancelEdit': view.edit = null; render(); break;
     case 'print': printBook(f); break;
     case 'copyPrompt': await copy(promptFor(f, view.wish)); break;
@@ -545,21 +656,21 @@ document.addEventListener('click', async e => {
       const p = readEdit();
       if (!p.title) return toast('음반 제목을 적어 주세요.');
       const prev = f.albums[f.albums.length - 1];
-      if (prev && p.answer) prev.answer = p.answer;
-      const a = { id: uid(), title: p.title, artist: p.artist || '', year: p.year || '', tracks: p.tracks || '', intro: p.intro || '', listen: p.listen || '',
+      if (prev && p.answer){ prev.answer = p.answer; touch(prev); }
+      const a = { id: uid(), c: Date.now(), up: Date.now(), title: p.title, artist: p.artist || '', year: p.year || '', tracks: p.tracks || '', intro: p.intro || '', listen: p.listen || '',
                   terms: p.terms, at: today(), heard: '', note: '', like: '', answer: '' };
       f.albums.push(a);
-      if (p.map) (f.maps = f.maps || []).push({ at: today(), text: p.map, after: a.id });
+      if (p.map) (f.maps = f.maps || []).push({ at: today(), c: Date.now(), text: p.map, after: a.id });
       view.parsed = null; view.draft = ''; view.wish = ''; save(); render(); scrollTo(0, 0); toast('저장했습니다. 이제 들어 보세요.'); break;
     }
     case 'heard': {
       const n = $('#note').value.trim(); A.note = n;
       if (!n && !confirm('감상이 비어 있습니다. 감상 없이 다음으로 갈까요? (클로드는 감상을 읽고 다음 음반을 고릅니다)')) return;
-      A.heard = today(); save(); render(); scrollTo(0, 0); toast('다음 음반을 물을 프롬프트가 생겼습니다.'); break;
+      A.heard = today(); touch(A); save(); render(); scrollTo(0, 0); toast('다음 음반을 물을 프롬프트가 생겼습니다.'); break;
     }
     case 'reopen': {
       const isLast = f.albums[f.albums.length - 1] === A;
-      if (isLast){ A.heard = ''; view.tab = 'flow'; save(); render(); scrollTo(0,0); }
+      if (isLast){ A.heard = ''; touch(A); view.tab = 'flow'; save(); render(); scrollTo(0,0); }
       else { view.edit = A.id; render(); $('#e_note')?.focus(); }
       break;
     }
@@ -569,16 +680,24 @@ document.addEventListener('click', async e => {
       Object.assign(A, { title: p.title, artist: p.artist, year: p.year, tracks: p.tracks, intro: p.intro, listen: p.listen, terms: p.terms });
       const ne = $('#e_note'); if (ne) A.note = ne.value.trim();
       if (p.answer !== undefined) A.answer = p.answer;
-      view.edit = null; save(); render(); break;
+      touch(A); view.edit = null; save(); render(); break;
     }
     case 'delAlbum':
       if (!confirm(`「${A.title}」의 기록(소개 · 감상)을 지웁니다. 지울까요?`)) return;
-      f.albums = f.albums.filter(x => x !== A); f.maps = (f.maps || []).filter(m => m.after !== A.id);
+      bury(A.id); f.albums = f.albums.filter(x => x !== A); f.maps = (f.maps || []).filter(m => m.after !== A.id);
       view.edit = null; save(); render(); break;
     case 'toggleAll': { const all = f.albums.every(a => view.open[a.id]); f.albums.forEach(a => view.open[a.id] = !all); render(); break; }
     case 'export': exportData(); break;
     case 'import': $('#fileIn').click(); break;
     case 'closeData': view.dataOpen = false; render(); break;
+    case 'syncNow': syncMsg = '맞추는 중…'; syncErr = false; showSync(); sync(); break;
+    case 'saveSb': {
+      const url = $('#sbUrl').value.trim(), key = $('#sbKey').value.trim();
+      if (!url || !key) return toast('주소와 키를 모두 적어 주세요.');
+      S.sb = { url, key }; save(); render(); sync(); toast('연결을 적었습니다.'); break;
+    }
+    case 'clearSb': delete S.sb; save(); render(); break;
+    case 'copySql': await copy(SQL, false, 'SQL을 복사했습니다.'); break;
   }
 });
 $('#btnData').addEventListener('click', () => { view.dataOpen = !view.dataOpen; view.newField = false; render(); });
@@ -587,18 +706,18 @@ document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'wish'){ view.wish = t.value; const pre = $('#promptPre'); if (pre) pre.textContent = promptFor(curField(), view.wish); }
   else if (t.id === 'answer') view.draft = t.value;
-  else if (t.id === 'note'){ const f = curField(); const a = f.albums[f.albums.length - 1]; a.note = t.value; clearTimeout(save.t); save.t = setTimeout(save, 600); }
+  else if (t.id === 'note'){ const f = curField(); const a = f.albums[f.albums.length - 1]; a.note = t.value; touch(a); clearTimeout(save.t); save.t = setTimeout(save, 600); }
 });
 
 function freshView(){ return { tab: 'flow', open: {}, draft: '', wish: '', parsed: null, edit: null, dataOpen: false, newField: false }; }
 
-async function copy(text, quiet){
+async function copy(text, quiet, msg){
   let ok = false;
   try { await navigator.clipboard.writeText(text); ok = true; } catch(e){
     const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
     document.body.appendChild(ta); ta.select(); try { ok = document.execCommand('copy'); } catch(_){} ta.remove();
   }
-  toast(ok ? (quiet ? '프롬프트를 복사했습니다. 클로드 창에 붙여 넣으세요.' : '프롬프트를 복사했습니다.') : '복사하지 못했습니다. 「프롬프트 보기」에서 직접 골라 복사하세요.');
+  toast(ok ? msg || (quiet ? '프롬프트를 복사했습니다. 클로드 창에 붙여 넣으세요.' : '프롬프트를 복사했습니다.') : '복사하지 못했습니다. 「프롬프트 보기」에서 직접 골라 복사하세요.');
 }
 
 function exportData(){
@@ -615,13 +734,23 @@ $('#fileIn').addEventListener('change', async e => {
     if (!confirm(`파일에는 분야 ${o.fields.length}개, 음반 ${n}장이 있습니다. 지금의 기록을 이것으로 바꿀까요?`)) return;
     localStorage.setItem('eumban.bak', JSON.stringify(S));
     o.fields.forEach(f => { f.albums = f.albums || []; f.maps = f.maps || []; });
+    const now = Date.now();
+    o.fields.forEach((f, i) => { f.c = f.c || now + i; f.up = now; f.albums.forEach((a, j) => { a.c = a.c || now + j; a.up = now; }); });
+    o.gone = o.gone || {};
+    S.fields.forEach(f => { if (!o.fields.some(x => x.id === f.id)) o.gone[f.id] = now; });
+    o.sb = S.sb; o.cur = S.cur;
     S = o; if (!curField()) S.cur = S.fields[0]?.id || null;
     view = freshView(); save(); render(); toast('가져왔습니다.');
   } catch(_){ toast('이 앱의 파일이 아닌 것 같습니다.'); }
 });
 
 if (!curField() && S.fields.length) S.cur = S.fields[0].id;
+S.gone = S.gone || {};
 render();
+document.addEventListener('focusout', () => setTimeout(() => { if (needDraw && !typing()){ needDraw = false; render(); } }, 50));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
+setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 30000);
+sync();
 </script>
 </body>
 </html>
