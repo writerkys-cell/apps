@@ -126,6 +126,19 @@ details.pr pre{white-space:pre-wrap;font-family:inherit;font-size:13.5px;line-he
 .alb .head .opener{flex:1;min-width:0}
 .alb .thumb{width:84px;height:84px;object-fit:cover;border-radius:3px;flex:none;background:#d9d3c4}
 .cover{display:block;width:100%;max-width:300px;aspect-ratio:1;object-fit:cover;border-radius:4px;background:#d9d3c4;margin:0 0 14px;box-shadow:0 8px 18px -12px rgba(0,0,0,.6)}
+.board{list-style:none;margin:12px 0 0;padding:0;border-top:1.5px solid var(--ink)}
+.board li{border-bottom:1px solid var(--line)}
+.brow{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:2.4em 1fr auto;gap:10px;align-items:baseline;width:100%;padding:10px 4px}
+.brow:hover{background:#f4f1e8}
+.brow:focus-visible{outline:3px solid var(--teal);outline-offset:-3px}
+.brow .bn{color:var(--faint);font-size:13px;text-align:right;font-variant-numeric:tabular-nums}
+.brow .bt{min-width:0}
+.brow .bt b{font-family:"Gowun Batang",serif;font-size:16px;font-weight:700;display:block;line-height:1.35}
+.brow .bt small{display:block;color:var(--soft);font-size:13px;margin-top:1px}
+.brow .bd{font-size:12.5px;color:var(--faint);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.brow .bd small{display:block;color:var(--accent);font-size:12px}
+.brow .bd em{font-style:normal;color:var(--accent)}
+.pager{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-top:14px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:16px 14px}
 .grid > button{all:unset;cursor:pointer;display:block;min-width:0}
 .grid img,.grid .noimg{width:100%;aspect-ratio:1;object-fit:cover;border-radius:4px;display:block;background:#d9d3c4}
@@ -545,7 +558,7 @@ function albumHTML(f, a, i, isNow){
       <div class="row"><button class="tb main" data-act="saveEditAlbum" data-id="${a.id}">저장</button><button class="tb quiet" data-act="cancelEdit">그만두기</button>
       <span style="flex:1"></span><button class="tb quiet" style="color:var(--red)" data-act="delAlbum" data-id="${a.id}">이 음반 지우기</button></div></section>`;
   }
-  const fold = !isNow && !view.open[a.id] && view.tab !== 'flow';
+  const fold = !isNow && !view.open[a.id] && view.tab !== 'flow' && view.detail !== a.id;
   const sec = (t, v) => v ? `<h3>${t}</h3><p class="sec">${esc(v)}</p>` : '';
   const img = a.art && a.art.img;
   let h = `<section class="card alb ${fold ? 'fold' : ''}" id="alb-${a.id}">
@@ -744,13 +757,54 @@ function albumsGridHTML(f){
     <div class="cap">${i+1}. ${esc(a.title)}<small>${esc(a.artist)}${a.heard ? '' : ' · 듣는 중'}</small></div></button>`).join('')}</div>`;
 }
 
+/* 「음반」 탭(2026-12-09 게시판): 한 음반 한 줄, 최근 것 위, 한 쪽 PER줄. 줄을 누르면 그 음반만 펼친다(view.detail). 「자켓」은 바둑판 */
+const PER = 20;
+function boardRows(f){
+  const q = view.bq.trim().toLowerCase(), lk = view.blike;
+  return f.albums.map((a, i) => ({ a, i })).reverse().filter(({ a }) => {
+    if (lk === '듣는 중' ? a.heard : (lk && a.like !== lk)) return false;
+    if (!q) return true;
+    return [a.title, a.artist, a.year, a.note, a.answer, (a.terms || []).map(t => t.w).join(' ')].join('\n').toLowerCase().includes(q);
+  });
+}
+function boardListHTML(f){
+  const R = boardRows(f), pages = Math.max(1, Math.ceil(R.length / PER));
+  if (view.bpage > pages) view.bpage = pages;
+  const P = R.slice((view.bpage - 1) * PER, view.bpage * PER);
+  if (!R.length) return `<p class="empty" style="padding:14px 4px">맞는 음반이 없습니다.</p>`;
+  let h = `<ol class="board">` + P.map(({ a, i }) => `<li><button class="brow" data-detail="${a.id}">
+      <span class="bn">${i + 1}</span>
+      <span class="bt"><b>${esc(a.title)}</b><small>${esc(a.artist)}${a.year ? ' · ' + esc(a.year) : ''}</small></span>
+      <span class="bd">${a.heard ? fmtDay(a.heard).slice(5) : '<em>듣는 중</em>'}${a.like ? `<small>${esc(likeWord(a.like))}</small>` : ''}</span>
+    </button></li>`).join('') + `</ol>`;
+  if (pages > 1){
+    h += `<nav class="pager">` + (view.bpage > 1 ? `<button class="tb quiet" data-bpage="${view.bpage - 1}" aria-label="앞 쪽">‹</button>` : '')
+      + Array.from({ length: pages }, (_, k) => `<button class="tb ${k + 1 === view.bpage ? 'on' : 'quiet'}" data-bpage="${k + 1}">${k + 1}</button>`).join('')
+      + (view.bpage < pages ? `<button class="tb quiet" data-bpage="${view.bpage + 1}" aria-label="다음 쪽">›</button>` : '') + `</nav>`;
+  }
+  return h;
+}
 function albumsHTML(f){
   if (!f.albums.length) return `<section class="card"><p class="empty">아직 음반이 없습니다. 「차례」에서 첫 음반을 물어보세요.</p></section>`;
-  const allOpen = f.albums.every(a => view.open[a.id]);
+  const k = view.detail ? f.albums.findIndex(a => a.id === view.detail) : -1;
+  if (view.detail && k < 0) view.detail = null;
+  if (view.detail){
+    const a = f.albums[k], isNow = k === f.albums.length - 1 && !a.heard;
+    return `<div class="row" style="margin:0 0 12px">
+        <button class="tb" data-act="toBoard">‹ 목록으로</button><span style="flex:1"></span>
+        <button class="tb quiet" data-detail="${f.albums[k - 1]?.id || ''}" ${k > 0 ? '' : 'disabled'}>앞 음반</button>
+        <button class="tb quiet" data-detail="${f.albums[k + 1]?.id || ''}" ${k < f.albums.length - 1 ? '' : 'disabled'}>다음 음반</button></div>`
+      + albumHTML(f, a, k, isNow);
+  }
   const sw = `<button class="tb ${view.grid ? 'quiet' : 'on'}" data-act="gridOff">목록</button><button class="tb ${view.grid ? 'on' : 'quiet'}" data-act="gridOn">자켓</button>`;
   if (view.grid) return `<div class="row" style="margin:0 0 14px">${sw}</div>` + albumsGridHTML(f);
-  return `<div class="row" style="margin:0 0 10px">${sw}<span style="flex:1"></span><button class="tb quiet" data-act="toggleAll">${allOpen ? '모두 접기' : '모두 펼치기'}</button></div>`
-    + f.albums.map((a, i) => [a, i]).reverse().map(([a, i]) => albumHTML(f, a, i, false)).join('');
+  const chip = (v, t) => `<button class="tb ${view.blike === v ? 'on' : 'quiet'}" data-blike="${v}">${t}</button>`;
+  return `<div class="row" style="margin:0 0 10px">${sw}</div>
+    <section class="card" style="padding-top:14px">
+      <input type="text" id="bq" value="${esc(view.bq)}" placeholder="찾기: 음반 · 음악가 · 감상 · 용어" aria-label="음반 찾기">
+      <div class="row" style="margin-top:8px">${chip('', '모두')}${chip('좋음', '좋았다')}${chip('그저', '그저 그랬다')}${chip('낯섦', '낯설었다')}${chip('듣는 중', '듣는 중')}</div>
+      <div id="boardList">${boardListHTML(f)}</div>
+    </section>`;
 }
 
 function mapHTML(f){
@@ -826,7 +880,10 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const f = curField();
   if (b.dataset.field){ S.cur = b.dataset.field; view = freshView(); save(); render(); scrollTo(0,0); return; }
-  if (b.dataset.tab){ view.tab = b.dataset.tab; view.edit = null; render(); return; }
+  if (b.dataset.tab){ view.tab = b.dataset.tab; view.edit = null; view.detail = null; view.pick = null; render(); return; }
+  if (b.dataset.detail !== undefined){ if (!b.dataset.detail) return; view.detail = b.dataset.detail; view.edit = null; view.pick = null; render(); scrollTo(0, $('#tabs').offsetTop - 10); return; }
+  if (b.dataset.bpage){ view.bpage = +b.dataset.bpage; render(); scrollTo(0, $('#tabs').offsetTop - 10); return; }
+  if (b.dataset.blike !== undefined){ view.blike = b.dataset.blike; view.bpage = 1; render(); return; }
   if (b.dataset.ex){ $('#nfName').value = b.dataset.ex; $('#nfGoal').focus(); return; }
   if (b.dataset.cand !== undefined){
     const A = f.albums.find(x => x.id === b.dataset.id), c = view.cands && view.cands[+b.dataset.cand];
@@ -834,10 +891,7 @@ document.addEventListener('click', async e => {
     return;
   }
   if (b.dataset.pv){ playPv(b.dataset.pv); return; }
-  if (b.dataset.jump){
-    view.grid = false; view.open[b.dataset.jump] = true; render();
-    document.getElementById('alb-' + b.dataset.jump)?.scrollIntoView({ block: 'start' }); return;
-  }
+  if (b.dataset.jump){ view.detail = b.dataset.jump; view.edit = null; render(); scrollTo(0, $('#tabs').offsetTop - 10); return; }
   if (b.dataset.toggle){ view.open[b.dataset.toggle] = !view.open[b.dataset.toggle]; render(); return; }
   if (b.dataset.like){
     const a = f.albums[f.albums.length - 1];
@@ -912,7 +966,6 @@ document.addEventListener('click', async e => {
       if (!confirm(`「${A.title}」의 기록(소개 · 감상)을 지웁니다. 지울까요?`)) return;
       bury(A.id); f.albums = f.albums.filter(x => x !== A); f.maps = (f.maps || []).filter(m => m.after !== A.id);
       view.edit = null; save(); render(); break;
-    case 'toggleAll': { const all = f.albums.every(a => view.open[a.id]); f.albums.forEach(a => view.open[a.id] = !all); render(); break; }
     case 'export': exportData(); break;
     case 'import': $('#fileIn').click(); break;
     case 'closeData': view.dataOpen = false; render(); break;
@@ -923,6 +976,7 @@ document.addEventListener('click', async e => {
     case 'pickSearch': { const q = $('#pickQ').value.trim(); if (q){ document.activeElement?.blur(); searchArt(A, q); } break; }
     case 'noArt': A.art = { none: 1 }; A.songs = []; touch(A); view.pick = null; view.cands = null; save(); render(); break;
     case 'closePick': view.pick = null; view.cands = null; render(); break;
+    case 'toBoard': view.detail = null; view.edit = null; view.pick = null; render(); break;
     case 'gridOn': view.grid = true; view.edit = null; render(); break;
     case 'gridOff': view.grid = false; render(); break;
     case 'syncNow': syncMsg = '맞추는 중…'; syncErr = false; showSync(); sync(); break;
@@ -951,10 +1005,11 @@ document.addEventListener('input', e => {
   if (t.id === 'wish'){ view.wish = t.value; const pre = $('#promptPre'); if (pre) pre.textContent = promptFor(curField(), view.wish); }
   else if (t.id === 'answer') view.draft = t.value;
   else if (t.id === 'pickQ') view.pickQ = t.value;
+  else if (t.id === 'bq'){ view.bq = t.value; view.bpage = 1; const L = $('#boardList'); if (L) L.innerHTML = boardListHTML(curField()); }
   else if (t.id === 'note'){ const f = curField(); const a = f.albums[f.albums.length - 1]; a.note = t.value; touch(a); clearTimeout(save.t); save.t = setTimeout(save, 600); }
 });
 
-function freshView(){ return { tab: 'flow', open: {}, draft: '', wish: '', parsed: null, edit: null, dataOpen: false, newField: false, grid: false, pick: null, pickQ: '', cands: null, pickMsg: '', songsOpen: {}, spOpen: {} }; }
+function freshView(){ return { tab: 'flow', open: {}, draft: '', wish: '', parsed: null, edit: null, dataOpen: false, newField: false, grid: false, pick: null, pickQ: '', cands: null, pickMsg: '', songsOpen: {}, spOpen: {}, detail: null, bq: '', blike: '', bpage: 1 }; }
 
 async function copy(text, quiet, msg){
   let ok = false;
