@@ -134,6 +134,7 @@ a.tb{text-decoration:none;display:inline-block}
 .alb .head{display:flex;gap:14px;align-items:flex-start}
 .alb .head .opener{flex:1;min-width:0}
 .alb .thumb{width:84px;height:84px;object-fit:cover;border-radius:3px;flex:none;background:#d9d3c4}
+.coverlink{display:block;width:fit-content;padding:0;border:0;background:none;cursor:pointer}
 .cover{display:block;width:100%;max-width:300px;aspect-ratio:1;object-fit:cover;border-radius:4px;background:#d9d3c4;margin:0 0 14px;box-shadow:0 8px 18px -12px rgba(0,0,0,.6)}
 .board{list-style:none;margin:12px 0 0;padding:0;border-top:1.5px solid var(--ink)}
 .board li{border-bottom:1px solid var(--line)}
@@ -554,13 +555,21 @@ function readEdit(){
            terms: parseTerms(g('e_terms') || ''), answer: g('e_answer'), map: g('e_map') };
 }
 
+/* 애플 뮤직(2026-12-09 고침): 웹 주소 대신 늘 music:// 로 — 맥 · 아이폰 모두 음악 앱이 연다(웹 애플 뮤직은 로그인을 다시 하라 해서).
+   주소가 있으면(자켓을 애플에서 골랐거나 링크를 넣음) 그 앨범을 바로, 없으면 「음악가 제목」을 클립보드에 넣고 음악 앱을 연다 → 검색칸에 붙여 넣기 */
+const amApp = a => { const u = a.art && a.art.url; return u ? String(u).replace(/^https?:/, 'music:') : ''; };
+function amHTML(a, cls, label, findLabel, inner){
+  const u = amApp(a);
+  return u ? `<a class="${cls}" href="${esc(u)}" aria-label="애플 뮤직 앱에서 열기">${inner || label}</a>`
+           : `<button class="${cls}" data-act="amFind" data-id="${a.id}" aria-label="제목을 복사하고 애플 뮤직 앱 열기">${inner || findLabel}</button>`;
+}
 function listenLinks(a){
   const q = `${a.artist || ''} ${a.title || ''}`.trim(), qe = encodeURIComponent(q), mac = DEV === 'mac';
   const am = a.art && a.art.url, sp = a.sp && a.sp.id;
   const out = (href, label) => `<a class="lk on" href="${esc(href)}"${mac ? '' : ' target="_blank" rel="noopener"'}>${label}</a>`;
   const add = (k, label) => `<button class="lk add ${view.addLink === a.id + ':' + k ? 'open' : ''}" data-act="addLink" data-id="${a.id}" data-k="${k}">＋ ${label} 링크</button>`;
   let h = `<div class="listen">`
-    + (am ? out(mac ? String(am).replace(/^https?:/, 'music:') : am, '애플 뮤직') : add('am', '애플 뮤직'))
+    + amHTML(a, 'lk on', '애플 뮤직', '애플 뮤직에서 찾기')
     + (sp ? out(mac ? `spotify:album:${a.sp.id}` : `https://open.spotify.com/album/${a.sp.id}`, '스포티파이') : add('sp', '스포티파이'))
     + `<a class="yt" href="https://www.youtube.com/results?search_query=${qe}" target="_blank" rel="noopener">유튜브에서 찾기</a></div>`;
   const k = view.addLink && view.addLink.startsWith(a.id + ':') ? view.addLink.split(':')[1] : '';
@@ -586,7 +595,7 @@ function albumHTML(f, a, i, isNow){
   const sec = (t, v) => v ? `<h3>${t}</h3><p class="sec">${esc(v)}</p>` : '';
   const img = a.art && a.art.img;
   let h = `<section class="card alb ${fold ? 'fold' : ''}" id="alb-${a.id}">
-    ${isNow && img ? `<img class="cover" src="${esc(img)}" alt="" onerror="this.remove()">` : ''}
+    ${isNow && img ? amHTML(a, 'coverlink', '', '', `<img class="cover" src="${esc(img)}" alt="" onerror="this.remove()">`) : ''}
     <div class="head">${!isNow && img ? `<img class="thumb" src="${esc(img)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
     <button class="opener" data-toggle="${a.id}" ${isNow ? 'disabled' : ''}>
       <span class="no">${i+1}번째${a.heard ? ` · ${fmtDay(a.heard)}에 들음` : ''}</span>
@@ -994,6 +1003,11 @@ document.addEventListener('click', async e => {
     case 'import': $('#fileIn').click(); break;
     case 'closeData': view.dataOpen = false; render(); break;
     case 'getSongs': fetchSongs(A); break;
+    case 'amFind': {
+      const q = [A.title, A.artist].filter(Boolean).join(' ');
+      await copy(q, false, `「${q}」를 복사했습니다. 음악 앱 검색칸에 붙여 넣으세요.`);
+      location.href = 'music://'; break;
+    }
     case 'addLink': { const key = id + ':' + b.dataset.k; view.addLink = view.addLink === key ? null : key; view.pickMsg = ''; render(); if (view.addLink) $('#addIn')?.focus(); break; }
     case 'saveLink': { const v = $('#addIn').value; if (!v.trim()) return toast('링크를 붙여 넣어 주세요.'); document.activeElement?.blur(); useLink(A, v); break; }
     case 'useLink': { const v = $('#linkIn').value; if (!v.trim()) return toast('링크를 붙여 넣어 주세요.'); document.activeElement?.blur(); useLink(A, v); break; }
