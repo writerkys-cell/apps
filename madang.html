@@ -791,8 +791,10 @@ async function amFlush(){
      이름표의 이름과 차례는 방점의 TAG_BTNS와 같다 — 방점에서 바꾸면 여기도 고칠 것. 고른 이름표는 한 번 보내면 풀린다.
    하루 칸: 한 줄 적어 엔터 → 하루의 로그 쪽지 log {"at","tag":"기록","t","dev","v"} (하루의 queue가 보내는 것과 같은 모양 — 하루가 읽어 제 줄로 삼는다).
      줄 앞의 "14:20 " · "9시 "는 오늘의 그 시각으로(하루의 TIME_RE와 같다). !로 시작하면 하루에 적지 않고 방점의 새 일로 보낸다.
-   둘 다 amSend의 줄(AMS.out)에 서므로 끊겨 있으면 다음에 간다. 고치기 · 지우기는 각 앱에서 */
-const BANG_TAGS = [['write','쓰기'], ['rev','개정'], ['lecture','강연'], ['etc','기타'], ['read','읽기'], ['ask','요구'], ['todo','할일']];
+   둘 다 amSend의 줄(AMS.out)에 서므로 끊겨 있으면 다음에 간다. 고치기 · 지우기는 각 앱에서
+   「오늘」(2026년 12월 11일, 작가가 정함) — 급한 오늘의 일. 방점에는 할일(k 'todo', 새 표시 없이)로 넣고, 같은 id를 오늘 칸의 고른 일(SAIS.on → 표 sai의 hl)로 올린다.
+     방점이 받기 전까지는 SAIS.urg로 오늘 칸 맨 위에 「방점에 가는 중」으로 보이고, 받으면 그 일이 맨 위에 선다(그날 동안). 방점에는 'today'라는 이름표가 없다 — 여기서만 쓰는 이름 */
+const BANG_TAGS = [['write','쓰기'], ['rev','개정'], ['lecture','강연'], ['etc','기타'], ['read','읽기'], ['ask','요구'], ['todo','할일'], ['today','오늘']];
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 const oneLine = s => String(s || '').replace(/\s+/g, ' ').trim();
 const canSend = () => !!(K.mr && K.mr.url && K.mr.key);
@@ -803,6 +805,14 @@ $('#bangTags').addEventListener('click', e => {
   bangTag = bangTag === b.dataset.k ? '' : b.dataset.k; drawBangTags(); $('#bangIn').focus();
 });
 function bangAdd(text, k){
+  if (k === 'today'){
+    const id = newId(), at = Date.now();
+    amSend('add', id, JSON.stringify({ t:text, k:'todo' }));
+    SAIS.on[id] = at; SAIS.urg[id] = { t:text, at, day: keyOf(new Date()) }; lsSet(SAI_KEY, SAIS);
+    drawSai(); saiSync(true); setTimeout(() => pullBang(true), 5000);
+    toast(!canSend() ? '오늘 칸에 올렸습니다 · 열쇠 꾸러미에 미래 열쇠를 넣으면 방점으로 보냅니다' : '오늘 칸 맨 위에 올렸습니다 · 방점에는 할일로');
+    return;
+  }
   amSend('add', newId(), JSON.stringify(k ? { t:text, k } : { t:text }));
   const lab = (BANG_TAGS.find(x => x[0] === k) || [])[1];
   toast(!canSend() ? '열쇠 꾸러미에 미래 열쇠를 넣으면 방점으로 보냅니다'
@@ -846,7 +856,7 @@ $('#haruIn').addEventListener('keydown', e => {
    나오는 일은 사이의 mine과 같게: 끝내지 않았고, 미결 · 새 표시 · 글감 처리하기가 아니고, 태그가 없거나 오늘 차례인 반복 일(기본 루틴 여섯은 빼고) */
 const SAI_KEY = 'madang.sai';
 const objOr = v => v && typeof v === 'object' ? v : {};
-let SAIS = (() => { const o = lsJson(SAI_KEY) || {}; return { off: objOr(o.off), on: objOr(o.on), mark: objOr(o.mark), prev: objOr(o.prev) }; })();
+let SAIS = (() => { const o = lsJson(SAI_KEY) || {}; return { off: objOr(o.off), on: objOr(o.on), mark: objOr(o.mark), prev: objOr(o.prev), urg: objOr(o.urg) }; })();   // urg — 방점 칸의 「오늘」로 넣은 급한 일 {id:{t, at, day}}(2026년 12월 11일)
 /* 2026년 12월 7일 (작가가 정함 — 같은 날 다시): 체크한 일은 줄 그은 채 그날 동안 남는다(아래로). 다시 누르면 되살린다.
    SAIS.on = 되살리며 다시 고른 일 {id: 때}(표 sai의 hl로 올린다), SAIS.mark = 방점이 받기 전까지의 덧씌움 {id:{on, day, at}}, SAIS.prev = 반복 일을 끝내기 전의 repLast {id:{day, p}}(그날 동안 — 풀 때 돌려준다) — 기본 루틴 칸의 AMS.mark와 같은 법 */
 let SAIV = { doc: null, at: 0, none: false }, saiBusy = false;
@@ -899,13 +909,20 @@ function saiRows(){
   const ord = briefOrder();                                                          // 아침 말에서 넣은 걸음은 맨 위에, 아침 말의 차례로(2026년 12월 10일)
   if (ord.length){ const ix = x => { const i = ord.indexOf(String(x.t.id)); return i < 0 ? 1e9 : i; }; open.sort((a, b) => ix(a) - ix(b)); }
   const have = new Set(T.map(x => x && String(x.id)));
+  /* 방점 칸의 「오늘」로 넣은 급한 일(2026년 12월 11일) — 방점이 받기 전에는 「방점에 가는 중」, 받으면 그날 동안 맨 위에. 늦게 넣은 것이 위 */
+  let urgCh = false;
+  Object.keys(SAIS.urg).forEach(id => { const u = SAIS.urg[id]; if (!u || (have.has(id) && u.day !== today) || Date.now() - (+u.at || 0) > 7 * 86400000){ delete SAIS.urg[id]; urgCh = true; } });
+  if (urgCh) lsSet(SAI_KEY, SAIS);
+  const urgIds = Object.keys(SAIS.urg).sort((a, z) => SAIS.urg[z].at - SAIS.urg[a].at), off = saiPicks().off;
+  const urgPend = urgIds.filter(id => !have.has(id) && !(off[id] > SAIS.urg[id].at)).map(id => ({ t: { id, text: SAIS.urg[id].t }, on: false, app: '', pend: true }));
+  if (urgIds.length){ const ux = x => { const i = urgIds.indexOf(String(x.t.id)); return i < 0 ? 1e9 : i; }; open.sort((a, b) => ux(a) - ux(b)); }   // sort는 같은 값끼리 차례를 지킨다 — 아침 말 차례는 그대로
   const pend = ord.filter(id => /^ab-/.test(id) && !have.has(id)).map(id => ({ t: briefPend(id), on: false, app: '', pend: true })).filter(x => x.t);
   /* 오늘 앱에서 고른 다리 글감(2026년 12월 10일, 작가가 정함) — hl의 'dari:<id>'와 이름표 dm. 이 브라우저의 다리가 이미 보낸 것(sentAt)은 뺀다.
      다른 기기의 다리에서 보낸 것은 오늘 앱이 열려 목록을 받을 때 고른 것이 풀리며 빠진다 */
   const P = saiPicks(), D = lsJson('dari-v1'), sentL = new Set((D && Array.isArray(D.items) ? D.items : []).filter(m => m && m.sentAt).map(m => 'dari:' + m.id));
   const dar = Object.keys(P.hl).filter(id => /^dari:/.test(id) && P.dm && P.dm[id] && !sentL.has(id)).sort((a, z) => P.hl[a] - P.hl[z])
     .map(id => ({ t: { id, text: P.dm[id].t || '(글감)', pjTitle: P.dm[id].w || '' }, on: false, app: '', dari: true }));
-  return pend.concat(open.map(x => ({ t: x.t, on: false, app: '' })), dar, done.map(x => ({ t: x.t, on: true, app: '' })));
+  return urgPend.concat(pend, open.map(x => ({ t: x.t, on: false, app: '' })), dar, done.map(x => ({ t: x.t, on: true, app: '' })));
 }
 /* 2026년 12월 11일(작가가 정함): 체크 칸을 되살렸다(줄마다 — 걸음만 올라오므로). 제목은 12월 10일대로 그 일을 하러 가는 문.
    (12월 10일: 오늘 칸에서는 끝내지 않는다 — 체크 칸 · 화살표를 없앴다.) 끝내는 것은 방점(할일 · 반복 일)과 그 일의 앱(티켓 · 대출증 · 노트).
