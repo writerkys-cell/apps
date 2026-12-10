@@ -63,6 +63,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{
 
 /* 분야 */
 #fields{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+#fields .tb.own{border-style:double;border-width:3px;padding:2px 12px}
 #fields .tb small{opacity:.7;margin-left:4px;font-variant-numeric:tabular-nums}
 
 .card{background:var(--paper);border-radius:6px;padding:20px 22px;box-shadow:0 1px 0 rgba(0,0,0,.06),0 10px 22px -16px rgba(40,30,10,.5);margin-bottom:16px}
@@ -157,6 +158,14 @@ a.tb{text-decoration:none;display:inline-block}
 .grid .cap small{display:block;color:var(--faint)}
 .grid > button:hover img,.grid > button:focus-visible img{outline:3px solid var(--accent);outline-offset:2px}
 .picker{border:1.4px dashed var(--accent);border-radius:6px;padding:12px 14px;margin:4px 0 14px;background:#fff}
+.board li.oart{font-family:"Gowun Batang",serif;font-weight:700;font-size:14px;padding:14px 4px 4px;border-bottom:0}
+.board .bn img{width:34px;height:34px;object-fit:cover;border-radius:3px;display:block}
+.alb .ot{font-family:"Gowun Batang",serif;font-size:24px;margin:0;line-height:1.3}
+.alb .who{margin:4px 0 0;color:var(--soft)}
+.opath{font-size:12px;word-break:break-all;margin:6px 0 0}
+.ask{margin-top:18px;padding-top:12px;border-top:1px dashed var(--line)}
+#scScript{white-space:pre-wrap;word-break:break-all;font-size:12.5px;background:#fff;border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+ol.steps{padding-left:20px;line-height:1.7;font-size:14.5px}
 .picker .grid{grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:12px 10px;margin-top:12px}
 .picker .row input{flex:1;min-width:160px}
 .badge{font-size:12px;border-radius:10px;padding:1px 9px;white-space:nowrap;background:var(--accent-bg);color:var(--accent);margin-left:6px;vertical-align:middle;font-family:"Gowun Dodum",sans-serif;font-weight:400}
@@ -229,7 +238,7 @@ let view = freshView();
 
 function load(){
   try { const o = JSON.parse(localStorage.getItem(KEY)); if (o && Array.isArray(o.fields)) return o; } catch(e){}
-  return { v:1, cur:null, fields:[], gone:{} };
+  return { v:1, cur:null, fields:[], owned:[], gone:{} };
 }
 function save(){
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
@@ -264,7 +273,7 @@ function conn(){
   return null;
 }
 const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, kk) => (o[kk] = x[kk], o), {}) : x);
-const doc = () => ({ v:1, fields: S.fields, gone: S.gone || {} });
+const doc = () => ({ v:1, fields: S.fields, owned: S.owned || [], gone: S.gone || {} });
 const upOf = o => +(o && o.up) || 0;
 /* 지도 하나의 열쇠: 만든 때 c(12/9 맞추기부터 붙는다), 없으면 옛 모양대로 음반 id + 글. 고치면 up, 지우면 gone[열쇠] */
 const mapKey = m => m.c ? 'm' + m.c : 'm:' + m.after + '|' + m.text;
@@ -289,7 +298,10 @@ function merge(a, b){
   const fields = [...F.values()].map(f => ({ ...f,
     albums: f.albums.filter(x => !gone[x.id]).sort(byC),
     maps: f.maps.filter(m => !gone[m.after] && !gone[mapKey(m)]).sort((x, y) => String(x.at).localeCompare(String(y.at)) || (+x.c || 0) - (+y.c || 0)) })).sort(byC);
-  return { v:1, fields, gone };
+  /* 가진 음반(12/10): 하나하나 up이 늦은 쪽 */
+  const O = new Map();
+  [...(b.owned || []), ...(a.owned || [])].forEach(x => { if (gone[x.id]) return; const y = O.get(x.id); if (!y || upOf(x) >= upOf(y)) O.set(x.id, x); });
+  return { v:1, fields, owned: [...O.values()].sort(byC), gone };
 }
 let syncT = null, syncing = false, syncMsg = '', syncErr = false, syncAgain = false;
 function syncSoon(){ clearTimeout(syncT); syncT = setTimeout(sync, 1500); }
@@ -306,12 +318,12 @@ async function sync(){
     const rows = await r.json(), remote = (rows && rows[0] && rows[0].data) || null;
     const before = canon(doc()), m = merge(doc(), remote), after = canon(m);
     if (after !== before){
-      S.fields = m.fields; S.gone = m.gone;
+      S.fields = m.fields; S.owned = m.owned; S.gone = m.gone;
       if (!curField()) S.cur = S.fields[0]?.id || null;
       try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e){}
       if (!typing()) render(); else needDraw = true;
     }
-    if (!remote || canon(merge({ v:1, fields:[], gone:{} }, remote)) !== after){
+    if (!remote || canon(merge({ v:1, fields:[], owned:[], gone:{} }, remote)) !== after){
       const p = await fetch(c.url + '/rest/v1/eumban', { method: 'POST', headers: { ...h, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
         body: JSON.stringify({ id: ROW, data: m, device: DEV, updated_at: new Date().toISOString() }) });
       if (!p.ok){ syncErr = true; syncMsg = `올리지 못함 (HTTP ${p.status})`; return; }
@@ -342,12 +354,13 @@ function albumLine(a, i, withSongs){
 }
 function likeWord(k){ return ({'좋음':'좋았다','그저':'그저 그랬다','낯섦':'낯설었다'})[k] || k; }
 
+const FACTS = `꼭 지킬 것:\n- 확실하게 검증된 사실만 적는다. 지어내거나 추측하지 않는다.\n- 모르는 것은 말하지 않는다. 확실하지 않으면 그 내용을 빼거나 「확실하지 않다」고 밝힌다.\n- 음반 · 곡 이름, 연도, 연주자, 녹음 장소, 일화, 인용은 틀림없을 때만 쓴다. 그럴듯하게 메우지 않는다.\n- 길이를 채우려고 확실하지 않은 내용을 보태지 않는다.`;
 function promptFor(f, wish){
   const A = f.albums;
   const L = [];
   L.push(`너는 음악을 가르치는 다정하고 정확한 선생님이다. 나는 소설가이고, 음반을 한 장씩 들으며 「${f.name}」을(를) 공부하고 있다. 나는 음악 전공자가 아니다. 전문 용어는 처음 나올 때 풀어 주면 좋겠다.`);
   /* 사실만(2026-12-09, 작가가 정함) — 맨 앞과 답 모양 앞, 두 번 말한다 */
-  L.push(`\n꼭 지킬 것:\n- 확실하게 검증된 사실만 적는다. 지어내거나 추측하지 않는다.\n- 모르는 것은 말하지 않는다. 확실하지 않으면 그 내용을 빼거나 「확실하지 않다」고 밝힌다.\n- 음반 · 곡 이름, 연도, 연주자, 녹음 장소, 일화, 인용은 틀림없을 때만 쓴다. 그럴듯하게 메우지 않는다.\n- 길이를 채우려고 확실하지 않은 내용을 보태지 않는다.`);
+  L.push('\n' + FACTS);
   if (f.goal) L.push(`\n내가 이 분야에서 알고 싶은 것: ${f.goal}`);
   /* 분야끼리 섞지 않는다(2026-12-09, 작가가 정함) — 다른 분야에서 들은 것은 싣지 않고, 이 분야 안에서만 말하게 한다 */
   L.push(`\n이 공부는 「${f.name}」 하나만 다룬다. 설명하거나 음반을 고를 때 다른 장르나 내가 따로 공부하는 다른 분야와 잇지 말고, 이 분야 안의 음악가 · 음반 · 흐름으로만 이야기해 달라.`);
@@ -441,6 +454,7 @@ function render(){
   const f = curField();
   const M = $('#main');
   if (view.dataOpen){ M.innerHTML = dataHTML(); return; }
+  if (view.own){ M.innerHTML = ownHTML(); return; }
   if (!f || view.newField){ M.innerHTML = newFieldHTML(); const i = $('#nfName'); if (i && !S.fields.length) {} return; }
   const heard = f.albums.filter(a => a.heard).length;
   let h = `<section class="card"><div class="fhead"><div class="t">
@@ -466,8 +480,9 @@ const tabBtn = (k, t) => `<button class="tb ${view.tab === k ? 'on' : ''}" data-
 
 function renderFields(){
   const N = $('#fields');
-  if (!S.fields.length){ N.innerHTML = ''; return; }
-  N.innerHTML = S.fields.map(f => `<button class="tb ${f.id === S.cur && !view.newField && !view.dataOpen ? 'on' : ''}" data-field="${f.id}">${esc(f.name)}<small>${f.albums.filter(a => a.heard).length}</small></button>`).join('')
+  const ownBtn = `<button class="tb own ${view.own && !view.dataOpen ? 'on' : ''}" data-act="ownTab">가진 음반<small>${(S.owned || []).length}</small></button>`;
+  if (!S.fields.length){ N.innerHTML = ownBtn; return; }
+  N.innerHTML = ownBtn + S.fields.map(f => `<button class="tb ${f.id === S.cur && !view.newField && !view.dataOpen && !view.own ? 'on' : ''}" data-field="${f.id}">${esc(f.name)}<small>${f.albums.filter(a => a.heard).length}</small></button>`).join('')
     + `<button class="tb quiet ${view.newField ? 'on' : ''}" data-act="newField">＋ 새 분야</button>`;
 }
 
@@ -655,7 +670,9 @@ async function fetchSongs(a){
   try {
     const r = await fetch(`https://itunes.apple.com/lookup?id=${encodeURIComponent(id)}&entity=song&country=US&limit=200`, { signal: ctl.signal });
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    const L = ((await r.json()).results || []).filter(x => x.wrapperType === 'track')
+    const R = (await r.json()).results || [], col = R.find(x => x.wrapperType === 'collection');
+    if (col && (S.owned || []).includes(a)){ a.genre = col.primaryGenreName || ''; a.label = col.copyright || ''; a.year = a.year || String(col.releaseDate || '').slice(0, 4); }
+    const L = R.filter(x => x.wrapperType === 'track')
       .map(x => ({ d: +x.discNumber || 1, n: +x.trackNumber || 0, t: x.trackName || '', ms: +x.trackTimeMillis || 0, pv: x.previewUrl || '' }))
       .sort((p, q) => p.d - q.d || p.n - q.n);
     a.songs = L; touch(a); save();
@@ -681,7 +698,7 @@ function songsHTML(a, isNow){
 }
 const playing = { key: '', audio: null };
 function playPv(key){
-  const [aid, k] = key.split(':'); const f = curField(); const a = f && f.albums.find(x => x.id === aid); const x = a && a.songs && a.songs[+k];
+  const [aid, k] = key.split(':'); const a = findAny(aid); const x = a && a.songs && a.songs[+k];
   if (playing.audio){ playing.audio.pause(); }
   if (playing.key === key || !x || !x.pv){ playing.key = ''; playing.audio = null; render(); return; }
   const au = new Audio(x.pv); playing.key = key; playing.audio = au;
@@ -719,6 +736,7 @@ async function useLink(a, text){
       if (!col) throw new Error('none');
       a.art = { img: String(col.artworkUrl100 || '').replace(/\/\d+x\d+bb\./, '/600x600bb.'), url: (String(text).trim().match(/^https:\/\/[^\s?#]+/) || [`https://music.apple.com/${L.cc.toLowerCase()}/album/${L.id}`])[0], cid: col.collectionId,
                 name: col.collectionName || '', artist: col.artistName || '', year: String(col.releaseDate || '').slice(0, 4) };
+      if ((S.owned || []).includes(a)){ a.genre = col.primaryGenreName || ''; a.label = col.copyright || ''; a.year = a.year || String(col.releaseDate || '').slice(0, 4); }
       a.songs = res.filter(x => x.wrapperType === 'track').map(x => ({ d: +x.discNumber || 1, n: +x.trackNumber || 0, t: x.trackName || '', ms: +x.trackTimeMillis || 0, pv: x.previewUrl || '' }))
         .sort((p, q) => p.d - q.d || p.n - q.n);
       touch(a); view.pick = null; view.cands = null; view.pickMsg = ''; view.addLink = null; save(); render();
@@ -908,10 +926,194 @@ function printBook(f){
   window.print();
 }
 
+
+/* ───────── 가진 음반(2026-12-10) ─────────
+   외장하드의 flac 앨범을 한 장씩 넣는다. S.owned = [{ id, c, up, artist, title, path(맥의 폴더 경로), year, genre, label(저작권 표시),
+     art · songs(음반 공부와 같은 모양, 애플에서), about:{ intro, who, bytrack }(클로드의 답), note(내 메모), heard(들은 날) }]
+   폴더 열기: 웹 페이지는 맥 폴더를 못 여니 단축어 「음반 폴더」에 경로를 넘긴다(shortcuts://run-shortcut). 단축어 만드는 법은 탭 안 「단축어 만들기」. */
+const SC_NAME = '음반 폴더';
+const findAny = id => { for (const f of S.fields) { const a = f.albums.find(x => x.id === id); if (a) return a; } return (S.owned || []).find(x => x.id === id) || null; };
+const folderURL = p => `shortcuts://run-shortcut?name=${encodeURIComponent(SC_NAME)}&input=text&text=${encodeURIComponent(p)}`;
+function guessFromPath(p){
+  const parts = String(p || '').trim().replace(/^['"]|['"]$/g, '').replace(/\/+$/, '').split('/').filter(Boolean);
+  if (!parts.length) return null;
+  const clean = t => t.replace(/[\[(（【][^\])）】]*(flac|hi-?res|24.?bit|16.?bit|cd|web|kHz|remaster)[^\])）】]*[\])）】]/ig, '').replace(/_/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  const last = clean(parts[parts.length - 1]).replace(/\s*[(\[]\d{4}[)\]]\s*$/, '').replace(/^[(\[]?\d{4}[)\]]?\s*[-–—.]?\s+/, '');   // 앞의 연도(1959 - …)는 떼고
+  const m = last.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+  if (m) return { artist: m[1].trim(), title: m[2].replace(/^\d{4}\s*[-–—.]\s*/, '').trim() };
+  const isVol = k => /^Volumes$/i.test(parts[k] || '');   // /Volumes/하드 이름 은 음악가가 아니다
+  const parent = parts.length > 1 && !isVol(parts.length - 2) && !isVol(parts.length - 3) ? clean(parts[parts.length - 2]) : '';
+  return { artist: parent, title: last.replace(/^\d{4}\s*[-–—.]\s*/, '').trim() };
+}
+const OHEADS = [ ['bytrack', /곡/], ['who', /음악가|아티스트|연주자|사람/], ['intro', /음반|앨범|소개/] ];
+function parseBy(txt, heads){
+  const out = {}; let key = null, buf = [];
+  const flush = () => { if (key){ const v = buf.join('\n').trim(); out[key] = out[key] ? out[key] + '\n' + v : v; } buf = []; };
+  for (const raw of String(txt).replace(/\r/g, '').split('\n')){
+    const m = raw.match(/^\s*(?:#+\s*)?[*_]*\s*\[([^\]\n]{1,20})\]\s*[*_]*\s*:?\s*(.*)$/);
+    if (m){ const hit = heads.find(([, re]) => re.test(m[1].trim())); if (hit){ flush(); key = hit[0]; if (m[2].trim()) buf.push(m[2].trim()); continue; } }
+    if (key) buf.push(raw);
+  }
+  flush(); for (const k of Object.keys(out)) out[k] = tidy(out[k]);
+  return out;
+}
+function ownPrompt(a){
+  const L = [];
+  L.push(`너는 음악을 가르치는 다정하고 정확한 선생님이다. 나는 소설가이고 음악 전공자가 아니다. 내가 가진 음반을 한 장씩 들으며 공부하고 있다. 전문 용어는 처음 나올 때 풀어 주면 좋겠다.`);
+  L.push('\n' + FACTS);
+  L.push(`\n이번에 들을 음반:\n- 음악가: ${a.artist || '(모름)'}\n- 음반: ${a.title || '(모름)'}${a.year ? `\n- 연도: ${a.year}` : ''}${a.label ? `\n- 음반사 표시: ${a.label}` : ''}`);
+  if (a.songs && a.songs.length) L.push(`- 수록곡(애플 뮤직의 판 기준): ${a.songs.map(x => `${x.n}. ${x.t}`).join(' / ')}`);
+  L.push(`\n이 음반과 음악가, 그리고 곡마다의 정보를 알려 달라. 같은 이름의 음반이 여럿이거나 이 음반이 무엇인지 확실하지 않으면, 짐작으로 채우지 말고 그렇다고 먼저 밝혀 달라.
+
+답은 꼭 아래 모양으로, 대괄호 머리를 그대로 써서 해 달라(앱이 이 머리로 나눠 저장한다).
+설명은 아무리 길어도 괜찮다. 줄이거나 요약하지 말고, 필요한 만큼 충분히 자세히 써 달라. 단, 앞의 「꼭 지킬 것」대로 확실하게 검증된 사실만 — 지어내거나 추측하지 말고, 모르는 것은 말하지 말 것.
+
+[음반 소개]
+이 음반이 무엇인지. 언제 · 어디서 · 누가 만들었는지(연주자 · 제작자), 그 음악가의 작품 가운데 어떤 자리인지, 소리의 특징, 들을 때 따라갈 것. 길이는 얼마든지.
+[음악가]
+이 음악가(또는 악단 · 지휘자)가 누구인지. 걸어온 길, 음악의 특징, 중요한 음반들. 길이는 얼마든지.
+[곡마다 들을 점]
+수록곡 순서대로, 곡마다 「1. 곡 이름 — 」으로 시작해서 그 곡의 정보(작곡 · 편성 등 확실한 것)와 귀 기울일 점. 수록곡이 확실하지 않으면 확실한 곡만 쓰고 그렇다고 밝혀 달라.`);
+  return L.join('\n');
+}
+function ownListHTML(){
+  const q = view.oq.trim().toLowerCase();
+  const R = (S.owned || []).filter(a => !q || [a.artist, a.title, a.genre, a.note, a.path].join(' ').toLowerCase().includes(q))
+    .sort((x, y) => String(x.artist).localeCompare(String(y.artist), 'ko') || String(x.year || '').localeCompare(String(y.year || '')) || String(x.title).localeCompare(String(y.title), 'ko'));
+  if (!R.length) return `<p class="empty" style="padding:14px 4px">${(S.owned || []).length ? '맞는 음반이 없습니다.' : '아직 넣은 음반이 없습니다. 「＋ 음반 넣기」로 한 장씩 넣으세요.'}</p>`;
+  let last = null;
+  return `<ol class="board">` + R.map(a => {
+    const head = a.artist !== last ? `<li class="oart">${esc(a.artist || '음악가 모름')}</li>` : ''; last = a.artist;
+    return head + `<li><button class="brow" data-o-detail="${a.id}">
+      <span class="bn">${a.art && a.art.img ? `<img src="${esc(a.art.img.replace('600x600', '100x100'))}" alt="" loading="lazy" onerror="this.remove()">` : ''}</span>
+      <span class="bt"><b>${esc(a.title)}</b><small>${[a.year, a.genre].filter(Boolean).map(esc).join(' · ')}</small></span>
+      <span class="bd">${a.heard ? fmtDay(a.heard).slice(2) : ''}${a.about ? '<small>설명 있음</small>' : ''}</span></button></li>`;
+  }).join('') + `</ol>`;
+}
+function ownAddHTML(){
+  const mac = DEV === 'mac';
+  return `<section class="card step"><h2>음반 넣기</h2>
+    <label class="l" for="oPath">외장하드의 폴더 경로 ${mac ? '' : '(맥에서 넣는 편이 쉽습니다)'}</label>
+    <input type="text" id="oPath" placeholder="/Volumes/하드 이름/음악가/앨범">
+    <p class="hint">파인더에서 앨범 폴더를 고르고 <b>⌥⌘C</b>(옵션 · 커맨드 · C — 경로 이름 복사)를 누른 뒤 여기에 붙여 넣으세요. 음악가와 제목을 경로에서 짐작해 채웁니다. 경로는 비워 두어도 됩니다.</p>
+    <label class="l" for="oArtist">음악가</label><input type="text" id="oArtist">
+    <label class="l" for="oTitle">앨범 제목</label><input type="text" id="oTitle">
+    <div class="row"><button class="tb main" data-act="oSave">넣고 표지 찾기</button><button class="tb quiet" data-act="oAddClose">닫기</button></div></section>`;
+}
+function ownHelpHTML(){
+  return `<section class="card"><h2>단축어 「${SC_NAME}」 만들기 — 맥에서 한 번</h2>
+    <p class="goal">웹 앱은 맥의 폴더를 직접 열 수 없어서, 「폴더 열기」를 누르면 이 단축어에 경로를 넘깁니다. 단축어가 파인더로 그 폴더를 엽니다.</p>
+    <ol class="steps">
+      <li>단축어 앱 → 메뉴 「단축어 → 설정 → 고급」에서 <b>「스크립트 실행 허용」</b>을 켭니다.</li>
+      <li>새 단축어(＋)를 만들고 이름을 <b>${SC_NAME}</b>로 바꿉니다(띄어쓰기까지 똑같이).</li>
+      <li>동작 <b>「셸 스크립트 실행」</b>을 넣습니다. 셸은 zsh, 「입력」은 <b>단축어 입력</b>, 「입력 전달」은 <b>인수로</b>.</li>
+      <li>스크립트 칸의 글을 모두 지우고 아래를 붙여 넣습니다.</li>
+    </ol>
+    <pre id="scScript">${esc(SC_SCRIPT)}</pre>
+    <div class="row"><button class="tb" data-act="oCopyScript">스크립트 복사</button><button class="tb quiet" data-act="oHelp">닫기</button></div>
+    <p class="hint">「단축어 입력」이 보이지 않으면 오른쪽 ⓘ(단축어 정보)에서 「입력 받기: 텍스트」로 둡니다. 처음 누를 때 「단축어를 실행할까요?」 하고 묻고, 외장하드를 처음 열 때 맥이 「단축어가 이동식 볼륨에 접근」을 물을 수 있습니다 — 허용. 하드가 연결되어 있지 않으면 단축어가 알림 창으로 알려 줍니다.</p></section>`;
+}
+const SC_SCRIPT = `if [ -d "$1" ]; then
+  open "$1"
+else
+  osascript -e 'on run argv' -e 'display alert "외장하드가 연결되어 있지 않거나 폴더가 없습니다" message (item 1 of argv)' -e 'end run' "$1"
+fi`;
+function ownDetailHTML(a){
+  const mac = DEV === 'mac', img = a.art && a.art.img, ab = a.about || null;
+  const sec = (t, v) => v ? `<h3>${t}</h3><p class="sec">${esc(v)}</p>` : '';
+  let h = `<div class="row" style="margin:0 0 12px"><button class="tb" data-act="oBack">‹ 목록으로</button></div>
+  <section class="card alb"><div class="body">
+    ${img ? amHTML(a, 'coverlink', '', '', `<img class="cover" src="${esc(img)}" alt="" onerror="this.remove()">`) : ''}
+    <h2 class="ot">${esc(a.title)}</h2>
+    <p class="who">${esc(a.artist)}${a.year ? ' · ' + esc(a.year) : ''}${a.genre ? ' · ' + esc(a.genre) : ''}</p>
+    ${a.label ? `<p class="hint" style="margin:2px 0 0">${esc(a.label)}</p>` : ''}
+    <div class="listen">
+      ${a.path ? (mac ? `<a class="lk on" href="${esc(folderURL(a.path))}">폴더 열기</a>` : `<button class="lk add" data-act="oCopyPath" data-id="${a.id}">경로 복사</button>`) : ''}
+      ${amHTML(a, 'lk on', '애플 뮤직', '애플 뮤직에서 찾기')}
+    </div>
+    ${a.path ? `<p class="hint opath">${esc(a.path)}</p>` : ''}
+    ${view.pick === a.id ? pickerHTML(a) : ''}
+    ${songsHTML(a, true)}`;
+  if (ab && !view.oAsk){
+    h += sec('음반 소개', ab.intro) + sec('음악가', ab.who) + sec('곡마다 들을 점', ab.bytrack);
+  } else {
+    h += `<div class="ask"><h3>클로드에게 이 음반을 묻기</h3>
+      <div class="row"><button class="tb main" data-act="oCopyPrompt" data-id="${a.id}">① 프롬프트 복사</button><button class="tb" data-act="oOpenClaude" data-id="${a.id}">② 클로드 열기</button></div>
+      <details class="pr"><summary>프롬프트 보기</summary><pre>${esc(ownPrompt(a))}</pre></details>
+      <label class="l" for="oAns">③ 클로드의 답을 여기에 붙여 넣기</label>
+      <textarea id="oAns" class="big" placeholder="[음반 소개] [음악가] [곡마다 들을 점] 머리로 나눠 읽습니다.">${esc(view.oDraft || '')}</textarea>
+      <div class="row"><button class="tb main" data-act="oReadAns" data-id="${a.id}">④ 저장</button>${ab ? `<button class="tb quiet" data-act="oAskClose">닫기</button>` : ''}</div></div>`;
+  }
+  h += `<div class="mine"><p class="h">내 메모</p>
+      <textarea id="oNote" class="big" placeholder="들으면서 적어 두고 싶은 것.">${esc(a.note || '')}</textarea>
+      <div class="row"><button class="tb ${a.heard ? 'on' : 'main'}" data-act="oHeard" data-id="${a.id}">${a.heard ? `${fmtDay(a.heard)}에 들음 ✓` : '다 들었다'}</button></div></div>`;
+  if (view.oEdit) h += `<div class="ask"><h3>고치기</h3>
+      <label class="l" for="oeArtist">음악가</label><input type="text" id="oeArtist" value="${esc(a.artist)}">
+      <label class="l" for="oeTitle">앨범 제목</label><input type="text" id="oeTitle" value="${esc(a.title)}">
+      <label class="l" for="oePath">폴더 경로</label><input type="text" id="oePath" value="${esc(a.path || '')}">
+      <div class="row"><button class="tb main" data-act="oEditSave" data-id="${a.id}">저장</button><button class="tb quiet" data-act="oEdit">닫기</button><span style="flex:1"></span><button class="tb quiet" data-act="oDel" data-id="${a.id}" style="color:var(--red)">이 음반 지우기</button></div></div>`;
+  h += `<div class="foot"><span class="date">${fmtDay(a.at)}에 넣음</span><span class="sp"></span>
+      ${ab && !view.oAsk ? `<button class="tb quiet" data-act="oAskAgain">설명 다시 받기</button>` : ''}
+      ${view.pick === a.id ? '' : `<button class="tb quiet" data-act="pickArt" data-id="${a.id}">표지 ${img ? '바꾸기' : '고르기'}</button>`}
+      <button class="tb quiet" data-act="oEdit">고치기</button></div></div></section>`;
+  return h;
+}
+function ownHTML(){
+  const O = S.owned || (S.owned = []);
+  if (view.oDetail){ const a = O.find(x => x.id === view.oDetail); if (a) return ownDetailHTML(a); view.oDetail = null; }
+  const heard = O.filter(a => a.heard).length;
+  let h = `<section class="card"><div class="fhead"><div class="t"><h2>가진 음반</h2>
+      <div class="stat">${O.length}장 · 들은 것 ${heard}장</div></div><div class="btns">
+      <button class="tb main" data-act="oAddOpen">＋ 음반 넣기</button>
+      ${DEV === 'mac' ? `<button class="tb quiet" data-act="oHelp">단축어 만들기</button>` : ''}</div></div></section>`;
+  if (view.oHelp) h += ownHelpHTML();
+  if (view.oAdd) h += ownAddHTML();
+  h += `<section class="card" style="padding-top:14px">
+    <input type="text" id="oq" value="${esc(view.oq)}" placeholder="찾기: 음악가 · 앨범 · 장르 · 메모" aria-label="가진 음반 찾기">
+    <div id="ownList">${ownListHTML()}</div></section>`;
+  return h;
+}
+const OWN = {
+  async oCopyScript(){ await copy(SC_SCRIPT, false, '스크립트를 복사했습니다.'); },
+  oHelp(){ view.oHelp = !view.oHelp; render(); },
+  oAddOpen(){ view.oAdd = !view.oAdd; render(); if (view.oAdd) $('#oPath').focus(); },
+  oAddClose(){ view.oAdd = false; render(); },
+  oSave(){
+    const artist = $('#oArtist').value.trim(), title = $('#oTitle').value.trim(), path = $('#oPath').value.trim().replace(/^['"]|['"]$/g, '');
+    if (!title) return toast('앨범 제목을 적어 주세요.');
+    const a = touch({ id: uid(), c: Date.now(), artist, title, path, at: today(), note: '', heard: '' });
+    (S.owned = S.owned || []).push(a); view.oAdd = false; view.oDetail = a.id; view.oDraft = ''; save(); render(); scrollTo(0, 0);
+    searchArt(a, artQuery(a));
+  },
+  oBack(){ view.oDetail = null; view.oEdit = false; view.oAsk = false; view.pick = null; render(); },
+  async oCopyPath(a){ await copy(a.path, false, '경로를 복사했습니다.'); },
+  async oCopyPrompt(a){ await copy(ownPrompt(a)); },
+  async oOpenClaude(a){ await copy(ownPrompt(a), true); window.open('https://claude.ai/new', 'claude'); },
+  oReadAns(a){
+    const t = $('#oAns').value; const p = parseBy(t, OHEADS);
+    if (!p.intro && !p.who && !p.bytrack) return toast('[음반 소개] [음악가] [곡마다 들을 점] 머리를 찾지 못했습니다. 답 전체를 붙여 넣었는지 보세요.');
+    a.about = { intro: p.intro || '', who: p.who || '', bytrack: p.bytrack || '', at: today() }; touch(a);
+    view.oDraft = ''; view.oAsk = false; save(); render(); toast('설명을 저장했습니다.');
+  },
+  oAskAgain(){ view.oAsk = true; render(); },
+  oAskClose(){ view.oAsk = false; render(); },
+  oHeard(a){ a.heard = a.heard ? '' : today(); touch(a); save(); render(); },
+  oEdit(){ view.oEdit = !view.oEdit; render(); },
+  oEditSave(a){
+    const t = $('#oeTitle').value.trim(); if (!t) return toast('제목을 비울 수 없습니다.');
+    a.artist = $('#oeArtist').value.trim(); a.title = t; a.path = $('#oePath').value.trim().replace(/^['"]|['"]$/g, ''); touch(a); view.oEdit = false; save(); render();
+  },
+  oDel(a){
+    if (!confirm(`「${a.title}」를 가진 음반에서 지울까요? (외장하드의 파일은 그대로입니다)`)) return;
+    S.owned = S.owned.filter(x => x !== a); bury(a.id); view.oDetail = null; view.oEdit = false; save(); render();
+  },
+};
+
 /* ───────── 손잡이 ───────── */
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const f = curField();
+  if (b.dataset.oDetail){ view.oDetail = b.dataset.oDetail; view.oEdit = false; view.oAsk = false; view.pick = null; render(); scrollTo(0, 0); return; }
   if (b.dataset.field){ S.cur = b.dataset.field; view = freshView(); save(); render(); scrollTo(0,0); return; }
   if (b.dataset.tab){ view.tab = b.dataset.tab; view.edit = null; view.mapEdit = null; view.detail = null; view.pick = null; render(); return; }
   if (b.dataset.detail !== undefined){ if (!b.dataset.detail) return; view.detail = b.dataset.detail; view.edit = null; view.pick = null; render(); scrollTo(0, $('#tabs').offsetTop - 10); return; }
@@ -919,8 +1121,9 @@ document.addEventListener('click', async e => {
   if (b.dataset.blike !== undefined){ view.blike = b.dataset.blike; view.bpage = 1; render(); return; }
   if (b.dataset.ex){ $('#nfName').value = b.dataset.ex; $('#nfGoal').focus(); return; }
   if (b.dataset.cand !== undefined){
-    const A = f.albums.find(x => x.id === b.dataset.id), c = view.cands && view.cands[+b.dataset.cand];
-    if (A && c){ A.art = { ...c }; A.songs = []; touch(A); view.pick = null; view.cands = null; save(); render(); toast('자켓을 붙였습니다. 수록곡을 받습니다.'); fetchSongs(A); }
+    const A = findAny(b.dataset.id), c = view.cands && view.cands[+b.dataset.cand];
+    if (A && c){ if ((S.owned || []).includes(A) && !A.artist && c.artist) A.artist = c.artist;   // 가진 음반: 음악가를 비워 두었으면 애플의 것으로
+      A.art = { ...c }; A.songs = []; touch(A); view.pick = null; view.cands = null; save(); render(); toast('자켓을 붙였습니다. 수록곡을 받습니다.'); fetchSongs(A); }
     return;
   }
   if (b.dataset.pv){ playPv(b.dataset.pv); return; }
@@ -933,8 +1136,10 @@ document.addEventListener('click', async e => {
     return;
   }
   const act = b.dataset.act, id = b.dataset.id;
-  const A = id && f ? f.albums.find(x => x.id === id) : null;
+  const A = id ? findAny(id) : null;
+  if (act && act[0] === 'o' && OWN[act]){ await OWN[act](A, b); return; }
   switch (act){
+    case 'ownTab': view = freshView(); view.own = true; render(); scrollTo(0, 0); break;
     case 'newField': view = freshView(); view.newField = true; render(); $('#nfName').focus(); break;
     case 'cancelField': view.newField = false; render(); break;
     case 'makeField': {
@@ -1053,6 +1258,7 @@ document.addEventListener('paste', e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.id === 'addIn' && !e.isComposing){ e.preventDefault(); document.querySelector('[data-act="saveLink"]')?.click(); return; }
   if (e.key === 'Enter' && e.target.id === 'linkIn' && !e.isComposing){ e.preventDefault(); document.querySelector('[data-act="useLink"]')?.click(); return; }
+  if (e.key === 'Enter' && /^(oPath|oArtist|oTitle)$/.test(e.target.id) && !e.isComposing){ e.preventDefault(); document.querySelector('[data-act="oSave"]')?.click(); return; }
   if (e.key === 'Enter' && e.target.id === 'pickQ' && !e.isComposing){ e.preventDefault(); document.querySelector('[data-act="pickSearch"]')?.click(); }
 });
 $('#btnData').addEventListener('click', () => { view.dataOpen = !view.dataOpen; view.newField = false; render(); });
@@ -1063,10 +1269,15 @@ document.addEventListener('input', e => {
   else if (t.id === 'answer') view.draft = t.value;
   else if (t.id === 'pickQ') view.pickQ = t.value;
   else if (t.id === 'bq'){ view.bq = t.value; view.bpage = 1; const L = $('#boardList'); if (L) L.innerHTML = boardListHTML(curField()); }
+  else if (t.id === 'oq'){ view.oq = t.value; const L = $('#ownList'); if (L) L.innerHTML = ownListHTML(); }
+  else if (t.id === 'oAns') view.oDraft = t.value;
+  else if (t.id === 'oNote'){ const a = findAny(view.oDetail); if (a){ a.note = t.value; touch(a); clearTimeout(save.t); save.t = setTimeout(save, 600); } }
+  else if (t.id === 'oPath' && view.oAdd){ const g = guessFromPath(t.value); if (g){ const ar = $('#oArtist'), ti = $('#oTitle'); if (ar && !ar.dataset.typed) ar.value = g.artist; if (ti && !ti.dataset.typed) ti.value = g.title; } }
+  else if (t.id === 'oArtist' || t.id === 'oTitle') t.dataset.typed = t.value ? '1' : '';
   else if (t.id === 'note'){ const f = curField(); const a = f.albums[f.albums.length - 1]; a.note = t.value; touch(a); clearTimeout(save.t); save.t = setTimeout(save, 600); }
 });
 
-function freshView(){ return { tab: 'flow', open: {}, draft: '', wish: '', parsed: null, edit: null, dataOpen: false, newField: false, grid: false, pick: null, pickQ: '', cands: null, pickMsg: '', songsOpen: {}, addLink: null, detail: null, bq: '', blike: '', bpage: 1, mapEdit: null }; }
+function freshView(){ return { tab: 'flow', open: {}, draft: '', wish: '', parsed: null, edit: null, dataOpen: false, newField: false, grid: false, pick: null, pickQ: '', cands: null, pickMsg: '', songsOpen: {}, addLink: null, detail: null, bq: '', blike: '', bpage: 1, mapEdit: null, own: false, oDetail: null, oAdd: false, oEdit: false, oq: '', oAsk: false, oHelp: false }; }
 
 async function copy(text, quiet, msg){
   let ok = false;
