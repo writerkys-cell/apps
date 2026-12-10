@@ -198,7 +198,11 @@ dialog.pgd::backdrop{background:rgba(37,34,29,.45)}
 .sai li label{display:grid;grid-template-columns:20px 1fr;gap:8px;align-items:start;padding:3px 0;cursor:pointer}
 .sai li input{width:17px;height:17px;margin:5px 0 0;accent-color:#1d2a47;cursor:pointer}
 .sai li .tt{font-family:"Nanum Pen Script",cursive;font-size:23px;line-height:1.13;word-break:keep-all;overflow-wrap:anywhere}
-.sai li.ap .lk{display:grid;grid-template-columns:20px 1fr;gap:8px;align-items:start;padding:3px 0;border-radius:4px}   /* 다른 앱의 일(2026-12-09): 체크 칸 자리에 화살표, 누르면 그 앱 */
+.sai li .lk{display:block;padding:3px 0;border-radius:4px;color:inherit;text-decoration:none}   /* 2026-12-10: 체크 칸 · 화살표 없이 제목만. 누를 수 있는 줄(a.go)은 밑줄이 뜬다 */
+.sai li a.go:hover .tt{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
+.sai li a.go:focus-visible{outline:3px solid #2a4a86;outline-offset:1px}
+.sai li .wh{font-style:normal;font-family:"Gowun Dodum",sans-serif;font-size:11px;color:#6f7885;border:1px solid #b9c4d2;border-radius:8px;padding:0 5px;margin-left:6px;white-space:nowrap;vertical-align:3px;text-decoration:none;display:inline-block}
+.sai li.pend{opacity:.7}   /* 다른 앱의 일(2026-12-09): 체크 칸 자리에 화살표, 누르면 그 앱 */
 .sai li.ap .ar{font-style:normal;font-family:"Gowun Dodum",sans-serif;font-size:14px;line-height:27px;text-align:center;color:#1d2a47}
 .sai li.ap a.lk:hover .tt{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
 .sai li.ap a.lk:focus-visible{outline:3px solid #2a4a86;outline-offset:1px}
@@ -900,38 +904,37 @@ function saiRows(){
   const pend = ord.filter(id => /^ab-/.test(id) && !have.has(id)).map(id => ({ t: briefPend(id), on: false, app: '', pend: true })).filter(x => x.t);
   return pend.concat(open.map(x => ({ t: x.t, on: false, app: x.app || '' })), done.map(x => ({ t: x.t, on: true, app: x.app || '' })));
 }
+/* 2026년 12월 10일(작가가 정함): 오늘 칸에서는 끝내지 않는다 — 체크 칸 · 화살표를 없앴다. 끝내는 것은 방점(할일 · 반복 일)과 그 일의 앱(티켓 · 대출증 · 노트).
+   방점이 끝낸 것으로 알면 줄 그어 아래로(saiRows). 제목을 누르면: 세 앱의 일 → 그 앱이 그 일을 고른 채, 링크가 걸린 일 → 그 링크(Gmail이면 「메일」),
+   돈 받는 프로젝트에 매달린 할일 → 티켓(그 프로젝트 장부). 아무것도 없으면 누르는 곳이 아니다(메모는 왼쪽 네모로) */
+const SAI_AUTO = u => /^https:\/\/writerkys-cell\.github\.io\/apps\/seoga/.test(u) || /\/apps\/botaegi(-phone)?\.html$/.test(u);   // 방점이 붙인 자동 링크(오늘 앱의 isAuto와 같다)
+function saiGo(t, app){
+  if (app) return { href: SAI_APPS[app].file + '#' + encodeURIComponent(SAI_APPS[app].key) + '=' + encodeURIComponent(String(t.id)), app, lab: SAI_APPS[app].lab, tip: `누르면 ${SAI_APPS[app].lab}${app === 'ticket' ? '이' : '가'} 이 일을 고른 채 열립니다` };
+  const u = String(t.url || '').trim();
+  if (/^https?:\/\/\S+$/.test(u) && !SAI_AUTO(u)){ const mail = /^https:\/\/mail\.google\.com\//.test(u); return { href: u, ext: true, lab: mail ? '메일' : '링크', tip: mail ? '누르면 그 메일이 열립니다' : '누르면 걸어 둔 링크가 열립니다' }; }
+  if (t.pj && !SAI_PAID[t.kind || '']){
+    const { T } = amTasks(), p = T && T.find(x => String(x.id) === String(t.pj));
+    if (p && SAI_PAID[p.kind || '']) return { href: 'ticket.html#일=' + encodeURIComponent(String(p.id)), app: 'ticket', lab: '티켓', tip: `누르면 티켓이 열리고 「${String(p.text || '').trim()}」 장부로 시간을 잽니다` };
+  }
+  return null;
+}
 function drawSai(){
   const R = saiRows(), ul = $('#saiList');
-  ul.innerHTML = (R || []).map(({ t, on, app, pend }) => app
-    ? `<li data-id="${esc(String(t.id))}" class="ap${on ? ' on' : ''}">${pgBtn(t)}${on ? '<span class="lk">' : `<a class="lk" href="${SAI_APPS[app].file}#${encodeURIComponent(SAI_APPS[app].key)}=${encodeURIComponent(String(t.id))}" data-app="${app}" title="누르면 ${SAI_APPS[app].lab}${app === 'ticket' ? '이' : '가'} 이 일을 고른 채 열립니다">`}<i class="ar" aria-hidden="true">${on ? '✓' : '→'}</i><span class="tt">${esc(String(t.text || '').trim())}<i class="wh">${SAI_APPS[app].lab}</i></span>${on ? '</span>' : '</a>'}</li>`
-    : pend ? `<li class="pend"><label><input type="checkbox" disabled><span class="tt">${esc(String(t.text || '').trim())}<span class="wh">방점에 가는 중</span></span></label></li>`
-    : `<li data-id="${esc(String(t.id))}"${on ? ' class="on"' : ''}>${pgBtn(t)}<label><input type="checkbox"${on ? ' checked' : ''}><span class="tt">${esc(String(t.text || '').trim())}${on ? '' : tkLink(t)}</span></label></li>`).join('');
+  ul.innerHTML = (R || []).map(({ t, on, app, pend }) => {
+    const tt = esc(String(t.text || '').trim());
+    if (pend) return `<li class="pend"><span class="lk"><span class="tt">${tt}<i class="wh">방점에 가는 중</i></span></span></li>`;
+    const g = on ? null : saiGo(t, app);
+    const inner = `<span class="tt">${tt}${g ? `<i class="wh">${esc(g.lab)}</i>` : ''}</span>`;
+    const body = g ? `<a class="lk go" href="${esc(g.href)}"${g.ext ? ' target="_blank" rel="noopener"' : ` data-app="${g.app}"`} title="${esc(g.tip)}">${inner}</a>` : `<span class="lk">${inner}</span>`;
+    return `<li data-id="${esc(String(t.id))}"${on ? ' class="on"' : ''}>${pgBtn(t)}${body}</li>`;
+  }).join('');
   const left = R ? R.filter(x => !x.on).length : 0;
   $('#saiMsg').textContent = !R ? (K.mr && K.mr.url ? (bjTried ? '방점 목록을 받지 못했습니다.' : '') : '열쇠 꾸러미에 미래 열쇠를 넣으면 보입니다.')
     : AMS.out.length ? '방점에 보내지 못한 것이 ' + AMS.out.length + '개 있습니다.'
     : left ? '' : R.length ? '고른 일을 다 했습니다.' : '「오늘」에서 동그라미로 고르면 여기에 나옵니다.';
   if ($('#pgd') && $('#pgd').open) pgDraw();   // 방점이 받으면 「보내는 중」이 페이지 줄로 바뀐다
 }
-$('#saiList').addEventListener('change', e => {
-  const li = e.target.closest('li'); if (!li) return;
-  const { T } = amTasks(), t = T && T.find(x => String(x.id) === li.dataset.id); if (!t) return;
-  const id = String(t.id), at = Date.now(), today = keyOf(new Date()), text = String(t.text || '').replace(/\s+/g, ' ').trim();
-  const pack = del => JSON.stringify({ at, tag:'기록', t:'오늘 · ' + text, dev:'', v: at, auto:'madang', fin:1, ...(del ? { del:1 } : {}) });
-  if (e.target.checked){
-    SAIS.mark[id] = { on:true, day: today, at };
-    if (t.rep && t.repLast !== today) SAIS.prev[id] = { day: today, p: t.repLast || '' };
-    SAIS.off[id] = at; delete SAIS.on[id];
-    amSend('log', 'sm-' + id + '-' + today, pack(false));
-    amSend('done', id, null);
-  } else {   // 되살림: 방점에 undo, 하루의 줄을 지움(사이에서 끝낸 것이면 사이가 제 줄을 지운다 — 다시 고른 시각을 보고), 사이에서 다시 고른 일로
-    const pv = SAIS.prev[id] && SAIS.prev[id].day === today ? SAIS.prev[id].p : '';   // 다른 곳에서 끝낸 반복 일은 그 전 날을 모르니 비운다(사이와 같다)
-    SAIS.mark[id] = { on:false, day: today, at };
-    SAIS.on[id] = at; delete SAIS.off[id];
-    amSend('undo', id, JSON.stringify({ p: pv }));
-    amSend('log', 'sm-' + id + '-' + today, pack(true));
-  }
-  lsSet(SAI_KEY, SAIS); drawSai(); saiSync(true);
-});
+/* 오늘 칸의 체크(2026년 12월 7일)는 2026년 12월 10일에 걷었다 — 끝내기 · 되살리기는 방점과 오늘 앱에서. SAIS.mark · prev는 남은 덧씌움을 치우는 데만 쓰인다 */
 /* ── 페이지 네모(2026년 12월 10일, 작가가 정함) ──
    오늘 칸의 일마다 붉은 줄 왼쪽에 네모. 누르면 방점의 그 일 페이지의 끝 줄들과 적는 칸이 뜬다.
    적으면 줄마다 방점에 쪽지 line {target: 일 id, text: "월/일 시:분 글"}. 방점의 pullActs가 datedLine으로 읽어 그날 기록 줄(— 12/10 14:32 · 글)로 차례에 넣는다.
