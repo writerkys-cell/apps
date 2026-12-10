@@ -216,6 +216,7 @@ dialog.pgd::backdrop{background:rgba(37,34,29,.45)}
 .brf .steps button{font:inherit;font-size:12.5px;border:1.2px solid var(--ink);border-radius:14px;background:#fff;padding:1px 10px;cursor:pointer}
 .brf .steps button[disabled]{border-color:var(--faint);color:var(--soft);background:transparent;cursor:default}
 .brf .steps .all{margin:2px 0 0}
+.brf .steps .ml{font-size:12.5px;color:var(--soft);white-space:nowrap;margin-left:4px}
 .brf .steps li > button{margin-left:4px}
 .sai li.on .tt{text-decoration:line-through;text-decoration-color:#1d2a47;color:#8b9099}
 .sai li.on + li:not(.on),.sai li:not(.on) + li.on{border-top:1px dashed #b9c4d2;margin-top:4px;padding-top:4px}   /* 남은 일과 한 일 사이 */
@@ -1423,7 +1424,8 @@ function briefFill(){
     const done = briefDone();
     $('#brfSteps').innerHTML = `<h3>오늘 꼭 할 일</h3><ol>${steps.map((x, i) => {
       const pj = x.pj ? (nameOf(x.pj) || x.pjTitle || '') : '', got = done.has(briefStepId(x, i));
-      return `<li><b>${briefInline(x.title)}</b>${pj ? ` <span class="pj">· ${esc(pj)}</span>` : ''}${x.note ? `<p>${briefInline(x.note)}</p>` : ''}${isToday ? `<button type="button" data-brstep="${i}"${got ? ' disabled' : ''}>${got ? '넣음' : x.ref ? '오늘에 고르기' : '오늘에 넣기'}</button>` : ''}</li>`;
+      const u = briefUrl(x);
+      return `<li><b>${briefInline(x.title)}</b>${pj ? ` <span class="pj">· ${esc(pj)}</span>` : ''}${u ? ` <a class="ml" href="${esc(u)}" target="_blank" rel="noopener" title="이 일이 온 메일을 엽니다">메일</a>` : ''}${x.note ? `<p>${briefInline(x.note)}</p>` : ''}${isToday ? `<button type="button" data-brstep="${i}"${got ? ' disabled' : ''}>${got ? '넣음' : x.ref ? '오늘에 고르기' : '오늘에 넣기'}</button>` : ''}</li>`;
     }).join('')}</ol>${isToday && steps.some((x, i) => !done.has(briefStepId(x, i))) ? `<p class="all"><button type="button" data-brall>모두 오늘에 넣기</button></p>` : ''}`;
   }
   const asks = Array.isArray(BRIEF.asks) ? BRIEF.asks.filter(a => a && a.q) : [];
@@ -1434,7 +1436,7 @@ function briefFill(){
     return `<li>${a.title ? `<b>${esc(a.title)}</b>` : ''}${briefInline(a.q)}${has ? `<br><button type="button" data-brfpg="${esc(String(a.id))}">페이지에 적기</button>` : ''}</li>`;
   }).join('');
 }
-/* 아침 말의 걸음(2026년 12월 10일, 작가가 정함) — BRIEF.steps = [{ title, note, pj: 방점 프로젝트 일 id, pjTitle, ref: 이미 있는 방점 일 id }]
+/* 아침 말의 걸음(2026년 12월 10일, 작가가 정함) — BRIEF.steps = [{ title, note, pj: 방점 프로젝트 일 id, pjTitle, ref: 이미 있는 방점 일 id, url: 메일에서 온 일이면 Gmail 스레드 주소 }]
    「오늘에 넣기」: 새 걸음은 방점에 쪽지 add {"t":title,"k":"todo","n":"— 월/일 시:분 · [클로드] note","pj":pj}, target = 'ab-<날>-<차례>'(같은 걸음이 두 번 들어가지 않는다).
    ref가 있으면 새로 만들지 않고 그 일을 고르기만. 어느 쪽이든 「오늘」에서 고른 일로 표시(SAIS.on → 표 sai의 hl)하고, 오늘 칸 맨 위에 아침 말의 차례로 보인다.
    방점이 받기 전에는 오늘 칸에 「방점에 가는 중」으로. 넣은 것은 이 기기의 madang.brief.added {day, ids} */
@@ -1454,6 +1456,7 @@ function briefOrder(){
   return BRIEF.steps.map((x, i) => briefStepId(x, i)).filter(id => got.has(id) || saiPicks().hl[id]);
 }
 function briefPend(id){ const i = BRIEF.steps.findIndex((x, k) => briefStepId(x, k) === id); return i < 0 ? null : { id, text: BRIEF.steps[i].title }; }
+const briefUrl = x => { const u = String((x && x.url) || '').trim(); return /^https:\/\/mail\.google\.com\/\S+$/.test(u) && u.length < 600 ? u : ''; };   // 아침 말이 실은 Gmail 스레드 주소만
 function briefAdd(list){
   if (!BRIEF || !Array.isArray(BRIEF.steps)) return;
   if (!canSend()){ toast('열쇠 꾸러미에 미래 열쇠가 없어 보내지 못합니다'); return; }
@@ -1464,7 +1467,8 @@ function briefAdd(list){
     const id = briefStepId(x, i); if (ids.includes(id)) return;
     if (!x.ref){
       const pj = x.pj && T && T.some(t => String(t.id) === String(x.pj) && !t.done) ? String(x.pj) : '';
-      amSend('add', id, JSON.stringify({ t: oneLine(x.title), k: 'todo', ...(x.note ? { n: `— ${at} · [클로드] ${oneLine(x.note)}` } : {}), ...(pj ? { pj } : {}) }));
+      const u = briefUrl(x);   // 메일에서 온 걸음이면 그 스레드 주소가 방점 일의 링크로(2026년 12월 10일)
+      amSend('add', id, JSON.stringify({ t: oneLine(x.title), k: 'todo', ...(u ? { u } : {}), ...(x.note ? { n: `— ${at} · [클로드] ${oneLine(x.note)}` } : {}), ...(pj ? { pj } : {}) }));
     }
     SAIS.on[id] = now + k; delete SAIS.off[id];
     ids.push(id); n++;
