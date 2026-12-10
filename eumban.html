@@ -112,6 +112,15 @@ a.tb{text-decoration:none;display:inline-block}
 .songs summary{cursor:pointer;font-size:14px;color:var(--soft)}
 .songs ol{list-style:none;margin:8px 0 0;padding:0;font-size:14.5px;line-height:1.5}
 .songs li{display:grid;grid-template-columns:2.2em 1fr auto auto;gap:4px 8px;align-items:center;padding:5px 0;border-bottom:1px solid #ece7db}
+.songs li.tnrow{display:block;border-bottom:1px solid #ece7db;padding:0 0 6px 2.6em}
+.bti{margin:0 0 4px}
+.bti .sec{margin-bottom:2px}
+.tn{margin:0 0 12px}
+.tn .mytn{margin:0;padding:7px 10px;background:var(--teal-bg);color:var(--ink);border-left:3px solid var(--teal);border-radius:3px;font-size:14.5px;line-height:1.65;white-space:pre-wrap}
+.tnb{all:unset;cursor:pointer;font-size:12.5px;color:var(--teal);padding:3px 0}
+.tn .mytn + .tnb{margin-top:2px}
+.tn.ed textarea{width:100%;box-sizing:border-box;font:inherit;font-size:14.5px;line-height:1.6;padding:8px 10px;border:1.4px solid var(--teal);border-radius:6px;background:#fff}
+.songs li.tnrow .tn{margin:0}
 .songs li .n{color:var(--faint);font-variant-numeric:tabular-nums;text-align:right}
 .songs li .tm{color:var(--faint);font-size:13px;font-variant-numeric:tabular-nums}
 .songs li.pick .t{font-weight:700}
@@ -357,10 +366,12 @@ function albumLine(a, i, withSongs){
     const multi = new Set(a.songs.map(x => x.d)).size > 1;
     head += `\n   들은 판의 수록곡: ` + a.songs.slice(0, 30).map(x => `${multi ? x.d + '-' : ''}${x.n}. ${x.t}`).join(' / ') + (a.songs.length > 30 ? ` … (모두 ${a.songs.length}곡)` : '');
   }
-  if (!a.heard) return head + ' / 아직 듣지 않음';
+  const tl = withSongs ? tnLines(a) : '';   // 곡마다 내 코멘트는 지금 음반 것만(12/10, 작가가 정함)
+  const tnPart = tl ? `\n   곡마다 내 코멘트:\n${tl}` : '';
+  if (!a.heard) return head + ' / 아직 듣지 않음' + tnPart;
   const like = a.like ? ` [${likeWord(a.like)}]` : '';
   const note = (a.note || '').trim().replace(/\s*\n+\s*/g, ' ');
-  return head + like + (note ? `\n   내 감상: ${note}` : '\n   내 감상: (적지 않음)');
+  return head + like + (note ? `\n   내 감상: ${note}` : '\n   내 감상: (적지 않음)') + tnPart;
 }
 function likeWord(k){ return ({'좋음':'좋았다','그저':'그저 그랬다','낯섦':'낯설었다'})[k] || k; }
 
@@ -380,7 +391,7 @@ function promptFor(f, wish){
     L.push(`\n지금까지 들은 음반(들은 차례):`);
     A.forEach((a, i) => L.push(albumLine(a, i, i === A.length - 1)));
     const last = A[A.length - 1];
-    L.push(`\n가장 최근에 들은 「${last.title}」에 대한 내 감상을 특히 잘 읽어 달라. 내가 좋아한 것은 더 깊이 들어가고, 낯설어하거나 잘 모르겠다고 한 것은 다른 길로 풀어 주면 좋겠다. 감상에 질문이 있으면 답해 주고, 내가 잘못 들은 것이 있으면 바로잡아 달라. 그다음 앞의 음반과 겹치지 않게, 이 분야의 지도를 넓혀 가는 다음 음반 한 장을 골라 달라.`);
+    L.push(`\n가장 최근에 들은 「${last.title}」에 대한 내 감상을 특히 잘 읽어 달라. 내가 좋아한 것은 더 깊이 들어가고, 낯설어하거나 잘 모르겠다고 한 것은 다른 길로 풀어 주면 좋겠다. 감상과 곡마다 적은 코멘트에 질문이 있으면 답해 주고, 내가 잘못 들은 것이 있으면 바로잡아 달라. 그다음 앞의 음반과 겹치지 않게, 이 분야의 지도를 넓혀 가는 다음 음반 한 장을 골라 달라.`);
     const m = f.maps && f.maps[f.maps.length - 1];
     if (m) L.push(`\n지난번 네가 정리해 준 내 공부의 지도:\n${m.text}`);
   }
@@ -630,20 +641,20 @@ function albumHTML(f, a, i, isNow){
     ${view.pick === a.id ? pickerHTML(a) : ''}
     <div class="body">
       ${listenLinks(a)}
-      ${songsHTML(a, isNow)}
+      ${songsHTML(a, isNow, !hasTrackItems(a, a.bytrack))}
       ${sec('먼저 들을 곡', a.tracks)}
       ${sec('소개', a.intro)}
       ${sec('귀 기울일 점', a.listen)}
-      ${sec('곡마다 들을 점', a.bytrack)}
+      ${bytrackHTML(a, a.bytrack)}
       ${a.terms && a.terms.length ? `<h3>용어</h3><ul class="terms">${a.terms.map(t => `<li><b>${esc(t.w)}</b>${t.d ? ` — ${esc(t.d)}` : ''}</li>`).join('')}</ul>` : ''}`;
   if (isNow){
-    h += `<div class="mine"><p class="h">내 감상</p>
+    h += `<div class="mine"><p class="h">앨범 총평 · 내 감상</p>
       <textarea id="note" class="big" placeholder="무엇이 들렸는지, 어디서 좋았고 어디서 낯설었는지, 궁금한 것. 클로드가 이 글을 읽고 다음 음반을 고릅니다.">${esc(a.note || '')}</textarea>
       <div class="likes">${['좋음','그저','낯섦'].map(k => `<button class="tb ${a.like === k ? 'on' : 'quiet'}" data-like="${k}">${likeWord(k)}</button>`).join('')}</div>
       <div class="row"><button class="tb main" data-act="heard" data-id="${a.id}">다 들었다 · 감상 저장</button></div>
       <p class="hint">적는 대로 이 기기에 저장됩니다.</p></div>`;
   } else {
-    if (a.heard) h += `<div class="mine"><p class="h">내 감상</p><p class="sec">${a.note ? esc(a.note) : '<span class="empty">적지 않음</span>'}</p></div>`;
+    if (a.heard) h += `<div class="mine"><p class="h">앨범 총평 · 내 감상</p><p class="sec">${a.note ? esc(a.note) : '<span class="empty">적지 않음</span>'}</p></div>`;
     if (a.answer) h += `<div class="ans"><p class="h">클로드의 답</p><p class="sec">${esc(a.answer)}</p></div>`;
   }
   h += `<div class="foot"><span class="date">${fmtDay(a.at)}에 추천받음</span><span class="sp"></span>
@@ -653,6 +664,51 @@ function albumHTML(f, a, i, isNow){
       <button class="tb quiet" data-act="editAlbum" data-id="${a.id}">고치기</button></div>
     </div></section>`;
   return h;
+}
+
+
+/* ───────── 곡마다 내 코멘트(2026-12-10) ─────────
+   a.tn = { 열쇠: 글 } — 공부 음반 · 가진 음반 둘 다. 열쇠는 「곡마다 들을 점」 항목의 앞 번호(「1」 「2-3」, 같은 번호가 또 나오면 「1#2」).
+   곡마다 들을 점이 번호로 나뉘지 않으면(아직 없거나 막 · 장면으로 묶음) 수록곡 목록의 곡마다 적는다 — 열쇠는 곡 번호(여러 장이면 「장-번호」).
+   지금 음반(분야의 마지막)의 코멘트만 다음 프롬프트에 싣는다(albumLine). */
+function splitByTrack(t){
+  const re = /^\s*(?:[-•*]\s*)?(?:\*\*)?(\d{1,3}(?:\s*[-–]\s*\d{1,3})?)\s*[.)]\s+\S/;
+  const pre = [], items = [], seen = {}; let cur = null;
+  String(t || '').split('\n').forEach(l => {
+    const m = l.match(re);
+    if (m){ let k = m[1].replace(/\s/g, '').replace('–', '-'); seen[k] = (seen[k] || 0) + 1; if (seen[k] > 1) k += '#' + seen[k]; cur = { k, lines: [l] }; items.push(cur); }
+    else if (cur) cur.lines.push(l); else pre.push(l);
+  });
+  return { pre: pre.join('\n').trim(), items: items.map(x => ({ k: x.k, text: x.lines.join('\n').trim() })) };
+}
+const tnKeySong = (a, x) => (new Set((a.songs || []).map(y => y.d)).size > 1 ? x.d + '-' : '') + x.n;
+function tnHTML(a, k){
+  const v = (a.tn || {})[k] || '', key = a.id + '|' + k;
+  if (view.tnEdit === key) return `<div class="tn ed"><textarea id="tnIn" rows="3" placeholder="이 곡에서 들은 것, 생각난 것">${esc(view.tnDraft ?? v)}</textarea>
+    <div class="row" style="margin-top:6px"><button class="tb main" data-act="tnSave" data-id="${a.id}" data-k="${esc(k)}">저장</button><button class="tb quiet" data-act="tnClose">닫기</button>${v ? `<span class="hint" style="margin:0 0 0 6px">비우고 저장하면 지웁니다</span>` : ''}</div></div>`;
+  return v ? `<div class="tn"><p class="mytn">${esc(v)}</p><button class="tnb" data-act="tnOpen" data-id="${a.id}" data-k="${esc(k)}">고치기</button></div>`
+           : `<div class="tn"><button class="tnb" data-act="tnOpen" data-id="${a.id}" data-k="${esc(k)}">＋ 적기</button></div>`;
+}
+/* 곡마다 들을 점을 번호별로 나눠 그리고, 항목마다 아래에 내 코멘트. 번호가 없으면 예전처럼 한 덩어리 */
+function bytrackHTML(a, text){
+  if (!text) return '';
+  const { pre, items } = splitByTrack(text);
+  if (!items.length) return `<h3>곡마다 들을 점</h3><p class="sec">${esc(text)}</p>`;
+  return `<h3>곡마다 들을 점</h3>${pre ? `<p class="sec">${esc(pre)}</p>` : ''}` + items.map(x => `<div class="bti"><p class="sec">${esc(x.text)}</p>${tnHTML(a, x.k)}</div>`).join('');
+}
+const hasTrackItems = (a, text) => !!text && splitByTrack(text).items.length > 0;
+/* 프롬프트에 싣는 코멘트 줄 — 곡 이름은 곡마다 들을 점 항목의 첫 줄(— 앞) 또는 수록곡에서 */
+function tnLines(a){
+  const T = a.tn || {}, keys = Object.keys(T).filter(k => T[k] && T[k].trim());
+  if (!keys.length) return '';
+  const items = splitByTrack(a.bytrack || (a.about && a.about.bytrack) || '').items;
+  const label = k => {
+    const it = items.find(x => x.k === k);
+    if (it) return it.text.split('\n')[0].replace(/^\s*(?:[-•*]\s*)?(?:\*\*)?/, '').split(/\s+[—–-]\s+/)[0].replace(/\*+/g, '').trim().slice(0, 80);
+    const x = (a.songs || []).find(y => tnKeySong(a, y) === k);
+    return x ? `${k}. ${x.t}` : k;
+  };
+  return keys.map(k => `   - ${label(k)}: ${T[k].trim().replace(/\s*\n+\s*/g, ' ')}`).join('\n');
 }
 
 /* ───────── 수록곡 ───────── */
@@ -691,7 +747,7 @@ async function fetchSongs(a){
   } catch(e){ toast('수록곡을 받지 못했습니다. 음반 카드의 「수록곡 받기」로 다시 해 보세요.'); }
   finally { clearTimeout(tm); delete songsBusy[a.id]; if (!typing()) render(); }
 }
-function songsHTML(a, isNow){
+function songsHTML(a, isNow, withTn){
   const S2 = a.songs || [];
   if (!S2.length){
     if (songsBusy[a.id]) return `<p class="hint">수록곡을 받는 중…</p>`;
@@ -703,7 +759,8 @@ function songsHTML(a, isNow){
   S2.forEach((x, k) => {
     if (multi && x.d !== lastD){ lastD = x.d; rows += `<li class="disc" style="display:block;border:0">${x.d}번째 장</li>`; }
     rows += `<li class="${isPick(a, x) ? 'pick' : ''}"><span class="n">${x.n}</span><span class="t">${esc(shortT(a, x.t))}</span><span class="tm">${mmss(x.ms)}</span>`
-      + (x.pv ? `<button class="pv ${playing.key === a.id + ':' + k ? 'on' : ''}" data-pv="${a.id}:${k}" aria-label="${esc(x.t)} 30초 미리 듣기">${playing.key === a.id + ':' + k ? '■' : '▶'}</button>` : '<span></span>') + `</li>`;
+      + (x.pv ? `<button class="pv ${playing.key === a.id + ':' + k ? 'on' : ''}" data-pv="${a.id}:${k}" aria-label="${esc(x.t)} 30초 미리 듣기">${playing.key === a.id + ':' + k ? '■' : '▶'}</button>` : '<span></span>') + `</li>`
+      + (withTn ? `<li class="tnrow">${tnHTML(a, tnKeySong(a, x))}</li>` : '');
   });
   return `<details class="songs" data-songs="${a.id}" ${open ? 'open' : ''}><summary>수록곡 ${S2.length}곡${total ? ` · ${Math.round(total / 60000)}분` : ''}${S2.some(x => isPick(a, x)) ? ' · ★ 먼저 들을 곡' : ''}${S2.some(x => x.pv) ? ' · ▶ 30초 미리 듣기' : ''}</summary><ol>${rows}</ol></details>`;
 }
@@ -1093,9 +1150,9 @@ function ownDetailHTML(a){
     ${a.path ? `<p class="hint opath">${esc(a.path)}</p>` : `<p class="hint opath">외장하드 경로가 없습니다 — 「고치기」에서 붙여 넣으면 「폴더 열기」가 생깁니다.</p>`}
     ${studyBoxHTML(a)}
     ${view.pick === a.id ? pickerHTML(a) : ''}
-    ${songsHTML(a, true)}`;
+    ${songsHTML(a, true, !hasTrackItems(a, ab && ab.bytrack))}`;
   if (ab && !view.oAsk){
-    h += sec('음반 소개', ab.intro) + sec('음악가', ab.who) + sec('곡마다 들을 점', ab.bytrack);
+    h += sec('음반 소개', ab.intro) + sec('음악가', ab.who) + bytrackHTML(a, ab.bytrack);
   } else {
     h += `<div class="ask"><h3>클로드에게 이 음반을 묻기</h3>
       <div class="row"><button class="tb main" data-act="oCopyPrompt" data-id="${a.id}">① 프롬프트 복사</button><button class="tb" data-act="oOpenClaude" data-id="${a.id}">② 클로드 열기</button></div>
@@ -1106,8 +1163,8 @@ function ownDetailHTML(a){
   }
   h += `<div class="stars" role="group" aria-label="별점">${[1,2,3,4,5].map(n => `<button class="st ${n <= (+a.stars || 0) ? 'on' : ''}" data-act="oStar" data-id="${a.id}" data-k="${n}" aria-label="별 ${n}개">${n <= (+a.stars || 0) ? '★' : '☆'}</button>`).join('')}
       <span class="hint" style="margin:0 0 0 8px">${a.stars ? `별 ${a.stars}개 · 다시 누르면 지움` : '별점 매기기'}</span></div>
-  <div class="mine"><p class="h">내 메모</p>
-      <textarea id="oNote" class="big" placeholder="들으면서 적어 두고 싶은 것.">${esc(a.note || '')}</textarea>
+  <div class="mine"><p class="h">앨범 총평</p>
+      <textarea id="oNote" class="big" placeholder="다 듣고 이 앨범에 대해 적어 두고 싶은 것.">${esc(a.note || '')}</textarea>
       <div class="row"><button class="tb ${a.heard ? 'on' : 'main'}" data-act="oHeard" data-id="${a.id}">${a.heard ? `${fmtDay(a.heard)}에 들음 ✓` : '다 들었다'}</button></div></div>`;
   if (view.oEdit) h += `<div class="ask"><h3>고치기</h3>
       <label class="l" for="oeArtist">음악가</label><input type="text" id="oeArtist" value="${esc(a.artist)}">
@@ -1239,6 +1296,14 @@ document.addEventListener('click', async e => {
   const act = b.dataset.act, id = b.dataset.id;
   const A = id ? findAny(id) : null;
   if (act && act[0] === 'o' && OWN[act]){ await OWN[act](A, b); return; }
+  if (act === 'tnOpen'){ view.tnEdit = id + '|' + b.dataset.k; view.tnDraft = null; render(); const t = $('#tnIn'); if (t){ t.focus(); t.setSelectionRange(t.value.length, t.value.length); } return; }
+  if (act === 'tnClose'){ view.tnEdit = null; view.tnDraft = null; render(); return; }
+  if (act === 'tnSave'){
+    if (!A) return; const k = b.dataset.k, v = $('#tnIn').value.trim();
+    A.tn = A.tn || {}; if (v) A.tn[k] = v; else delete A.tn[k];
+    if (!Object.keys(A.tn).length) delete A.tn;
+    touch(A); view.tnEdit = null; view.tnDraft = null; save(); render(); return;
+  }
   switch (act){
     case 'ownTab': view = freshView(); view.own = true; render(); scrollTo(0, 0); break;
     case 'newField': view = freshView(); view.newField = true; render(); $('#nfName').focus(); break;
@@ -1370,6 +1435,7 @@ document.addEventListener('input', e => {
   else if (t.id === 'answer') view.draft = t.value;
   else if (t.id === 'pickQ') view.pickQ = t.value;
   else if (t.id === 'bq'){ view.bq = t.value; view.bpage = 1; const L = $('#boardList'); if (L) L.innerHTML = boardListHTML(curField()); }
+  else if (t.id === 'tnIn') view.tnDraft = t.value;
   else if (t.id === 'oq'){ view.oq = t.value; const L = $('#ownList'); if (L) L.innerHTML = ownListHTML(); }
   else if (t.id === 'oAns') view.oDraft = t.value;
   else if (t.id === 'oNote'){ const a = findAny(view.oDetail); if (a){ a.note = t.value; touch(a); clearTimeout(save.t); save.t = setTimeout(save, 600); } }
@@ -1378,7 +1444,7 @@ document.addEventListener('input', e => {
   else if (t.id === 'note'){ const f = curField(); const a = f.albums[f.albums.length - 1]; a.note = t.value; touch(a); clearTimeout(save.t); save.t = setTimeout(save, 600); }
 });
 
-function freshView(){ return { tab: 'flow', open: {}, draft: '', wish: '', parsed: null, edit: null, dataOpen: false, newField: false, grid: false, pick: null, pickQ: '', cands: null, pickMsg: '', songsOpen: {}, addLink: null, detail: null, bq: '', blike: '', bpage: 1, mapEdit: null, own: false, oDetail: null, oAdd: false, oEdit: false, oq: '', oAsk: false, oHelp: false, oDrive: null, oStar: null }; }
+function freshView(){ return { tab: 'flow', open: {}, draft: '', wish: '', parsed: null, edit: null, dataOpen: false, newField: false, grid: false, pick: null, pickQ: '', cands: null, pickMsg: '', songsOpen: {}, addLink: null, detail: null, bq: '', blike: '', bpage: 1, mapEdit: null, own: false, oDetail: null, oAdd: false, oEdit: false, oq: '', oAsk: false, oHelp: false, oDrive: null, oStar: null, tnEdit: null, tnDraft: null }; }
 
 async function copy(text, quiet, msg){
   let ok = false;
