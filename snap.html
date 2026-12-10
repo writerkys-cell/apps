@@ -45,6 +45,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .go{display:block;width:100%;margin-top:.9rem;padding:.8rem 0;border-radius:10px;background:var(--acc);color:#fff;font-size:1.05rem;letter-spacing:.08em}
 .go:disabled{opacity:.45;cursor:default}
 .hint{font-size:.8rem;color:var(--soft);margin:.5rem 0 0}
+.delone{display:block;margin:.7rem 0 0 auto;font-size:.8rem;color:var(--red);text-decoration:underline;text-underline-offset:3px}
 
 h2{font-size:.82rem;font-weight:400;color:var(--soft);letter-spacing:.12em;margin:1.4rem 0 .4rem}
 .list{list-style:none;margin:0;padding:0}
@@ -54,6 +55,11 @@ h2{font-size:.82rem;font-weight:400;color:var(--soft);letter-spacing:.12em;margi
 .list .s{flex:none;font-size:.74rem;color:var(--faint);white-space:nowrap}
 .list .s.wait{color:var(--red)}
 .list .s.in{color:var(--acc)}
+.list li.on .t{color:var(--acc)}
+.list .clash{font-size:.8rem;color:var(--red);margin-top:.35rem}
+.editing{display:flex;align-items:baseline;gap:.6rem;font-size:.8rem;color:var(--acc);margin-bottom:.2rem}
+.editing span{flex:1;min-width:0;word-break:keep-all;overflow-wrap:anywhere}
+.editing button{flex:none;white-space:nowrap;color:var(--soft);text-decoration:underline;text-underline-offset:3px}
 .list .m{font-size:.78rem;color:var(--soft);margin-top:.1rem}
 .list .body{white-space:pre-wrap;font-size:.92rem;color:var(--ink);background:var(--card);border-radius:8px;padding:.55rem .7rem;margin-top:.45rem;word-break:keep-all;overflow-wrap:anywhere}
 .list .acts{display:flex;gap:1rem;margin-top:.4rem}
@@ -77,11 +83,13 @@ dialog .acts button{border:1px solid var(--ink);border-radius:8px;padding:.35rem
 <div class="page">
   <header class="top"><h1>snap</h1><span class="st" id="st"></span><button type="button" class="gear" id="gear">설정</button></header>
   <section class="form">
+    <div class="editing" id="editing" hidden><span id="editWhat"></span><button type="button" id="newOne">새로 쓰기</button></div>
     <input id="ti" type="text" autocomplete="off" enterkeyhint="next" placeholder="제목 (비우면 첫 문장)" aria-label="제목">
     <textarea id="tx" placeholder="떠오른 것" aria-label="내용"></textarea>
     <div class="tags" id="tags" role="group" aria-label="작품 꼬리표"></div>
     <button type="button" class="go" id="go" disabled>다리로 넣기</button>
     <p class="hint" id="hint"></p>
+    <button type="button" class="delone" id="delOne" hidden>이 글 지우기</button>
   </section>
   <h2>넣은 것</h2>
   <ul class="list" id="list"></ul>
@@ -108,8 +116,11 @@ dialog .acts button{border:1px solid var(--ink);border-radius:8px;padding:.35rem
      data = 다리의 글감 모양 {id, seed, base, baseAt, draft:'', at, origin:'snap', title?, work?:{id,name}}. 제목은 다리의 제목 칸(m.title) — 비우면 다리가 첫 문장의 앞부분을 쓴다.
      그래서 넣는 순간 다리 · 노트 · 「오늘」이 받을 때 보인다(쪽지를 거치지 않는다). 다리의 글감 모양을 바꾸면 여기도.
    · 작품 꼬리표: 다시 프로젝트의 botaegi_kv 'works' 줄(타이핑이 올린다)에서 kind '본고'(화면의 「초고」) · 끝나지 않은 작품. 꼬리표가 있으면 다리의 「인박스로」가 타이핑의 그 작품 인박스로 보낸다.
-   · 넣은 것: 이 기기에 적어 둔다(snap.v1 items). 올리지 못한 것은 남겨 두었다가 연결되면 올린다. 다리의 줄을 읽어 「다리에 있음」 · 「보냄」 · 「지움」을 붙인다.
-     「지우기」는 다리에 지운 표시({deleted:true})를 올린다 — 다리에서 쓰던 글도 함께 지워진다.
+   · 넣은 것: 이 기기에 적어 둔다(snap.v1 items). 올리지 못한 것은 남겨 두었다가 연결되면 올린다.
+     줄을 누르면 위의 칸에 다시 올라와 「고쳐 넣기」 — 밖에서 몇 번이든 고친다(12월 11일). 올릴 때 다리의 줄을 먼저 읽어 그 위에 제목 · 내용 · 꼬리표만 덮는다.
+     다리가 그 글감을 글쓰기 화면에서 열면 data.openedAt을 남긴다 — 그러면 여기서는 더 고치지 않고 목록에서 뺀다(다리의 글감은 그대로). 다리에서 보내거나 지운 것도 뺀다.
+     고친 것을 올리기 전에 다리에서 이미 열렸으면 덮지 않고 「다리에서 이미 열었습니다」 — 고친 글은 복사하도록 남긴다.
+     「지우기」는 다리에 지운 표시({deleted:true})를 올린다(열리기 전에만).
    주소와 열쇠는 파일에 없다 — 설정에 적거나 같은 기기의 다른 앱 것을 빌린다 */
 const KEY = 'snap.v1', SESS_KEY = 'storyM.session', PRE = 'dari-';
 const $ = s => document.querySelector(s);
@@ -127,7 +138,7 @@ const defTitle = text => { let s = firstLine(text).replace(/\s+/g, ' '); const m
   if (s.length > 22){ const c = s.slice(0, 22), sp = c.lastIndexOf(' '); s = sp >= 10 ? c.slice(0, sp) : c; }
   return s.replace(/[\s.,·:;!?'"“”‘’…⋯\-–—~]+$/, '').trim(); };
 
-const blank = () => ({ v:1, items:[], works:[], worksAt:0, work:'', draft:{ ti:'', tx:'' }, mr:{ url:'', key:'' }, bt:{ url:'', key:'' } });
+const blank = () => ({ v:1, items:[], works:[], worksAt:0, work:'', draft:{ ti:'', tx:'' }, edit:'', mr:{ url:'', key:'' }, bt:{ url:'', key:'' } });
 let S = blank();
 function load(){ const p = lsJson(KEY); S = Object.assign(blank(), p && typeof p === 'object' ? p : {}); if (!Array.isArray(S.items)) S.items = []; if (!Array.isArray(S.works)) S.works = [];
   S.draft = Object.assign({ ti:'', tx:'' }, S.draft || {}); S.mr = Object.assign({ url:'', key:'' }, S.mr || {}); S.bt = Object.assign({ url:'', key:'' }, S.bt || {}); }
@@ -199,18 +210,40 @@ async function pullWorks(){
 /* ── 넣기 ── */
 let statMsg = '', statErr = false;
 function canGo(){ return !!normal($('#tx').value) || !!nm($('#ti').value); }
+const editing = () => S.edit ? S.items.find(x => x.id === S.edit && !x.del && !x.clash) || null : null;
 function put(){
   const ti = nm($('#ti').value), tx = normal($('#tx').value);
   if (!tx && !ti){ $('#tx').focus(); return; }
-  const body = tx || ti, now = Date.now(), w = S.works.find(x => x.id === S.work);
-  const d = { id: 'sn' + uid(), seed: body, base: body, baseAt: now, draft: '', at: now, origin: 'snap' };
-  if (ti) d.title = ti;
-  if (w) d.work = { id: w.id, name: w.name };
-  S.items.unshift({ id: d.id, data: d, u: now, up: 0, st: '' });
-  S.draft = { ti:'', tx:'' }; $('#ti').value = ''; $('#tx').value = ''; fit();
-  store(); drawList(); drawGo();
-  toast(readSess() && mrConf() ? '다리로 넣습니다' : '적어 두었습니다. 로그인하면 다리로 갑니다');
+  const body = tx || ti, now = Date.now(), w = S.works.find(x => x.id === S.work), ex = editing();
+  if (ex){   // 고쳐 넣기 — 처음 적은 때(at)는 그대로
+    const d = ex.data;
+    d.seed = body; d.base = body; d.baseAt = now;
+    if (ti) d.title = ti; else delete d.title;
+    if (w) d.work = { id: w.id, name: w.name }; else delete d.work;
+    ex.u = now;
+  } else {
+    const d = { id: 'sn' + uid(), seed: body, base: body, baseAt: now, draft: '', at: now, origin: 'snap' };
+    if (ti) d.title = ti;
+    if (w) d.work = { id: w.id, name: w.name };
+    S.items.unshift({ id: d.id, data: d, u: now, up: 0, st: '' });
+  }
+  clearForm();
+  toast(!(readSess() && mrConf()) ? '적어 두었습니다. 로그인하면 다리로 갑니다' : ex ? '고쳐 넣습니다' : '다리로 넣습니다');
   flush();
+}
+function clearForm(){
+  S.edit = ''; S.draft = { ti:'', tx:'' }; $('#ti').value = ''; $('#tx').value = ''; fit();
+  store(); drawForm(); drawList(); drawGo();
+}
+function startEdit(id){
+  const x = S.items.find(i => i.id === id); if (!x || x.del || x.clash) return;
+  S.edit = id; $('#ti').value = nm(x.data.title); $('#tx').value = x.data.base || x.data.seed || '';
+  S.draft = { ti: $('#ti').value, tx: $('#tx').value };
+  const wid = x.data.work && x.data.work.id ? String(x.data.work.id) : '';
+  if (wid && !S.works.some(w => w.id === wid)) S.works.push({ id: wid, name: nm(x.data.work.name) || '작품' });   // 끝난 작품이어도 그 꼬리표는 보인다
+  S.work = wid;
+  store(); fit(); drawTags(); drawForm(); drawList(); drawGo();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 let flushing = false;
 async function flush(){
@@ -218,23 +251,54 @@ async function flush(){
   if (flushing || !q.length || !s || !mrConf()) { stat(); return; }
   flushing = true;
   try{
-    const rows = q.map(x => ({ id: PRE + x.id, user_id: s.user, data: x.del ? { deleted: true } : x.data, updated_at: x.u }));
-    await rest('jeongri?on_conflict=user_id,id', { method:'POST', headers:{ Prefer:'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows) });
-    q.forEach(x => { x.up = x.u; if (!x.del && !x.st) x.st = 'in'; });
-    statMsg = '다리에 넣음 ' + when(Date.now()); statErr = false;
+    /* 올린 적 있는 것은 다리의 줄을 먼저 읽는다 — 다리에서 열었거나 보냈거나 지웠으면 덮지 않는다 */
+    const old = q.filter(x => x.up), srv = {};
+    if (old.length){
+      const rs = await rest('jeongri?select=id,data&id=in.(' + old.map(x => encodeURIComponent(PRE + x.id)).join(',') + ')');
+      (rs || []).forEach(r => srv[String(r.id).slice(PRE.length)] = r.data || {});
+    }
+    const go = [], rows = [], now = Date.now();
+    q.forEach(x => {
+      const sd = srv[x.id];
+      if (sd && (sd.openedAt || sd.sentAt || sd.deleted)){
+        x.up = x.u;
+        if (x.del){ x.st = 'gone'; return; }
+        x.clash = sd.deleted ? 'gone' : sd.sentAt ? 'sent' : 'opened';
+        return;
+      }
+      let data = x.data;
+      if (x.del) data = { deleted: true };
+      else if (sd){ data = Object.assign({}, sd, { seed: x.data.seed, base: x.data.base, baseAt: x.data.baseAt }); delete data.title; delete data.work;
+        if (x.data.title) data.title = x.data.title; if (x.data.work) data.work = x.data.work; }
+      go.push(x); rows.push({ id: PRE + x.id, user_id: s.user, data, updated_at: Math.max(x.u, now) });
+    });
+    if (rows.length) await rest('jeongri?on_conflict=user_id,id', { method:'POST', headers:{ Prefer:'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows) });
+    go.forEach(x => { x.up = x.u; if (!x.del && !x.st) x.st = 'in'; });
+    if (q.some(x => x.clash && !x.seen)){ q.forEach(x => { if (x.clash) x.seen = 1; }); toast('다리에서 이미 연 글이 있어 고친 것을 올리지 않았습니다. 목록에서 복사하세요'); }
+    statMsg = rows.length ? '다리에 넣음 ' + when(Date.now()) : statMsg; statErr = false;
     store();
   }catch(e){ statMsg = '넣지 못했습니다 · ' + e.message; statErr = true; }
   finally{ flushing = false; drawList(); stat(); }
 }
 /* 다리의 줄을 읽어 넣은 것의 형편을 붙인다 — 다리에 있음 · 보냄 · 지움 */
 async function pull(){
-  const ids = S.items.filter(x => x.up && !x.del).slice(0, 60).map(x => PRE + x.id);
+  const ids = S.items.filter(x => x.up && !x.del && !x.clash).slice(0, 60).map(x => PRE + x.id);
   if (!ids.length || !readSess() || !mrConf()) { stat(); return; }
   try{
-    const rows = await rest('jeongri?select=id,updated_at,sent:data->sentAt,gone:data->deleted&id=in.(' + ids.map(encodeURIComponent).join(',') + ')');
+    const rows = await rest('jeongri?select=id,updated_at,sent:data->sentAt,gone:data->deleted,opened:data->openedAt&id=in.(' + ids.map(encodeURIComponent).join(',') + ')');
     const by = {}; (rows || []).forEach(r => by[String(r.id).slice(PRE.length)] = r);
-    S.items.forEach(x => { const r = by[x.id]; if (!r) return; x.st = r.gone ? 'gone' : r.sent ? 'sent' : 'in'; });
+    /* 다리에서 열었거나 보냈거나 지운 것은 여기서 뺀다 — 다리의 글감은 그대로. 고친 것을 아직 못 올렸으면 남겨 두고 flush가 가린다 */
+    S.items = S.items.filter(x => { const r = by[x.id]; if (!r) return true; if (!(r.opened || r.sent || r.gone)){ x.st = 'in'; return true; }
+      if (x.up < x.u) return true;
+      if (S.edit === x.id){   // 고치던 중에 다리에서 열렸다 — 칸에 적던 것이 다르면 복사하도록 남긴다
+        const ti = nm($('#ti').value), tx = normal($('#tx').value) || ti;
+        S.edit = '';
+        if (tx && (tx !== (x.data.base || '') || ti !== nm(x.data.title))){ x.data = Object.assign({}, x.data, { base: tx, seed: tx }); if (ti) x.data.title = ti; else delete x.data.title; x.clash = r.gone ? 'gone' : r.sent ? 'sent' : 'opened'; x.seen = 1; toast('고치던 글을 다리에서 열었습니다. 고친 것은 목록에서 복사하세요'); clearForm(); return true; }
+        clearForm();
+      }
+      return false; });
     S.items = S.items.filter((x, i) => i < 200);
+    if (S.edit && !editing()) clearForm();
     store(); drawList();
     if (!statErr) statMsg = '';
   }catch(e){ statMsg = '다리를 읽지 못했습니다 · ' + e.message; statErr = true; }
@@ -242,9 +306,10 @@ async function pull(){
 }
 function removeItem(id){
   const x = S.items.find(i => i.id === id); if (!x) return;
+  if (x.clash){ S.items = S.items.filter(i => i !== x); if (openId === id) openId = ''; store(); drawList(); return; }   // 다리에 이미 있는 글 — 여기서만 뺀다
   if (!confirm('「' + titleOf(x) + '」을 지웁니까? 다리에서도 지워집니다. 다리에서 쓰던 글이 있으면 그것도 함께 지워집니다.')) return;
   if (!x.up){ S.items = S.items.filter(i => i !== x); store(); drawList(); return; }   // 아직 올리지 않았다 — 여기서만 뺀다
-  x.del = true; x.st = 'gone'; x.u = Date.now(); store(); drawList(); flush();
+  x.del = true; x.st = 'gone'; x.u = Date.now(); if (S.edit === id) clearForm(); store(); drawList(); flush();
 }
 
 /* ── 그리기 ── */
@@ -261,19 +326,29 @@ function drawTags(){
   const w = S.works.find(x => x.id === S.work);
   $('#hint').textContent = w ? `「${w.name}」 꼬리표 — 다리에서 키워 「인박스로」를 누르면 타이핑의 그 작품 인박스로 갑니다.` : '꼬리표가 없으면 다리에서 키워 「글감통으로」 보냅니다.';
 }
-const ST = { in:['다리에 있음', 'in'], sent:['다리에서 보냄', ''], gone:['지움', ''] };
+const ST = { in:['다리에 있음', 'in'], gone:['지움', ''] };
+const CLASH = { opened:'다리에서 이미 열었습니다', sent:'다리에서 이미 보냈습니다', gone:'다리에서 지웠습니다' };
 let openId = '';
 function drawList(){
   const xs = S.items.filter(x => !(x.del && x.up >= x.u));
   $('#list').innerHTML = xs.length ? xs.slice(0, 50).map(x => {
-    const wait = x.up < x.u, s = wait ? ['올리는 중', 'wait'] : ST[x.st] || ['', ''];
-    const d = x.data, w = d.work && d.work.name ? d.work.name : '작품 없음', op = openId === x.id;
-    return `<li><button type="button" class="row" data-open="${esc(x.id)}" aria-expanded="${op}"><span class="t">${esc(titleOf(x))}</span><span class="s ${s[1]}">${esc(s[0])}</span></button>
+    const wait = x.up < x.u, s = x.clash ? ['올리지 못함', 'wait'] : wait ? ['올리는 중', 'wait'] : S.edit === x.id ? ['고치는 중', 'in'] : ST[x.st] || ['', ''];
+    const d = x.data, w = d.work && d.work.name ? d.work.name : '작품 없음', op = x.clash ? openId === x.id : false;
+    return `<li${S.edit === x.id ? ' class="on"' : ''}><button type="button" class="row" ${x.clash ? 'data-open' : 'data-edit'}="${esc(x.id)}"${x.clash ? ` aria-expanded="${op}"` : ''}><span class="t">${esc(titleOf(x))}</span><span class="s ${s[1]}">${esc(s[0])}</span></button>
       <div class="m">${esc(w)} · ${esc(when(d.at))}</div>
-      ${op ? `<div class="body">${esc(d.base || d.seed)}</div>${x.st !== 'gone' ? `<div class="acts"><button type="button" data-del="${esc(x.id)}">지우기</button></div>` : ''}` : ''}</li>`;
-  }).join('') : '<li class="empty">아직 넣은 것이 없습니다. 위에 적고 「다리로 넣기」.</li>';
+      ${x.clash ? `<div class="clash">${esc(CLASH[x.clash])} — 여기서 고친 것은 올리지 않았습니다. 눌러 펼쳐 복사하세요.</div>` : ''}
+      ${op ? `<div class="body">${esc(d.base || d.seed)}</div><div class="acts"><button type="button" data-copy="${esc(x.id)}">복사</button><button type="button" data-del="${esc(x.id)}">목록에서 빼기</button></div>` : ''}</li>`;
+  }).join('') : '<li class="empty">다리에서 아직 열지 않은 글이 여기 있습니다. 누르면 고칠 수 있습니다.</li>';
 }
 function drawGo(){ $('#go').disabled = !canGo(); }
+function drawForm(){
+  const ex = editing();
+  $('#editing').hidden = !ex;
+  if (ex) $('#editWhat').textContent = '「' + titleOf(ex) + '」 고치는 중';
+  $('#go').textContent = ex ? '고쳐 넣기' : '다리로 넣기';
+  if (ex && !ex.up) $('#editWhat').textContent += ' (아직 올리지 않음)';
+  const del = $('#delOne'); if (del) del.hidden = !ex;
+}
 function fit(){ const t = $('#tx'); t.style.height = 'auto'; t.style.height = Math.max(120, t.scrollHeight + 2) + 'px'; }
 function drawLogin(){
   const s = readSess();
@@ -297,6 +372,10 @@ document.addEventListener('click', e => {
   if (b.dataset.work != null && b.closest('#tags')){ S.work = b.dataset.work; store(); drawTags(); return; }
   if (b.id === 'go'){ put(); return; }
   if (b.dataset.open){ openId = openId === b.dataset.open ? '' : b.dataset.open; drawList(); return; }
+  if (b.dataset.edit){ if (S.edit === b.dataset.edit) clearForm(); else startEdit(b.dataset.edit); return; }
+  if (b.id === 'newOne'){ clearForm(); return; }
+  if (b.id === 'delOne'){ if (S.edit) removeItem(S.edit); return; }
+  if (b.dataset.copy){ const x = S.items.find(i => i.id === b.dataset.copy); if (x && navigator.clipboard) navigator.clipboard.writeText((x.data.title ? x.data.title + '\n\n' : '') + (x.data.base || '')).then(() => toast('복사했습니다'), () => toast('복사하지 못했습니다')); return; }
   if (b.dataset.del){ removeItem(b.dataset.del); return; }
   if (b.id === 'gear'){ $('#mrUrl').value = S.mr.url; $('#mrKey').value = S.mr.key; $('#btUrl').value = S.bt.url; $('#btKey').value = S.bt.key; drawLogin(); $('#set').showModal(); return; }
   if (b.id === 'shut'){ $('#set').close(); return; }
@@ -313,7 +392,8 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('online', () => { flush(); pull(); });
 window.addEventListener('storage', e => { if (e.key === SESS_KEY){ stat(); flush(); } });
 
-drawTags(); drawList(); drawGo(); fit(); stat();
+if (S.edit && !editing()) S.edit = '';
+drawTags(); drawForm(); drawList(); drawGo(); fit(); stat();
 pullWorks(); flush().then(pull);
 </script>
 </body>
