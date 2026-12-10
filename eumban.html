@@ -158,6 +158,8 @@ a.tb{text-decoration:none;display:inline-block}
 .grid .cap small{display:block;color:var(--faint)}
 .grid > button:hover img,.grid > button:focus-visible img{outline:3px solid var(--accent);outline-offset:2px}
 .picker{border:1.4px dashed var(--accent);border-radius:6px;padding:12px 14px;margin:4px 0 14px;background:#fff}
+.drv{display:inline-block;font-size:11px;line-height:1.5;padding:0 7px;margin-left:6px;border:1px solid var(--line);border-radius:8px;color:var(--soft);vertical-align:1px;white-space:nowrap}
+.drives .tb small{opacity:.7;margin-left:4px}
 .board li.oart{font-family:"Gowun Batang",serif;font-weight:700;font-size:14px;padding:14px 4px 4px;border-bottom:0}
 .board .bn img{width:34px;height:34px;object-fit:cover;border-radius:3px;display:block}
 .alb .ot{font-family:"Gowun Batang",serif;font-size:24px;margin:0;line-height:1.3}
@@ -992,9 +994,23 @@ function ownPrompt(a){
 수록곡 순서대로, 곡마다 「1. 곡 이름 — 」으로 시작해서 그 곡의 정보(작곡 · 편성 등 확실한 것)와 귀 기울일 점. 수록곡이 확실하지 않으면 확실한 곡만 쓰고 그렇다고 밝혀 달라.`);
   return L.join('\n');
 }
+/* 하드(12/10): 경로의 /Volumes/<이름>/ 에서 읽는다. 미리 정해 둔 이름은 없다 — 넣은 경로에서 그때그때 모은다. 경로가 없거나 /Volumes 밖이면 '' (하드 모름) */
+const driveOf = a => (String(a.path || '').match(/^\/Volumes\/([^/]+)/) || [])[1] || '';
+function drivesList(){
+  const n = new Map(); (S.owned || []).forEach(a => { const d = driveOf(a); n.set(d, (n.get(d) || 0) + 1); });
+  return [...n.entries()].sort((x, y) => (x[0] ? 0 : 1) - (y[0] ? 0 : 1) || x[0].localeCompare(y[0], 'ko'));
+}
+function drivesHTML(){
+  const D = drivesList(); if (!D.length) return '';
+  if (view.oDrive !== null && !D.some(([d]) => d === view.oDrive)) view.oDrive = null;
+  const chip = (k, t, n) => `<button class="tb ${view.oDrive === k ? 'on' : 'quiet'}" data-act="oDrive" data-k="${k === null ? '*' : esc(k)}">${esc(t)}${n != null ? `<small>${n}</small>` : ''}</button>`;
+  return `<div class="row drives" style="margin:0 0 10px">${chip(null, '모두', null)}${D.map(([d, c]) => chip(d, d || '하드 모름', c)).join('')}
+    ${view.oDrive ? `<span style="flex:1"></span><button class="tb quiet" data-act="oDriveRename">「${esc(view.oDrive)}」 이름 바꾸기</button>` : ''}</div>`;
+}
+const driveBadge = a => { const d = driveOf(a); return d ? `<span class="drv">${esc(d)}</span>` : ''; };
 function ownListHTML(){
   const q = view.oq.trim().toLowerCase();
-  const R = (S.owned || []).filter(a => !q || [a.artist, a.title, a.genre, a.note, a.path].join(' ').toLowerCase().includes(q))
+  const R = (S.owned || []).filter(a => (view.oDrive === null || driveOf(a) === view.oDrive) && (!q || [a.artist, a.title, a.genre, a.note, a.path].join(' ').toLowerCase().includes(q)))
     .sort((x, y) => String(x.artist).localeCompare(String(y.artist), 'ko') || String(x.year || '').localeCompare(String(y.year || '')) || String(x.title).localeCompare(String(y.title), 'ko'));
   if (!R.length) return `<p class="empty" style="padding:14px 4px">${(S.owned || []).length ? '맞는 음반이 없습니다.' : '아직 넣은 음반이 없습니다. 「＋ 음반 넣기」로 한 장씩 넣으세요.'}</p>`;
   let last = null;
@@ -1002,7 +1018,7 @@ function ownListHTML(){
     const head = a.artist !== last ? `<li class="oart">${esc(a.artist || '음악가 모름')}</li>` : ''; last = a.artist;
     return head + `<li><button class="brow" data-o-detail="${a.id}">
       <span class="bn">${a.art && a.art.img ? `<img src="${esc(a.art.img.replace('600x600', '100x100'))}" alt="" loading="lazy" onerror="this.remove()">` : ''}</span>
-      <span class="bt"><b>${esc(a.title)}</b><small>${[a.year, a.genre].filter(Boolean).map(esc).join(' · ')}</small></span>
+      <span class="bt"><b>${esc(a.title)}</b><small>${[a.year, a.genre].filter(Boolean).map(esc).join(' · ')}${view.oDrive === null ? driveBadge(a) : ''}</small></span>
       <span class="bd">${a.heard ? fmtDay(a.heard).slice(2) : ''}${a.about ? '<small>설명 있음</small>' : ''}</span></button></li>`;
   }).join('') + `</ol>`;
 }
@@ -1051,7 +1067,7 @@ function ownDetailHTML(a){
   <section class="card alb"><div class="body">
     ${img ? amHTML(a, 'coverlink', '', '', `<img class="cover" src="${esc(img)}" alt="" onerror="this.remove()">`) : ''}
     <h2 class="ot">${esc(a.title)}</h2>
-    <p class="who">${esc(a.artist)}${a.year ? ' · ' + esc(a.year) : ''}${a.genre ? ' · ' + esc(a.genre) : ''}</p>
+    <p class="who">${esc(a.artist)}${a.year ? ' · ' + esc(a.year) : ''}${a.genre ? ' · ' + esc(a.genre) : ''}${driveBadge(a)}</p>
     ${a.label ? `<p class="hint" style="margin:2px 0 0">${esc(a.label)}</p>` : ''}
     <div class="listen">
       ${a.path ? (mac ? `<a class="lk on" href="${esc(folderURL(a.path))}">폴더 열기</a>` : `<button class="lk add" data-act="oCopyPath" data-id="${a.id}">경로 복사</button>`) : ''}
@@ -1095,11 +1111,22 @@ function ownHTML(){
   if (view.oHelp) h += ownHelpHTML();
   if (view.oAdd) h += ownAddHTML();
   h += `<section class="card" style="padding-top:14px">
+    ${drivesHTML()}
     <input type="text" id="oq" value="${esc(view.oq)}" placeholder="찾기: 음악가 · 앨범 · 장르 · 메모" aria-label="가진 음반 찾기">
     <div id="ownList">${ownListHTML()}</div></section>`;
   return h;
 }
 const OWN = {
+  oDrive(A, b){ const k = b.dataset.k; view.oDrive = k === '*' ? null : k; render(); },
+  oDriveRename(){
+    const old = view.oDrive; if (!old) return;
+    const nu = (prompt(`하드 「${old}」의 새 이름을 적어 주세요.\n맥에서 하드 이름을 바꾼 뒤, 그 이름 그대로 적으면 이 하드에 넣어 둔 앨범의 경로를 한꺼번에 고칩니다.`, old) || '').trim().replace(/\//g, '');
+    if (!nu || nu === old) return;
+    const L = (S.owned || []).filter(a => driveOf(a) === old);
+    if (!confirm(`「${old}」 → 「${nu}」\n앨범 ${L.length}장의 경로를 고칠까요?`)) return;
+    L.forEach(a => { a.path = '/Volumes/' + nu + a.path.slice(('/Volumes/' + old).length); touch(a); });
+    view.oDrive = nu; save(); render(); toast(`${L.length}장의 경로를 「${nu}」로 고쳤습니다.`);
+  },
   async oCopyScript(){ await copy(SC_SCRIPT, false, '스크립트를 복사했습니다.'); },
   oHelp(){ view.oHelp = !view.oHelp; render(); },
   oAddOpen(){ view.oAdd = !view.oAdd; render(); if (view.oAdd) $('#oPath').focus(); },
@@ -1303,7 +1330,7 @@ document.addEventListener('input', e => {
   else if (t.id === 'note'){ const f = curField(); const a = f.albums[f.albums.length - 1]; a.note = t.value; touch(a); clearTimeout(save.t); save.t = setTimeout(save, 600); }
 });
 
-function freshView(){ return { tab: 'flow', open: {}, draft: '', wish: '', parsed: null, edit: null, dataOpen: false, newField: false, grid: false, pick: null, pickQ: '', cands: null, pickMsg: '', songsOpen: {}, addLink: null, detail: null, bq: '', blike: '', bpage: 1, mapEdit: null, own: false, oDetail: null, oAdd: false, oEdit: false, oq: '', oAsk: false, oHelp: false }; }
+function freshView(){ return { tab: 'flow', open: {}, draft: '', wish: '', parsed: null, edit: null, dataOpen: false, newField: false, grid: false, pick: null, pickQ: '', cands: null, pickMsg: '', songsOpen: {}, addLink: null, detail: null, bq: '', blike: '', bpage: 1, mapEdit: null, own: false, oDetail: null, oAdd: false, oEdit: false, oq: '', oAsk: false, oHelp: false, oDrive: null }; }
 
 async function copy(text, quiet, msg){
   let ok = false;
