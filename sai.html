@@ -211,37 +211,45 @@ const APPS = { ticket:{ lab:'티켓', file:'ticket.html', key:'일' }, daechul:{
 const PAID = { write:1, bon:1, gae:1, rev:1, lecture:1, etc:1 };
 const appOf = t => { const k = (t && t.kind) || ''; return !t || t.rep ? '' : PAID[k] ? 'ticket' : k === 'read' ? 'daechul' : k === 'free' ? 'note' : ''; };
 const appHref = (app, id) => new URL(APPS[app].file, location.href).href + '#' + enc(APPS[app].key) + '=' + enc(id);
-const doneApp = (t, k) => !!(t && t.done && !t.rep && !t.echo && !t.gam && appOf(t) && t.doneAt && keyOf(new Date(t.doneAt)) === k);   // 그 앱에서 오늘 끝낸 일 — 줄 그은 채 그날 동안
 /* 여기에 나오는 일: 끝내지 않았고, 미결·새 표시·글감 처리하기가 아니고, 태그가 없는 것(읽기는 2026년 12월 3일부터 뺐다 — 대출증).
    루틴(반복 일)은 2026년 12월 3일(작가가 정함)부터 태그와 상관없이 모두, 기본 루틴도 늘 — 오늘 차례인 것과 오늘 이미 끝낸 것(줄 그어 남긴다) */
 function mine(t, k){
   if (!t || t.done || t.echo || t.gam || t.hold || t.fresh) return '';
   if (t.rep) return !isAm(t) && (repDue(t, k) || t.repLast === k) ? 'todo' : '';   // 2026년 12월 7일(작가가 정함): 기본 루틴 여섯은 빼고(마당의 기본 루틴 칸이 맡는다), 다른 반복 일은 할일에 섞는다
-  const a = appOf(t); if (a) return a;                  // 티켓 · 대출증 · 노트의 일(2026년 12월 9일) — 고르기만 한다
+  /* 2026년 12월 11일(작가가 정함): 「오늘」에는 오늘 끝낼 수 있는 일만 — 티켓의 일(쓰기 · 개정 · 강연 · 기타)과 읽기 일(책)은 프로젝트라 나오지 않고,
+     그 아래 매단 하루 분량의 걸음(이름표 없는 일 + pj)이 나온다. 프리(노트)는 20분짜리라 그 자체가 걸음 */
   const kind = t.kind || '';
-  if (kind !== '') return '';
-  return 'todo';
+  return kind === '' || kind === 'free' ? 'todo' : '';
 }
 /* 다른 곳(마당의 사이 칸 · 방점)에서 오늘 끝낸 할일(2026년 12월 7일, 작가가 정함) — 줄 그은 채 그날 동안 남기고, 왼쪽으로 밀면 되살린다.
    마당에서 체크한 일은 거기서 바로 사라지므로 되살리는 곳이 여기다. 루틴은 12월 3일부터 이미 그렇다(repLast) */
-const doneElse = (t, k) => !!(t && t.done && !t.rep && !t.echo && !t.gam && !(t.kind || '') && t.doneAt && keyOf(new Date(t.doneAt)) === k);
+const doneElse = (t, k) => !!(t && t.done && !t.rep && !t.echo && !t.gam && ['', 'free'].includes(t.kind || '') && t.doneAt && keyOf(new Date(t.doneAt)) === k);
+/* 제목을 누르면(2026년 12월 11일): 프리 → 노트의 그 프리, 걸음 → 그 프로젝트의 앱(티켓의 일이면 티켓, 읽기 일이면 대출증의 그 책), 아니면 걸어 둔 링크(Gmail이면 「메일」).
+   마당의 saiGo와 같다 — 바꾸면 함께 */
+function linkOf(t, by){
+  if ((t.kind || '') === 'free') return { href: appHref('note', String(t.id)), lab: '노트' };
+  const p = t.pj && by[t.pj];
+  if (p && !p.rep){ const a = appOf(p); if (a === 'ticket' || a === 'daechul') return { href: appHref(a, String(p.id)), lab: APPS[a].lab }; }
+  const u = t.url && !isAuto(t.url) ? t.url : '';
+  return u ? { href: u, lab: /^https:\/\/mail\.google\.com\//.test(u) ? '메일' : '링크' } : { href: '', lab: '' };
+}
 function hrefOf(t){
   if ((t.kind || '') === 'read'){ const bk = (t.ref && t.ref.id) || bookInTitle(t.text); return new URL('seoga.html', location.href).href + '#' + (bk ? enc('읽기') + '=' + enc(bk) : 'read'); }
   return t.url && !isAuto(t.url) ? t.url : '';
 }
 
 /* ── 목록 만들기: 받아 둔 방점 목록 + 여기서 적은 할일, 그 위에 덧씌움(끝냄·지움) ── */
-const GRP = [['todo', '할 일'], ['ticket', '티켓'], ['daechul', '대출증'], ['note', '노트']];   // 「오늘의 루틴」 묶음은 2026년 12월 7일(작가가 정함)에 없앴다 — 반복 일은 차례인 날 할일 사이에 「반복」을 달고 나온다
+const GRP = [['todo', '할 일']];   // 티켓 · 대출증 · 노트 묶음(12/9)은 2026년 12월 11일에 걷었다 — 프로젝트는 나오지 않고 걸음 · 프리는 할 일에 섞인다   // 「오늘의 루틴」 묶음은 2026년 12월 7일(작가가 정함)에 없앴다 — 반복 일은 차례인 날 할일 사이에 「반복」을 달고 나온다
 function rows(){
   const k = dayKey(), c = S.cache || {}, tasks = Array.isArray(c.tasks) ? c.tasks : [];
-  const out = [], seen = new Set();
+  const out = [], seen = new Set(), by = {};
+  tasks.forEach(t => { by[String(t.id)] = t; });
   tasks.forEach(t => {
     const id = String(t.id); seen.add(id);
-    if (doneElse(t, k)){ out.push({ id, grp: 'todo', text: nm(t.text), href: '', book: false, rep: false, prev: '', ext: true, doneAt: t.doneAt }); return; }
-    if (doneApp(t, k)){ const a = appOf(t); out.push({ id, grp: a, app: a, text: nm(t.text), href: '', book: false, rep: false, prev: '', ext: true, doneAt: t.doneAt }); return; }
+    if (doneElse(t, k)){ out.push({ id, grp: 'todo', text: nm(t.text), href: '', lab: '', rep: false, prev: '', ext: true, doneAt: t.doneAt }); return; }
     const g = mine(t, k); if (!g) return;
-    if (APPS[g]){ out.push({ id, grp: g, app: g, text: nm(t.text), href: appHref(g, id), book: false, rep: false, prev: '' }); return; }
-    out.push({ id, grp: g, text: nm(t.text), href: hrefOf(t), book: (t.kind || '') === 'read', rep: !!t.rep, prev: t.repLast || '' });
+    const ln = linkOf(t, by);
+    out.push({ id, grp: g, text: nm(t.text), href: ln.href, lab: ln.lab, rep: !!t.rep, prev: t.repLast || '' });
   });
   Object.values(S.add).forEach(a => { if (a.todo && !seen.has(a.id)) out.push({ id: a.id, grp: 'todo', text: a.text, href: '', wait: true }); });
   const res = [];
@@ -264,11 +272,10 @@ function draw(){
   L = rows();
   $('#sheet').innerHTML = GRP.map(([g, lab]) => {
     const a = L.filter(t => t.grp === g);
-    if (!a.length && APPS[g]) return '';   // 다른 앱의 묶음은 일이 있을 때만
     return `<h2 class="grp">${lab}</h2><ul>` + (a.length ? a.map(t => `<li class="row${t.on ? ' on' : ''}${t.done ? ' done' : ''}${t.wait ? ' wait' : ''}" data-id="${esc(t.id)}">
       <button class="pick" data-pick aria-pressed="${!!t.on}" aria-label="${esc(t.text)} 고르기" ${t.done ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ring" d="${RING}"/><circle class="dot" cx="12" cy="12" r="4.300"/><path class="tick" d="M6.500 12.500l4 4.200 8-9.700"/></svg></button>
-      ${t.href && !t.done ? `<a class="ttl" href="${esc(t.href)}" data-go${/^https?:/i.test(t.href) ? ' target="_blank" rel="noopener"' : ''}><span>${esc(t.text)}</span>${t.rep ? '<i class="where">반복</i>' : ''}<i class="where">${t.app ? APPS[t.app].lab : t.book ? '서가' : '링크'}</i></a>` : `<div class="ttl"><span>${esc(t.text)}</span>${t.rep ? '<i class="where">반복</i>' : ''}</div>`}
-      ${t.app ? '<span class="del" aria-hidden="true"></span>' : `<button class="del" data-del aria-label="${esc(t.text)} 지우기">×</button>`}</li>`).join('') : `<li class="empty">없음</li>`) + `</ul>`;
+      ${t.href && !t.done ? `<a class="ttl" href="${esc(t.href)}" data-go${/^https?:/i.test(t.href) ? ' target="_blank" rel="noopener"' : ''}><span>${esc(t.text)}</span>${t.rep ? '<i class="where">반복</i>' : ''}${t.lab ? `<i class="where">${esc(t.lab)}</i>` : ''}</a>` : `<div class="ttl"><span>${esc(t.text)}</span>${t.rep ? '<i class="where">반복</i>' : ''}</div>`}
+      <button class="del" data-del aria-label="${esc(t.text)} 지우기">×</button></li>`).join('') : `<li class="empty">없음</li>`) + `</ul>`;
   }).join('') + '<div class="tail"><button type="button" data-act="set">방점과 잇기</button></div>';
   const d = new Date(), n = L.filter(t => !t.done).length;
   $('#day').textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 ${'일월화수목금토'[d.getDay()]}요일`;
@@ -286,7 +293,7 @@ function curRow(){
 function drawNow(){
   const t = curRow(), on = L.filter(x => !x.done && S.hl[x.id]).length;
   $('#now').innerHTML = `<div class="box"><span class="lab">지금 하는 일${on > 1 ? `<i class="more">고른 일 ${on}개 가운데 마지막에 고른 것</i>` : ''}</span>` + (t
-    ? (t.href ? `<a class="ttl" href="${esc(t.href)}"${/^https?:/i.test(t.href) ? ' target="_blank" rel="noopener"' : ''}><span>${esc(t.text)}</span><i class="where">${t.app ? APPS[t.app].lab : t.book ? '서가' : '링크'}</i></a>` : `<div class="ttl"><span>${esc(t.text)}</span></div>`)
+    ? (t.href ? `<a class="ttl" href="${esc(t.href)}"${/^https?:/i.test(t.href) ? ' target="_blank" rel="noopener"' : ''}><span>${esc(t.text)}</span>${t.lab ? `<i class="where">${esc(t.lab)}</i>` : ''}</a>` : `<div class="ttl"><span>${esc(t.text)}</span></div>`)
     : `<div class="none">목록에서 동그라미를 눌러 고르면 여기에 뜹니다</div>`) + `</div>`;
 }
 function stat(){
@@ -314,7 +321,7 @@ async function pull(){
     const j = await r.json(), d = j && j[0] && j[0].data;
     if (!d || !Array.isArray(d.tasks)){ statMsg = '방점에 그 이름의 목록이 없습니다'; return; }
     /* 필요한 것만 남겨 둔다 — 페이지(note)는 싣지 않는다 */
-    S.cache = { at: Date.now(), amOff: Array.isArray(d.amOff) ? d.amOff : [], tasks: d.tasks.map(t => t && ({ id: String(t.id), text: t.text, kind: t.kind || '', url: t.url || '', done: !!t.done, doneAt: t.done && t.doneAt ? t.doneAt : '', echo: !!t.echo, gam: !!t.gam, hold: !!t.hold, fresh: !!t.fresh, rep: t.rep || null, repLast: t.repLast || '', ref: t.ref && t.ref.id ? { id: t.ref.id } : null })).filter(Boolean) };
+    S.cache = { at: Date.now(), amOff: Array.isArray(d.amOff) ? d.amOff : [], tasks: d.tasks.map(t => t && ({ id: String(t.id), text: t.text, kind: t.kind || '', url: t.url || '', done: !!t.done, doneAt: t.done && t.doneAt ? t.doneAt : '', echo: !!t.echo, gam: !!t.gam, hold: !!t.hold, fresh: !!t.fresh, rep: t.rep || null, repLast: t.repLast || '', ref: t.ref && t.ref.id ? { id: t.ref.id } : null, pj: t.pj ? String(t.pj) : '' })).filter(Boolean) };
     statMsg = '';
     tidy(); store();
     if (!typing()) draw(); else stat();
@@ -501,7 +508,6 @@ function endSwipe(){
   if (!sw) return; const { row, dx } = sw; sw = null;
   row.classList.remove('drag'); row.style.transform = '';
   const t = L.find(x => x.id === row.dataset.id); if (!t) return;
-  if (t.app){ if (Math.abs(dx) > 60) toast(`${APPS[t.app].lab}의 일은 ${APPS[t.app].lab}에서 끝냅니다. 제목을 누르면 열립니다`); return; }
   if (dx > 60 && !t.done) finish(t);
   else if (dx < -60 && t.done) revive(t);
 }

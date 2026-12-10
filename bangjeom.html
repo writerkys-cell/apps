@@ -1273,6 +1273,8 @@ function dropOldKeys(){
   (S.pend || []).forEach(p => { if(p && (p.kind === 'bon' || p.kind === 'gae')){ p.kind = 'write'; had = true; } });
   // 2026년 12월 4일(작가가 정함) — 프리는 방점에 나오지 않는다. 남아 있던 점 · 「오늘」 표를 뗀다(다녀올게 · 사이 · 시작이 점 찍은 일을 띄우지 않게)
   S.tasks.forEach(t => { if(t && t.kind === 'free' && !t.done && (t.dot || t.rootDot || t.today)){ delete t.dot; delete t.rootDot; delete t.today; had = true; } });
+  // 2026년 12월 11일(작가가 정함) — 책(읽기 일)은 독립된 프로젝트다. 글 프로젝트에 매달려 있던 읽기 일은 매달기를 풀고 「어느 글을 위한 책」(forPj)으로 옮긴다 — 조사 시간은 그대로 그 글에 잡힌다
+  S.tasks.forEach(t => { if(t && t.kind === 'read' && t.pj){ t.forPj = t.pj; delete t.pj; had = true; } });
   try{ if(linkGeulNames()) had = true; }catch(e){}
   if(S.v !== 4){ S.v = 4; had = true; }
   return had;
@@ -2543,7 +2545,11 @@ const pjOf = t => t && t.pj ? byId(t.pj) : null;
 const kidsOf = (p, all) => p ? S.tasks.filter(x => x.pj === p.id && (all || !x.done)) : [];
 const hasKids = p => !!p && S.tasks.some(x => x.pj === p.id);
 const canProj = x => !!x && !x.done && !x.rep && !x.gam && !deskFree(x) && !x.pj;
-const canHang = t => !!t && !t.rep && !t.gam && !deskFree(t) && !S.tasks.some(x => x.pj === t.id && !x.done);
+const canHang = t => !!t && !t.rep && !t.gam && !deskFree(t) && t.kind !== 'read' && !S.tasks.some(x => x.pj === t.id && !x.done);   // 읽기 일(책)은 매달지 않는다(2026년 12월 11일) — 글과는 forPj로만 잇는다
+/* 「어느 글을 위한 책」(2026년 12월 11일, 작가가 정함): 읽기 일(책 프로젝트)의 forPj = 글 프로젝트(돈 받는 이름표의 일) id. 매달기가 아니라 가리키기만 — 목록은 한 겹 그대로.
+   글의 「조사」 시간 = 그 글을 가리키는 책 + 그 책에 매단 걸음의 대출 시간(대출증의 tid). 그냥 읽는 책은 비워 둔다 */
+const booksFor = p => p ? S.tasks.filter(x => x.kind === 'read' && x.forPj === p.id) : [];
+const forOpts = t => S.tasks.filter(x => x.id !== t.id && !x.done && !x.rep && !x.pj && PAID_K[x.kind]);
 const PAID_K = {write:1, rev:1, lecture:1, etc:1};
 function pjFinish(t){
   const p = pjOf(t); if(!p || t.rep) return;
@@ -2596,30 +2602,53 @@ async function pjTimesPull(){
 function pjTimeText(p){
   if(!p) return '';
   const ids = new Set([p.id, ...kidsOf(p, true).map(x => x.id)]), reads = new Set(kidsOf(p, true).filter(x => x.kind === 'read').map(x => x.id));
+  booksFor(p).forEach(b => { reads.add(b.id); kidsOf(b, true).forEach(x => reads.add(x.id)); });   // 이 글을 위한 책과 그 걸음(12/11)
+  if(p.kind === 'read'){ reads.add(p.id); kidsOf(p, true).forEach(x => reads.add(x.id)); }                            // 책 프로젝트 자신: 걸음으로 빌린 시간도 읽기로
   let w = 0, r = 0;
   Object.values(PJT.T || {}).forEach(x => { if(x && !x.del && ids.has(String(x.tid))) w += +x.used || 0; });
   Object.values(PJT.L || {}).forEach(x => { if(x && !x.del && reads.has(String(x.tid))) r += +x.used || 0; });
   const parts = [p.due ? `~${+p.due.slice(5,7)}/${+p.due.slice(8,10)}` : ''];
   if(w) parts.push('쓰기 ' + minText(w));
-  if(r) parts.push('조사 ' + minText(r));
+  if(r) parts.push((p.kind === 'read' ? '읽기 ' : '조사 ') + minText(r));
   if(w && r) parts.push('모두 ' + minText(w + r));
   return parts.filter(Boolean).join(' · ');
 }
 function pjSheetHtml(t){
   if(!t || t.rep || t.gam || deskFree(t)) return '';
+  return forRowHtml(t) + booksRowHtml(t) + pjSheetCore(t);
+}
+function forRowHtml(t){   // 책 프로젝트: 「어느 글을 위한 책」
+  if(t.kind !== 'read') return '';
+  const opts = forOpts(t), cur = t.forPj ? byId(t.forPj) : null;
+  const o = x => `<option value="${x.id}"${cur && cur.id === x.id ? ' selected' : ''}>${esc(x.text)}</option>`;
+  return `<div class="pjrow"><label for="shForSel">어느 글을 위한 책</label><select id="shForSel"><option value="">그냥 읽는 책</option>${cur && !opts.includes(cur) ? `<option value="${cur.id}" selected>${esc(cur.text)}${cur.done ? ' · 끝냄' : ''}</option>` : ''}${opts.map(o).join('')}</select><span class="hint">${cur ? `읽은 시간이 「${esc(cur.text)}」의 조사 시간으로 합해집니다. ` : ''}하루 분량은 이 책에 매단 걸음으로 — 끝은 서가의 완독</span></div>`;
+}
+function booksRowHtml(t){   // 글 프로젝트: 이 글을 위한 책
+  const bs = booksFor(t); if(!bs.length) return '';
+  return `<div class="pjrow" style="margin-bottom:.4rem"><span>이 글을 위한 책</span>${bs.map(b => `<button type="button" class="more" data-pgo="${b.id}" style="font-size:.85rem">${esc(b.text)}${b.done ? ' · 끝냄' : ''}</button>`).join('')}</div>${hasKids(t) ? '' : `<div class="pjstat" id="pjStat">${esc(pjTimeText(t))}</div>`}`;
+}
+function pjSheetCore(t){
   if(hasKids(t)){
     const kids = kidsOf(t, true), live = kids.filter(x => !x.done), dn = kids.filter(x => x.done);
     const row = x => `<button type="button" class="k${x.done ? ' dn' : ''}" data-pgo="${x.id}"><span class="t">${x.kind && KINDS[x.kind] ? kindTag(x.kind, x) : ''}${esc(x.text)}</span><span class="m">${x.done ? '끝냄' : x.due ? '~' + (+x.due.slice(5,7)) + '/' + (+x.due.slice(8,10)) : ''}</span></button>`;
     return `<div class="pjstat" id="pjStat">${esc(pjTimeText(t))}</div><div class="kids"><h4>매달린 일 ${live.length}</h4>${live.map(row).join('') || '<span class="m" style="font-size:.8rem;color:var(--ink-faint)">남은 일이 없습니다</span>'}${dn.length ? (sheet.kidsOpen ? dn.map(row).join('') + `<button type="button" class="more" data-pkopen>끝낸 일 접기</button>` : `<button type="button" class="more" data-pkopen>끝낸 일 ${dn.length} · 펼치기</button>`) : ''}</div>`;
   }
+  if(t.kind === 'read') return '';                                                   // 책은 매달지 않는다(12/11)
   const opts = S.tasks.filter(x => x.id !== t.id && canProj(x));
   const cur = pjOf(t);
   if(!opts.length && !cur) return '';
   const pros = opts.filter(hasKids), rest = opts.filter(x => !hasKids(x));
   const o = x => `<option value="${x.id}"${cur && cur.id === x.id ? ' selected' : ''}>${esc(x.text)}</option>`;
-  const hint = !cur ? '' : t.kind === 'read' ? `대출증으로 읽은 시간은 「${esc(cur.text)}」의 조사 시간으로 합해집니다` : PAID_K[cur.kind] && !PAID_K[t.kind] ? `티켓은 「${esc(cur.text)}」에서 끊습니다 · 시간이 그 장부에 쌓입니다` : '';
+  const hint = !cur ? '' : cur.kind === 'read' && !t.kind ? `제목을 누르면 대출증이 「${esc(cur.text)}」을 고른 채 열립니다 · 하루 분량을 했으면 「오늘」에서 체크` : PAID_K[cur.kind] && !PAID_K[t.kind] ? `티켓은 「${esc(cur.text)}」에서 끊습니다 · 시간이 그 장부에 쌓입니다` : '';
   return `<div class="pjrow"><label for="shPjSel">프로젝트</label><select id="shPjSel"><option value="">없음</option>${cur && cur.done ? `<option value="${cur.id}" selected>${esc(cur.text)} · 끝냄</option>` : ''}${pros.length ? `<optgroup label="프로젝트">${pros.map(o).join('')}</optgroup>` : ''}${rest.length ? `<optgroup label="다른 일">${rest.map(o).join('')}</optgroup>` : ''}</select>${hint ? `<span class="hint">${hint}</span>` : ''}</div>`;
 }
+document.addEventListener('change', e => {
+  if(!e.target || e.target.id !== 'shForSel' || !sheet) return;
+  const t = byId(sheet.id); if(!t || t.kind !== 'read') return;
+  const v = e.target.value, p = v ? byId(v) : null;
+  if(p){ t.forPj = p.id; toast(`「${p.text}」을 위한 책으로 적었습니다`); } else { delete t.forPj; toast('그냥 읽는 책으로 두었습니다'); }
+  commit();
+});
 document.addEventListener('change', e => {
   if(!e.target || e.target.id !== 'shPjSel' || !sheet) return;
   const t = byId(sheet.id); if(!t) return;
@@ -2902,7 +2931,7 @@ function renderSheet(){
   let pe = $('#shPj');
   if(!pe){ pe = document.createElement('div'); pe.id = 'shPj'; $('#shBody').before(pe); }
   pe.innerHTML = sheet.ro ? '' : pjSheetHtml(d);
-  if(!sheet.ro && hasKids(d)) pjTimesPull();
+  if(!sheet.ro && (hasKids(d) || booksFor(d).length || d.kind === 'read')) pjTimesPull();
   if(!sheetEdit){
     $('#shBody').innerHTML = d.note
       ? `<div class="nt ${sheet.ro ? '' : 'live'}">${fmtNote(d.note)}</div>`
@@ -4097,6 +4126,11 @@ async function pullActs(){
           if(dl) addDated(t, dl); else t.note = appendLine(t.note, v);
           n++;
         }
+      }else if(r.kind === 'bookdone'){
+        // 서가의 완독(2026년 12월 11일, 작가가 정함): text {"b": 서가 책 id} — 그 책을 건 읽기 일(책 프로젝트)을 끝낸다. 매단 걸음은 그대로(남았으면 알림)
+        let o = null; try{ o = JSON.parse(r.text); }catch(e){}
+        const b = o && o.b ? String(o.b) : '';
+        if(b) S.tasks.filter(t => t && !t.done && t.kind === 'read' && t.ref && String(t.ref.id) === b).forEach(t => { finish(t.id, null); n++; });
       }else if(r.kind === 'del'){
         // 사이에서 지운 일(2026년 12월 2일). 끝내지 않은 일만 지운다
         const t = byId(r.target);

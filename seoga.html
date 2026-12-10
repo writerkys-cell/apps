@@ -388,7 +388,7 @@ async function bjFlush(){
     while(q.length){
       const x=q[0];
       const r=await fetch(String(sbCfg.url).replace(/\/+$/,'')+'/rest/v1/bangjeom_act',{method:'POST',headers:{apikey:sbCfg.key,Authorization:'Bearer '+sbCfg.key,'Content-Type':'application/json',Prefer:'return=minimal'},
-        body:JSON.stringify({list:x.list,kind:'add',target:x.target,text:x.text,device:'seoga'})});
+        body:JSON.stringify({list:x.list,kind:x.kind||'add',target:x.target,text:x.text,device:'seoga'})});
       if(!r.ok) break;
       q.shift(); localStorage.setItem(BJOUT,JSON.stringify(q));
     }
@@ -1671,6 +1671,15 @@ function closeOut(b,kind){
   if(!x){ x={id:'pg-'+b.id+'-'+d+'-'+uid(),kind:'page',bookId:b.id,title:b.title,date:d,from:b.page||0,page:b.page||0}; R.reads.push(x); }
   x.end=kind; x.at=now; x.updated=now;
   b.page=0; b.pageAt=''; if(b.reread) delete b.reread; touch(b);
+  if(kind==='done') bjBookDone(b);
+}
+/* 완독을 방점에(2026년 12월 11일, 작가가 정함): 책은 방점에서 독립된 프로젝트(그 책을 건 읽기 일)이고, 끝은 서가의 완독이다.
+   bangjeom_act에 kind 'bookdone', text {"b":책 id} — 방점이 그 책을 건 끝내지 않은 읽기 일을 끝낸다(없으면 아무 일도 없다). 「방점으로」와 같은 줄(seoga.bjOut)로 간다 */
+function bjBookDone(b){
+  let q=[]; try{ q=JSON.parse(localStorage.getItem(BJOUT)||'[]')||[]; }catch(e){ q=[]; }
+  q.push({list:bjList(),kind:'bookdone',target:'bd-'+b.id+'-'+today(),text:JSON.stringify({b:b.id})});
+  try{ localStorage.setItem(BJOUT,JSON.stringify(q)); }catch(e){}
+  bjFlush();
 }
 function dayPages(){ const m=new Map();
   R.reads.forEach(x=>{ if(x.gone||!x.date) return; let d;
