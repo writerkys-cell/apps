@@ -1524,12 +1524,30 @@ window.addEventListener("focus", function(){ pullHaru(false); pullMemo(false); c
 document.addEventListener("visibilitychange", function(){ if(!document.hidden){ pullHaru(false); pullMemo(false); } });
 setInterval(function(){ if(!document.hidden){ pullHaru(false); pullMemo(false); } }, 120000);
 
+/* ---------- 주소로 글감 열기(2026년 12월 10일, 작가가 정함) — 노트의 「다리 시작」이 dari.html#글감=<글감 id>로 연다 ----------
+   그 글감을 400자 화면에 연다. 이 기기에 아직 없으면 한 번 맞춘 뒤에 다시 찾는다. 이미 보낸 글감이면 알리고 인박스를 보인다 */
+function hashId(){ var m = null; try{ m = /(?:^|&)글감=([^&]+)/.exec(decodeURIComponent(String(location.hash || "").replace(/^#/, ""))); }catch(e){} return m ? m[1] : ""; }
+async function takeHash(){
+  var id = hashId(); if(!id) return false;
+  try{ history.replaceState(null, "", location.pathname + location.search); }catch(e){}
+  drainIn();
+  var m = itemById(id);
+  if(!m && sess){ if(!tpOn()) showView("list"); toast("맞추는 중…", 2000); for(var w = 0; w < 40 && sy.busy; w++) await new Promise(function(r){ setTimeout(r, 250); });
+    try{ await syncAll(true); }catch(e){} m = itemById(id); }
+  if(m && !m.sentAt){ tpOpen(id); return true; }
+  showView("list");
+  toast(m ? "이미 보낸 글감입니다" : "이 기기에서 그 글감을 찾지 못했습니다 — 로그인해 맞추면 옵니다", 3600);
+  return true;
+}
+window.addEventListener("hashchange", function(){ takeHash(); });
+
 /* ---------- 시작 — 새 글감이 들어왔거나 고른 글감이 없으면 인박스부터 ---------- */
 if(S.cur && !cur()) S.cur = null;
 winMine(); applyLook();
 var came = drainIn();
 renderHead();
-showView(came || !cur() ? "list" : "tp");
+if(hashId()){ takeHash(); came = 0; }
+else showView(came || !cur() ? "list" : "tp");
 if(came) toast("글감 " + came + "개가 인박스에 들어왔습니다", 2600);
 if(sess) syncAll(true);
 pullHaru(true);
