@@ -158,6 +158,14 @@ a.tb{text-decoration:none;display:inline-block}
 .grid .cap small{display:block;color:var(--faint)}
 .grid > button:hover img,.grid > button:focus-visible img{outline:3px solid var(--accent);outline-offset:2px}
 .picker{border:1.4px dashed var(--accent);border-radius:6px;padding:12px 14px;margin:4px 0 14px;background:#fff}
+.stars{display:flex;flex-wrap:wrap;align-items:center;margin-top:16px}
+.stars .hint{white-space:nowrap}
+.stars .st{all:unset;cursor:pointer;font-size:26px;line-height:1;padding:2px 3px;color:var(--line)}
+.stars .st.on{color:var(--accent)}
+.stl{color:var(--accent);font-size:12px;margin-left:6px;letter-spacing:1px;font-family:system-ui,sans-serif;font-weight:400;white-space:nowrap}
+.studybox{margin-top:16px;padding:10px 14px;border-left:3px solid var(--accent);background:var(--accent-bg);border-radius:4px}
+.studybox .h{margin:0 0 4px;font-size:13px;color:var(--accent)}
+.studybox .sec{font-size:14px;margin:0 0 8px}
 .drv{display:inline-block;font-size:11px;line-height:1.5;padding:0 7px;margin-left:6px;border:1px solid var(--line);border-radius:8px;color:var(--soft);vertical-align:1px;white-space:nowrap}
 .drives .tb small{opacity:.7;margin-left:4px}
 .board li.oart{font-family:"Gowun Batang",serif;font-weight:700;font-size:14px;padding:14px 4px 4px;border-bottom:0}
@@ -641,6 +649,7 @@ function albumHTML(f, a, i, isNow){
   h += `<div class="foot"><span class="date">${fmtDay(a.at)}에 추천받음</span><span class="sp"></span>
       ${a.heard ? `<button class="tb quiet" data-act="reopen" data-id="${a.id}">감상 다시 적기</button>` : ''}
       ${view.pick === a.id ? '' : `<button class="tb quiet" data-act="pickArt" data-id="${a.id}">자켓 ${img ? '바꾸기' : '고르기'}</button>`}
+      ${ownedOf(a) ? `<button class="tb quiet" data-act="oGoOwned" data-id="${a.id}">가진 음반에 있음 ›</button>` : `<button class="tb quiet" data-act="oFromStudy" data-id="${a.id}">가진 음반에 넣기</button>`}
       <button class="tb quiet" data-act="editAlbum" data-id="${a.id}">고치기</button></div>
     </div></section>`;
   return h;
@@ -1007,10 +1016,18 @@ function drivesHTML(){
   return `<div class="row drives" style="margin:0 0 10px">${chip(null, '모두', null)}${D.map(([d, c]) => chip(d, d || '하드 모름', c)).join('')}
     ${view.oDrive ? `<span style="flex:1"></span><button class="tb quiet" data-act="oDriveRename">「${esc(view.oDrive)}」 이름 바꾸기</button>` : ''}</div>`;
 }
+/* 별점(12/10): a.stars 1~5, 없으면 안 매김. 가진 음반에만(공부하는 음반은 좋았다 · 그저 · 낯설었다 그대로) */
+const starsTxt = n => '★'.repeat(n) + '☆'.repeat(5 - n);
+const starOk = a => { const k = view.oStar, n = +a.stars || 0; return k === null || (k === '0' ? !n : k === '5' ? n === 5 : n >= +k); };
+function starFilterHTML(){
+  if (!(S.owned || []).length) return '';
+  const chip = (k, t) => `<button class="tb ${view.oStar === k ? 'on' : 'quiet'}" data-act="oStarF" data-k="${k === null ? '*' : k}">${t}</button>`;
+  return `<div class="row stars-f" style="margin:0 0 10px">${chip(null, '별점 모두')}${chip('5', '★5')}${chip('4', '★4 이상')}${chip('3', '★3 이상')}${chip('0', '안 매김')}</div>`;
+}
 const driveBadge = a => { const d = driveOf(a); return d ? `<span class="drv">${esc(d)}</span>` : ''; };
 function ownListHTML(){
   const q = view.oq.trim().toLowerCase();
-  const R = (S.owned || []).filter(a => (view.oDrive === null || driveOf(a) === view.oDrive) && (!q || [a.artist, a.title, a.genre, a.note, a.path].join(' ').toLowerCase().includes(q)))
+  const R = (S.owned || []).filter(a => (view.oDrive === null || driveOf(a) === view.oDrive) && starOk(a) && (!q || [a.artist, a.title, a.genre, a.note, a.path].join(' ').toLowerCase().includes(q)))
     .sort((x, y) => String(x.artist).localeCompare(String(y.artist), 'ko') || String(x.year || '').localeCompare(String(y.year || '')) || String(x.title).localeCompare(String(y.title), 'ko'));
   if (!R.length) return `<p class="empty" style="padding:14px 4px">${(S.owned || []).length ? '맞는 음반이 없습니다.' : '아직 넣은 음반이 없습니다. 「＋ 음반 넣기」로 한 장씩 넣으세요.'}</p>`;
   let last = null;
@@ -1018,7 +1035,7 @@ function ownListHTML(){
     const head = a.artist !== last ? `<li class="oart">${esc(a.artist || '음악가 모름')}</li>` : ''; last = a.artist;
     return head + `<li><button class="brow" data-o-detail="${a.id}">
       <span class="bn">${a.art && a.art.img ? `<img src="${esc(a.art.img.replace('600x600', '100x100'))}" alt="" loading="lazy" onerror="this.remove()">` : ''}</span>
-      <span class="bt"><b>${esc(a.title)}</b><small>${[a.year, a.genre].filter(Boolean).map(esc).join(' · ')}${view.oDrive === null ? driveBadge(a) : ''}</small></span>
+      <span class="bt"><b>${esc(a.title)}${a.stars ? `<span class="stl">${'★'.repeat(a.stars)}</span>` : ''}</b><small>${[a.year, a.genre].filter(Boolean).map(esc).join(' · ')}${view.oDrive === null ? driveBadge(a) : ''}</small></span>
       <span class="bd">${a.heard ? fmtDay(a.heard).slice(2) : ''}${a.about ? '<small>설명 있음</small>' : ''}</span></button></li>`;
   }).join('') + `</ol>`;
 }
@@ -1073,7 +1090,8 @@ function ownDetailHTML(a){
       ${a.path ? (mac ? `<a class="lk on" href="${esc(folderURL(a.path))}">폴더 열기</a>` : `<button class="lk add" data-act="oCopyPath" data-id="${a.id}">경로 복사</button>`) : ''}
       ${amHTML(a, 'lk on', '애플 뮤직', '애플 뮤직에서 찾기')}
     </div>
-    ${a.path ? `<p class="hint opath">${esc(a.path)}</p>` : ''}
+    ${a.path ? `<p class="hint opath">${esc(a.path)}</p>` : `<p class="hint opath">외장하드 경로가 없습니다 — 「고치기」에서 붙여 넣으면 「폴더 열기」가 생깁니다.</p>`}
+    ${studyBoxHTML(a)}
     ${view.pick === a.id ? pickerHTML(a) : ''}
     ${songsHTML(a, true)}`;
   if (ab && !view.oAsk){
@@ -1086,7 +1104,9 @@ function ownDetailHTML(a){
       <textarea id="oAns" class="big" placeholder="[음반 소개] [음악가] [곡마다 들을 점] 머리로 나눠 읽습니다.">${esc(view.oDraft || '')}</textarea>
       <div class="row"><button class="tb main" data-act="oReadAns" data-id="${a.id}">④ 저장</button>${ab ? `<button class="tb quiet" data-act="oAskClose">닫기</button>` : ''}</div></div>`;
   }
-  h += `<div class="mine"><p class="h">내 메모</p>
+  h += `<div class="stars" role="group" aria-label="별점">${[1,2,3,4,5].map(n => `<button class="st ${n <= (+a.stars || 0) ? 'on' : ''}" data-act="oStar" data-id="${a.id}" data-k="${n}" aria-label="별 ${n}개">${n <= (+a.stars || 0) ? '★' : '☆'}</button>`).join('')}
+      <span class="hint" style="margin:0 0 0 8px">${a.stars ? `별 ${a.stars}개 · 다시 누르면 지움` : '별점 매기기'}</span></div>
+  <div class="mine"><p class="h">내 메모</p>
       <textarea id="oNote" class="big" placeholder="들으면서 적어 두고 싶은 것.">${esc(a.note || '')}</textarea>
       <div class="row"><button class="tb ${a.heard ? 'on' : 'main'}" data-act="oHeard" data-id="${a.id}">${a.heard ? `${fmtDay(a.heard)}에 들음 ✓` : '다 들었다'}</button></div></div>`;
   if (view.oEdit) h += `<div class="ask"><h3>고치기</h3>
@@ -1112,11 +1132,39 @@ function ownHTML(){
   if (view.oAdd) h += ownAddHTML();
   h += `<section class="card" style="padding-top:14px">
     ${drivesHTML()}
+    ${starFilterHTML()}
     <input type="text" id="oq" value="${esc(view.oq)}" placeholder="찾기: 음악가 · 앨범 · 장르 · 메모" aria-label="가진 음반 찾기">
     <div id="ownList">${ownListHTML()}</div></section>`;
   return h;
 }
+/* 공부하던 음반을 가진 음반으로(12/10): 음악가 · 제목 · 연도 · 표지 · 수록곡 · 링크만 옮긴다. 소개 · 감상은 옮기지 않고 from 으로 이어 본다 */
+const ownedOf = a => (S.owned || []).find(o => o.from && o.from.a === a.id) || null;
+function studyOf(o){ if (!o.from) return null; const f = S.fields.find(x => x.id === o.from.f); const k = f ? f.albums.findIndex(x => x.id === o.from.a) : -1; return k < 0 ? null : { f, a: f.albums[k], k }; }
+function studyBoxHTML(o){
+  const st = studyOf(o); if (!st) return '';
+  const { f, a, k } = st;
+  return `<div class="studybox"><p class="h">공부한 음반 — 「${esc(f.name)}」 ${k + 1}번째${a.heard ? ` · ${fmtDay(a.heard)}에 들음` : ''}${a.like ? ` · ${esc(likeWord(a.like))}` : ''}</p>
+    ${a.note ? `<p class="sec">${esc(a.note.length > 160 ? a.note.slice(0, 160) + '…' : a.note)}</p>` : ''}
+    <button class="tb quiet" data-act="oGoStudy" data-id="${o.id}">공부 기록 보기 ›</button></div>`;
+}
 const OWN = {
+  oFromStudy(a){
+    if (!a || ownedOf(a)) return;
+    const f = S.fields.find(x => x.albums.includes(a));
+    const year = (a.art && a.art.year) || (String(a.year || '').match(/\d{4}/) || [''])[0];
+    const o = touch({ id: uid(), c: Date.now(), artist: (a.art && a.art.artist) || String(a.artist || '').split(/\s*[·,(（]/)[0].trim(),   // 공부 쪽 음악가 칸은 연주자 목록이 길어 애플의 이름을 먼저 title: a.title, year, path: '', at: today(), note: '', heard: '',
+      from: { f: f ? f.id : '', a: a.id } });
+    if (a.art) o.art = { ...a.art };
+    if (a.songs && a.songs.length) o.songs = a.songs.map(x => ({ ...x }));
+    if (a.sp) o.sp = { ...a.sp };
+    (S.owned = S.owned || []).push(o); save(); render();
+    toast('가진 음반에 넣었습니다. 외장하드 경로는 가진 음반의 「고치기」에서 붙여 넣으세요.');
+    if (cidOf(o)) fetchSongs(o);   // 애플 판이면 수록곡을 다시 받으며 장르 · 음반사도 채운다
+  },
+  oGoOwned(a){ const o = ownedOf(a); if (!o) return; view = freshView(); view.own = true; view.oDetail = o.id; render(); scrollTo(0, 0); },
+  oGoStudy(o){ const st = studyOf(o); if (!st) return; S.cur = st.f.id; view = freshView(); view.tab = 'albums'; view.detail = st.a.id; save(); render(); scrollTo(0, $('#tabs').offsetTop - 10); },
+  oStar(a, b){ const n = +b.dataset.k; a.stars = (+a.stars || 0) === n ? 0 : n; if (!a.stars) delete a.stars; touch(a); save(); render(); },
+  oStarF(A, b){ const k = b.dataset.k; view.oStar = k === '*' ? null : k; render(); },
   oDrive(A, b){ const k = b.dataset.k; view.oDrive = k === '*' ? null : k; render(); },
   oDriveRename(){
     const old = view.oDrive; if (!old) return;
@@ -1330,7 +1378,7 @@ document.addEventListener('input', e => {
   else if (t.id === 'note'){ const f = curField(); const a = f.albums[f.albums.length - 1]; a.note = t.value; touch(a); clearTimeout(save.t); save.t = setTimeout(save, 600); }
 });
 
-function freshView(){ return { tab: 'flow', open: {}, draft: '', wish: '', parsed: null, edit: null, dataOpen: false, newField: false, grid: false, pick: null, pickQ: '', cands: null, pickMsg: '', songsOpen: {}, addLink: null, detail: null, bq: '', blike: '', bpage: 1, mapEdit: null, own: false, oDetail: null, oAdd: false, oEdit: false, oq: '', oAsk: false, oHelp: false, oDrive: null }; }
+function freshView(){ return { tab: 'flow', open: {}, draft: '', wish: '', parsed: null, edit: null, dataOpen: false, newField: false, grid: false, pick: null, pickQ: '', cands: null, pickMsg: '', songsOpen: {}, addLink: null, detail: null, bq: '', blike: '', bpage: 1, mapEdit: null, own: false, oDetail: null, oAdd: false, oEdit: false, oq: '', oAsk: false, oHelp: false, oDrive: null, oStar: null }; }
 
 async function copy(text, quiet, msg){
   let ok = false;
