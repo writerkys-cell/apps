@@ -245,6 +245,14 @@ dialog.pgd::backdrop{background:rgba(37,34,29,.45)}
 .brf .steps .all{margin:2px 0 0}
 .brf .steps .ml{font-size:12.5px;color:var(--soft);white-space:nowrap;margin-left:4px}
 .brf .steps li > button{margin-left:4px}
+/* 아침 말의 「반복 일」(2026-12-11): 밀린 것은 위에 진하게, 차례를 지키는 것은 흐리게 */
+.brf .reps ul{margin:0;padding:0;list-style:none}
+.brf .reps li{margin:0 0 5px;font-size:14.5px;line-height:1.55;word-break:keep-all;overflow-wrap:anywhere}
+.brf .reps li .cy,.brf .reps li .ls{font-size:12.5px;color:var(--soft);white-space:nowrap}
+.brf .reps li .late{font-size:12.5px;color:#9b3b32;white-space:nowrap}
+.brf .reps li.ok{color:var(--soft)}
+.brf .reps li.ok b{font-weight:400}
+.brf .reps .hint{font-size:12.5px;color:var(--soft);margin:0 0 6px}
 .sai li.on .tt{text-decoration:line-through;text-decoration-color:#1d2a47;color:#8b9099}
 .sai li.on + li:not(.on),.sai li:not(.on) + li.on{border-top:1px dashed #b9c4d2;margin-top:4px;padding-top:4px}   /* 남은 일과 한 일 사이 */
 .sai .ms{margin:4px 0 0;font-family:"Nanum Pen Script",cursive;font-size:19px;line-height:1.2;color:#6f7885;min-height:1em}
@@ -609,6 +617,8 @@ button:focus-visible,.keybtn:focus-visible{outline:3px solid #2a4a86;outline-off
   <p class="old" id="brfOld" hidden></p>
   <div class="bd" id="brfLead"></div>
   <div class="steps" id="brfSteps" hidden></div>
+  <div class="bd" id="brfPre"></div>
+  <div class="steps reps" id="brfReps" hidden></div>
   <div class="bd" id="brfBody"></div>
   <div class="asks" id="brfAsks" hidden><h3>클로드가 묻는 것</h3><ul id="brfAskList" style="padding:0;margin:0"></ul></div>
   <div class="acts"><button type="button" data-brf="close">닫기</button></div>
@@ -881,7 +891,7 @@ $('#haruIn').addEventListener('keydown', e => {
    나오는 일은 사이의 mine과 같게: 끝내지 않았고, 미결 · 새 표시 · 글감 처리하기가 아니고, 태그가 없거나 오늘 차례인 반복 일(기본 루틴 여섯은 빼고) */
 const SAI_KEY = 'madang.sai';
 const objOr = v => v && typeof v === 'object' ? v : {};
-let SAIS = (() => { const o = lsJson(SAI_KEY) || {}; return { off: objOr(o.off), on: objOr(o.on), mark: objOr(o.mark), prev: objOr(o.prev), urg: objOr(o.urg) }; })();   // urg — 방점 칸의 「오늘」로 넣은 급한 일 {id:{t, at, day}}(2026년 12월 11일)
+let SAIS = (() => { const o = lsJson(SAI_KEY) || {}; return { off: objOr(o.off), on: objOr(o.on), mark: objOr(o.mark), prev: objOr(o.prev), urg: objOr(o.urg), rday: objOr(o.rday) }; })();   // rday — 아침 말의 「반복 일」에서 그날 하루만 넣은 반복 일 {id:{day, at}}(2026년 12월 11일)   // urg — 방점 칸의 「오늘」로 넣은 급한 일 {id:{t, at, day}}(2026년 12월 11일)
 /* 2026년 12월 7일 (작가가 정함 — 같은 날 다시): 체크한 일은 줄 그은 채 그날 동안 남는다(아래로). 다시 누르면 되살린다.
    SAIS.on = 되살리며 다시 고른 일 {id: 때}(표 sai의 hl로 올린다), SAIS.mark = 방점이 받기 전까지의 덧씌움 {id:{on, day, at}}, SAIS.prev = 반복 일을 끝내기 전의 repLast {id:{day, p}}(그날 동안 — 풀 때 돌려준다) — 기본 루틴 칸의 AMS.mark와 같은 법 */
 let SAIV = { doc: null, at: 0, none: false }, saiBusy = false;
@@ -919,6 +929,7 @@ function saiRows(){
   const { T } = amTasks(); if (!T) return null;
   const today = keyOf(new Date()), hl = saiPicks().hl, open = [], done = [];
   Object.keys(SAIS.prev).forEach(id => { if (SAIS.prev[id].day !== today){ delete SAIS.prev[id]; lsSet(SAI_KEY, SAIS); } });
+  briefRepExpire(hl, today);
   T.forEach(t => {
     if (!t || t.echo || t.gam || t.hold || t.fresh) return;
     /* 2026년 12월 11일(작가가 정함): 오늘 끝낼 수 있는 일만 — 티켓의 일과 읽기 일(책)은 프로젝트라 올리지 않고, 그 아래 하루 분량의 걸음이 올라온다. 프리(노트)는 20분짜리라 그 자체가 걸음 */
@@ -928,7 +939,7 @@ function saiRows(){
     let m = SAIS.mark[id]; if (m && (m.day !== today || m.on === theirs)){ delete SAIS.mark[id]; m = null; lsSet(SAI_KEY, SAIS); }   // 방점이 받았거나 날이 지났다
     const isDone = m ? m.on : theirs;
     if (isDone) done.push({ t, at: m ? m.at : (t.doneAt ? Date.parse(t.doneAt) : 0) });
-    else if (hl[id] && (m || (t.rep ? saiRepDue(t, today) : !t.done))) open.push({ t });
+    else if (hl[id] && (m || (t.rep ? saiRepDue(t, today) || briefRepToday(id) : !t.done))) open.push({ t });   // 아침 말에서 넣은 반복 일은 차례가 아닌 날(밀린 요일 일)에도 그날은 올라온다
   });
   done.sort((a, b) => a.at - b.at);                                                  // 한 일은 아래에, 한 차례대로
   const ord = briefOrder();                                                          // 아침 말에서 넣은 걸음은 맨 위에, 아침 말의 차례로(2026년 12월 10일)
@@ -1616,7 +1627,10 @@ function briefFill(){
   { const tx = String(BRIEF.text || '').replace(/\r/g, '').trim(), k = tx.indexOf('\n\n'), first = k < 0 ? tx : tx.slice(0, k);
     const lead = /^(#|\s*[-*]\s|\s*\d+\.\s)/.test(first) ? '' : first;   // 첫 문단(날짜와 그날 일정)은 걸음보다 위에
     $('#brfLead').innerHTML = lead ? briefMd(lead) : '';
-    $('#brfBody').innerHTML = briefMd(lead ? tx.slice(first.length) : tx); }
+    const rest = lead ? tx.slice(first.length) : tx, h = rest.search(/(^|\n)#{1,3}\s/);   // 반복 일 칸은 첫 「## 」 절 바로 위에(2026년 12월 11일)
+    $('#brfPre').innerHTML = h > 0 ? briefMd(rest.slice(0, h)) : '';
+    $('#brfBody').innerHTML = briefMd(h > 0 ? rest.slice(h) : rest); }
+  briefRepsFill();
   const steps = Array.isArray(BRIEF.steps) ? BRIEF.steps.filter(x => x && x.title) : [];
   $('#brfSteps').hidden = !steps.length;
   if (steps.length){
@@ -1684,6 +1698,51 @@ function tkLink(t){
   const { T } = amTasks(), p = T && T.find(x => String(x.id) === String(t.pj));
   return p && SAI_PAID[p.kind || ''] ? `<a class="tkl" href="ticket.html#일=${encodeURIComponent(String(p.id))}" data-app="ticket" title="누르면 티켓이 열리고 「${esc(String(p.text || '').trim())}」 장부로 시간을 잽니다">티켓</a>` : '';
 }
+/* 아침 말의 「반복 일」(2026년 12월 11일, 작가가 정함 — 「늘 하는 일」 대신) — BRIEF.reps = [{ id: 방점 반복 일 id, title, cycle, last, ago, missed, late, never, from_app, done_14d }]
+   예약 작업의 gather.py가 세고 post.py가 그대로 싣는다(기본 루틴 일곱은 빠져 있다). 마지막으로 한 날은 그 뒤 방점에서 끝낸 날(repLast)로 고쳐 보인다.
+   「넣기」: 그날 하루만 오늘 칸에 — 「오늘」에서 고른 일로 표시(SAIS.on → 표 sai의 hl)하고 SAIS.rday에 그날을 적는다. 다음 날 마당이 고른 것을 푼다(SAIS.off).
+   그 사이에 「오늘」 앱에서 다시 고르면(고른 시각이 더 늦으면) 풀지 않는다. 이미 「오늘」에서 늘 고르고 있는 반복 일은 「고른 일」로 두고 단추가 없다 */
+function briefRepToday(id){ const r = SAIS.rday[id]; return !!(r && r.day === keyOf(new Date())); }   // 함수 선언 — drawSai가 이 줄보다 먼저 불릴 수 있다
+function briefRepExpire(hl, today){
+  let ch = false;
+  Object.keys(SAIS.rday).forEach(id => {
+    const r = SAIS.rday[id]; if (!r || r.day === today) return;
+    if ((+hl[id] || 0) && (+hl[id] || 0) <= (+r.at || 0) + 1000){ SAIS.off[id] = Date.now(); delete SAIS.on[id]; }   // 그 뒤에 다시 고른 것이 아니면 푼다
+    delete SAIS.rday[id]; ch = true;
+  });
+  if (ch){ lsSet(SAI_KEY, SAIS); setTimeout(() => saiSync(true), 0); }
+}
+function mdShort(k){ const [, m, d] = String(k || '').split('-').map(Number); return m ? `${m}/${d}` : ''; }
+function briefRepsFill(){
+  const box = $('#brfReps'), reps = BRIEF && Array.isArray(BRIEF.reps) ? BRIEF.reps.filter(x => x && x.id && x.title) : [];
+  box.hidden = !reps.length; if (!reps.length){ box.innerHTML = ''; return; }
+  const { T } = amTasks(), today = keyOf(new Date()), isToday = BRIEF.day === today, hl = saiPicks().hl;
+  const rows = reps.map(x => {
+    const t = T && T.find(y => String(y.id) === String(x.id));
+    if (T && (!t || t.done || !t.rep)) return null;                                     // 방점에서 지웠거나 반복을 껐다
+    const doneToday = !!(t && t.repLast === today) || (SAIS.mark[x.id] && SAIS.mark[x.id].day === today && SAIS.mark[x.id].on);
+    const mine = briefRepToday(x.id), picked = !!hl[x.id] && !mine;
+    let late = !!x.late, lab = '';
+    const last = t && t.repLast && t.repLast < today && t.repLast > (x.last || '') ? t.repLast : (x.last || '');
+    if (last !== (x.last || '') || doneToday) late = false;                             // 아침 말이 쓴 뒤에 끝냈다
+    if (late) lab = x.never ? '아직 한 번도 안 함' : /일마다$/.test(x.cycle || '') ? `주기를 ${x.missed}일 넘김` : `${x.missed}번 밀림`;
+    const ls = doneToday ? '오늘 함' : last ? `마지막 ${mdShort(last)}${x.from_app && last === x.last ? `(${x.from_app} 기록)` : ''}` : '';
+    const btn = !isToday ? '' : doneToday ? '' : picked ? '<button type="button" disabled title="「오늘」에서 늘 고르고 있는 반복 일입니다">고른 일</button>'
+      : `<button type="button" data-brrep="${esc(String(x.id))}"${mine ? ' disabled' : ''}>${mine ? '넣음' : '넣기'}</button>`;
+    return { late, html: `<li class="${late ? 'lt' : 'ok'}"><b>${esc(x.title)}</b> <span class="cy">· ${esc(x.cycle || '')}</span>${ls ? ` <span class="ls">· ${esc(ls)}</span>` : ''}${lab ? ` <span class="late">${esc(lab)}</span>` : ''}${btn ? ' ' + btn : ''}</li>` };
+  }).filter(Boolean);
+  rows.sort((a, b) => (b.late ? 1 : 0) - (a.late ? 1 : 0));                             // 밀린 것이 위(아침 말의 차례는 그대로)
+  box.hidden = !rows.length;
+  box.innerHTML = `<h3>반복 일</h3>${isToday && rows.some(r => r.late) ? '<p class="hint">넣으면 오늘 하루만 오늘 칸에 올라갑니다.</p>' : ''}<ul>${rows.map(r => r.html).join('')}</ul>`;
+}
+function briefRepAdd(id){
+  if (!id || briefRepToday(id)) return;
+  const now = Date.now();
+  SAIS.on[id] = now; delete SAIS.off[id]; SAIS.rday[id] = { day: keyOf(new Date()), at: now };
+  lsSet(SAI_KEY, SAIS);
+  briefFill(); drawSai(); saiSync(true);
+  toast('오늘 하루 오늘 칸에 올렸습니다');
+}
 function briefOpen(){
   if (!BRIEF) return;
   briefFill(); $('#brf').showModal(); $('#brf').scrollTop = 0; BRIEF_Y = 0;
@@ -1696,6 +1755,8 @@ $('#brf').addEventListener('click', e => {
   if (pg){ const y = $('#brf').scrollTop; $('#brf').close(); pgBack = true; pgOpen(pg.dataset.brfpg); if (!$('#pgd').open){ pgBack = false; $('#brf').showModal(); } BRIEF_Y = y; return; }
   const st = e.target.closest('[data-brstep]');
   if (st){ briefAdd([+st.dataset.brstep]); return; }
+  const rp = e.target.closest('[data-brrep]');
+  if (rp){ briefRepAdd(rp.dataset.brrep); return; }
   if (e.target.closest('[data-brall]')){ briefAdd((BRIEF.steps || []).map((x, i) => i)); return; }
 });
 function refresh(){ briefSync(); pullMan(); drawFlow(); drawDay(); drawCounts(); drawAm(); drawSai(); drawWarn(); pullCalView(); memoSync(); pullBang(); saiSync(); amFlush(); }
