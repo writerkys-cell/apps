@@ -676,7 +676,7 @@ function ledger(name, kind){
     ${tk}
     ${extra}
     <div class="sep"></div>
-    <div class="acts">${name == null ? '' : `<button class="btn ghost sm" data-act="free" title="켜면 정산과 1시간 값 견주기에서 빠지고 시간만 쌓입니다">${w.free ? '돈 받는 글로 되돌린다' : '돈 받지 않는 글로 표시한다'}</button>`}${name == null ? '' : `<button class="btn ghost sm" data-act="fin">${w.fin ? '완성 표시를 지운다' : '완성으로 표시한다'}</button>`}<button class="btn sm" data-act="shut">닫는다</button></div>
+    <div class="acts">${name == null ? '' : `<button class="btn ghost sm" data-act="free" title="켜면 정산과 1시간 값 견주기에서 빠지고 시간만 쌓입니다">${w.free ? '돈 받는 글로 되돌린다' : '돈 받지 않는 글로 표시한다'}</button>`}${name == null ? '' : `<button class="btn ghost sm" data-act="fin">${w.fin ? '완성 표시를 지운다' : '완성으로 표시한다'}</button>`}${name != null && (w.kind === 'lecture' || w.kind === 'etc') ? `<button class="btn ghost sm" data-act="regrp" title="강연과 기타(종류) 사이에서 이 장부의 갈래를 바꿉니다">갈래 바꾸기</button>` : ''}<button class="btn sm" data-act="shut">닫는다</button></div>
   </div>`;
   if (!$('#led').open) $('#led').showModal();
 }
@@ -821,6 +821,26 @@ function askGenre(name, list, then, kind){
     <button class="quit" data-act="askshut">그만둔다</button>`;
   $('#ask').showModal();
 }
+/* 갈래 바꾸기(2026년 12월 11일, 작가가 정함): 잘못 고른 할일 장부의 갈래를 강연 ↔ 기타(종류)로 바꾼다.
+   장부의 kind · genre만 바꾸면 견주기 · 예상 · 1시간 값이 새 갈래로 셈해진다(groupOf는 장부만 본다). 표는 그대로.
+   개정은 장부 이름이 달라서(「… 개정판」) 넣지 않는다. 글쓰기의 종류는 바꾸지 않는다(12월 2일에 정함) */
+function askRegroup(name){
+  const w = S.W[name] || {}, cur = w.kind === 'etc' ? 'etc:' + nm(w.genre) : w.kind;
+  const opts = [['lecture', TODO.lecture]].concat(etcList().map(g => ['etc:' + g, TODO.etc + ' · ' + g]));
+  askName = name;
+  $('#ask').innerHTML = `<h2 id="askT">「${esc(name)}」의 갈래</h2><p>지금은 ${esc(groupOf(name) || '종류 없음')}입니다. 바꾸면 1시간 값 견주기와 예상 금액이 새 갈래로 셈해집니다. 끊은 표는 그대로입니다. 기타의 종류는 설정 탭에서 늘립니다.</p>
+    <div class="keys">${opts.map(([k, l]) => `<button class="key" data-act="regrpto" data-v="${esc(k)}"${k === cur ? ' disabled' : ''}>${esc(l)}</button>`).join('')}</div>
+    <button class="quit" data-act="askshut">그만둔다</button>`;
+  $('#ask').showModal();
+}
+function regroup(name, v){
+  const w = S.W[name]; if (!name || !w || (w.kind !== 'lecture' && w.kind !== 'etc')) return;
+  const etc = v.startsWith('etc:'), g = etc ? v.slice(4) : '';
+  if (etc ? !etcList().includes(g) : v !== 'lecture') return;
+  setW(name, { kind: etc ? 'etc' : 'lecture', genre: g });
+  ledKind = etc ? 'etc' : 'lecture'; ledger(name); book(); draw();
+  toast(`「${name}」을 ${etc ? TODO.etc + ' · ' + g : TODO.lecture}(으)로 바꿨습니다`);
+}
 /* 종류가 있어야 하는 일(글쓰기, 기타)인데 아직 없으면 묻고, 고르면 then을 한다. 물었으면 참 */
 function needGenre(x, then){
   if ((x.kind !== 'write' && x.kind !== 'etc') || nm((S.W[x.key] || {}).genre)) return false;
@@ -905,6 +925,8 @@ document.addEventListener('click', e => {
   else if (a === 'timedel'){ const t = S.T[v]; if (!t || !t.manual || !confirm(`${dayY(t.at)}에 더한 ${dur(t.used)}을 지웁니다.`)) return;
     S.T[v] = Object.assign({}, t, { del: true, fat: Date.now() }); save(); ledger(ledName); }   // 지운 표시만 남긴다 — 다른 기기에서 되살아나지 않게
   else if (a === 'askshut'){ $('#ask').close(); }
+  else if (a === 'regrp') askRegroup(ledName);
+  else if (a === 'regrpto'){ const n = askName; $('#ask').close(); regroup(n, v); }
   else if (a === 'free'){ const on = !isFree(ledName); setW(ledName, Object.assign({ free: on }, ledPatch())); ledger(ledName); book(); toast(on ? '돈 받지 않는 글로 표시했습니다. 정산과 견주기에서 빠지고 시간만 쌓입니다.' : '돈 받는 글로 되돌렸습니다.'); }
   else if (a === 'fin'){ const m = finToggle(ledName); ledger(ledName); toast(m); }   // 장부를 다시 그린 뒤에 알린다(다시 그리면 창 안의 알림이 지워진다)
   else if (a === 'copysql'){ try{ navigator.clipboard.writeText($('#sql').textContent).then(() => toast('SQL을 복사했습니다.')); }catch(err){ toast('복사하지 못했습니다. 글을 골라 복사해 주세요.'); } }
