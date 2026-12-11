@@ -988,8 +988,8 @@ function addDated(t, dl){
   let after = -1, first = -1;
   lines.forEach((l, i) => { const m = l.trim().match(LOG_RE); if(!m) return; if(first < 0) first = i; if(logKey(m[1]) <= key) after = i; });
   let pos = after >= 0 ? after + 1 : first >= 0 ? first : lines.length;
-  if(after >= 0) while(pos < lines.length && isSub(lines[pos])) pos++;   // 「끝냄」 덩어리 아래 줄은 건너뛴다
-  lines.splice(pos, 0, `— ${at} · ${dl.text}`);
+  if(after >= 0) while(pos < lines.length && (isSub(lines[pos]) || (lines[pos].trim() && !LOG_RE.test(lines[pos].trim())))) pos++;   // 「끝냄」 덩어리 아래 줄과, 한 번에 적은 기록의 이어진 줄(2026년 12월 11일)은 건너뛴다
+  lines.splice(pos, 0, `— ${at} · ${dl.text}`, ...(Array.isArray(dl.more) ? dl.more : []));   // more: 한 번에 적은 다음 줄들 — 같은 때의 기록 아래에 그대로(2026년 12월 11일)
   t.note = lines.join('\n');
   return true;
 }
@@ -2696,6 +2696,7 @@ function renderList(){
     : '';
   const liveL = live.filter(t => !deskFree(t));
   $('#listhead').innerHTML = liveL.length ? lfHead(liveL, info.replace(/^.*?· 반복 \d+( · )?/, '')) : '';
+  { const k = LF.startsWith('k:') ? LF.slice(2) : '', ti = $('#taskIn'); if(ti) ti.placeholder = k === 'rep' ? '할 일을 적습니다 — 매일 반복하는 일로 들어갑니다' : KINDS[k] ? `할 일을 적습니다 — 「${KINDS[k]}」 이름표가 붙습니다` : '할 일을 적습니다'; }   // 걸러 둔 이름표가 새 일에 붙는다(2026년 12월 11일)
   const act = S.pick ? S.pick.id : null;
   if(editOpen && !S.tasks.some(t => t.id === editOpen && !t.done)) editOpen = null;
   if(cont && cont.at === 'list' && !S.tasks.some(t => t.id === cont.id && !t.done)) cont = null;
@@ -3642,9 +3643,13 @@ function addFrom(v, due, fromList){
     setRep(false); $('#taskRepBox').innerHTML = '';
     return;
   }
-  const kind = pickKind, today = pickToday; resetPicks();
+  /* 목록을 이름표로 거르고 있으면(2026년 12월 11일, 작가가 정함) 새 일에 그 이름표가 붙는다 — 입력칸에서 종류를 따로 골랐으면 그것이 먼저.
+     「반복」으로 걸렀으면 매일 반복하는 일로(주기는 「수정」에서), 「할일」로 걸렀으면 이름표 없이 */
+  const lfk = fromList && LF.startsWith('k:') ? LF.slice(2) : '';
+  if(lfk === 'rep' && !pickKind && !pickToday){ if(addRep(v, {block:blockOf(), type:'daily'})) toast('매일 반복하는 일로 넣었습니다'); resetPicks(); return; }
+  const kind = pickKind || (lfk && KINDS[lfk] ? lfk : ''), today = pickToday; resetPicks();
   if(today){ if(addToday(v, kind, due)) toast('오늘 할 일에 넣었습니다'); return; }
-  if(addTask(v, kind, due)) toast('목록 맨 위에 넣었습니다');
+  if(addTask(v, kind, due)) toast(lfk && KINDS[lfk] && kind === lfk ? `「${KINDS[lfk]}」 이름표를 붙여 목록 맨 위에 넣었습니다` : '목록 맨 위에 넣었습니다');
 }
 const takeTask = wireEnter($('#taskIn'), v => { addFrom(v, $('#taskDue').value, true); $('#taskDue').value = ''; });
 $('#taskAdd').onclick = takeTask;
@@ -4130,8 +4135,9 @@ async function pullActs(){
       }else if(r.kind === 'line'){
         const t = byId(r.target);
         if(t && r.text && String(r.text).trim()){
-          const v = String(r.text).trim(), dl = datedLine(v);
-          if(dl) addDated(t, dl); else t.note = appendLine(t.note, v);
+          /* 여러 줄(2026년 12월 11일, 작가가 정함): 마당의 페이지 창에서 한 번에 적은 줄들은 첫 줄에만 때가 붙고 나머지는 그 아래에 그대로 */
+          const L = String(r.text).replace(/\r/g, '').split('\n').map(x => x.trim()).filter(Boolean), v = L[0] || '', dl = datedLine(v);
+          if(dl){ dl.more = L.slice(1); addDated(t, dl); } else t.note = appendLine(t.note, L.join('\n'));
           n++;
         }
       }else if(r.kind === 'bookdone'){

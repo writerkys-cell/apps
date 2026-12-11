@@ -308,6 +308,9 @@ dialog.pgd::backdrop{background:rgba(37,34,29,.45)}
 /* 포스트잇 — 잠깐 기억할 것. 기기끼리 맞춘다(미래의 madang 표, id 'memo') */
 .memo{grid-column:1 / 4;grid-row:1;background:#fbe88a;color:#2b2615;border-radius:2px;padding:18px 14px 10px 16px;transform:rotate(1.2deg);
   box-shadow:0 1px 0 rgba(0,0,0,.06),0 10px 16px -10px rgba(60,45,0,.55);display:flex;flex-direction:column;min-height:150px}
+/* 2026-12-11(작가가 정함): 포스트잇이 길어져도 첫 줄(오늘 · 일정 · 기본 루틴)의 높이를 밀어 올리지 않는다 — 높이는 옆 칸들을 따르고, 넘치는 메모는 안에서 스크롤 */
+.memo{contain:size}
+.memo ul{min-height:0;overflow-y:auto;overscroll-behavior:contain;margin-right:-6px;padding-right:6px}
 .memo:hover{transform:rotate(1.2deg)}
 .memo::before{content:"";position:absolute;left:50%;top:-9px;width:74px;height:20px;margin-left:-37px;background:rgba(242,237,225,.62);transform:rotate(-3deg);box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .memo .nm{font-family:"Gowun Batang",serif;font-size:13px;font-weight:700;opacity:.6;line-height:1}
@@ -369,7 +372,7 @@ dialog.pgd::backdrop{background:rgba(37,34,29,.45)}
   .future,.future.seoga{grid-column:auto;padding:10px 12px;gap:8px;font-size:15px;white-space:nowrap}   /* 좁은 화면: 미래와 서가 정리가 한 줄에 반씩, 꺾이지 않게 */
   /* 차례(2026-12-09, 작가가 정함): 이럴 땐 · 일정 · 루틴 · 사이 · 포스트잇 · 시작 · 미래 | 서가 정리 · 하루 | 티켓 · 방점 | 대출증 · 글감통 | 노트 · writerKYS · 매뉴얼 */
   /* 2026-12-11: 이럴 땐 자리에 시작 — 시작 · 일정 · 루틴 · 오늘 · 포스트잇 · 미래 | 서가 정리 · … */
-  .sijak{order:0}.cal{order:1}.am{order:2}.sai{order:3}.memo{order:4;margin:4px 0}.memo,.memo:hover{transform:none}.future{order:6}.future.seoga{order:7}
+  .sijak{order:0}.cal{order:1}.am{order:2}.sai{order:3}.memo{order:4;margin:4px 0}.memo,.memo:hover{transform:none}.memo{contain:none;max-height:440px}.future{order:6}.future.seoga{order:7}
   .col > .sai{flex:none}
   .haru{order:8}.ticket{order:9}.bang{order:10}.daechul{order:11}.mail{order:12}.note{order:13}.kys{order:14}.manual{order:15}
   .daechul{padding-right:16px}.daechul .when{padding-right:0}.daechul .like{padding-right:44px}.daechul .stamp{width:44px;height:44px;font-size:8px;right:8px;top:8px}
@@ -627,7 +630,7 @@ button:focus-visible,.keybtn:focus-visible{outline:3px solid #2a4a86;outline-off
   <h2 id="pgdT"></h2>
   <div class="old" id="pgdOld"></div>
   <textarea id="pgdIn" placeholder="이 일에 대해 적습니다. 지금 날짜와 시각이 앞에 붙어 방점의 페이지에 들어갑니다."></textarea>
-  <p class="hint">줄을 바꾸면 줄마다 따로 들어갑니다. 「12/13까지 …」처럼 할 일의 날짜를 적어도 됩니다. 맥에서는 ⌘+엔터로도 적습니다.</p>
+  <p class="hint">한 번에 적은 줄은 줄바꿈 그대로 지금 때의 한 기록으로 들어가고, 적으면 창이 닫힙니다. 「12/13까지 …」처럼 할 일의 날짜를 적어도 됩니다. 맥에서는 ⌘+엔터로도 적습니다.</p>
   <div class="acts"><button type="button" data-pg="close">그만두기</button><button type="button" class="go" data-pg="send">페이지에 적기</button></div>
 </dialog>
 <dialog class="pgd dnd" id="dnd" aria-labelledby="dndT">
@@ -1050,9 +1053,12 @@ function pgSend(){
   const v = $('#pgdIn').value.split('\n').map(oneLine).filter(Boolean); if (!v.length || !pgId) return;
   if (!canSend()){ toast('열쇠 꾸러미에 미래 열쇠가 없어 보내지 못합니다'); return; }
   const d = new Date(), at = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  v.forEach(body => { amSend('line', pgId, at + ' ' + body); (PGS[pgId] = PGS[pgId] || []).push({ at, body }); });
+  /* 2026년 12월 11일(작가가 정함): 한 번에 적은 줄들은 한 때의 기록 — 쪽지 하나로 보내고, 방점이 첫 줄에만 때를 붙여 나머지를 그 아래에 둔다. 보내면 창을 닫는다 */
+  const body = v.join('\n');
+  amSend('line', pgId, at + ' ' + body); (PGS[pgId] = PGS[pgId] || []).push({ at, body });
   $('#pgdIn').value = ''; pgDraw();
-  toast(v.length > 1 ? `${v.length}줄을 페이지에 보냈습니다` : '페이지에 보냈습니다');
+  $('#pgd').close();
+  toast(v.length > 1 ? `${v.length}줄을 한 기록으로 페이지에 보냈습니다` : '페이지에 보냈습니다');
 }
 $('#saiList').addEventListener('click', e => { const b = e.target.closest('.pgb'); if (!b) return; e.preventDefault(); e.stopPropagation(); pgOpen(b.dataset.pg); });
 $('#pgd').addEventListener('click', e => {
@@ -1388,6 +1394,7 @@ function memoAddLine(){
   const el = $('#memoAdd'), t = el.value.trim(); if (!t) return;
   const now = Date.now(), id = now.toString(36) + Math.random().toString(36).slice(2, 6);
   M.notes[id] = { t, at: now, u: now }; memoSave(); el.value = ''; drawMemo(); memoSoon();
+  const ul = $('#memoList'); if (ul) ul.scrollTop = ul.scrollHeight;   // 방금 적은 줄이 보이게(포스트잇은 안에서 스크롤 — 2026년 12월 11일)
 }
 $('#memoAdd').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing){ e.preventDefault(); memoAddLine(); } });
 $('#memoAdd').addEventListener('blur', memoAddLine);
