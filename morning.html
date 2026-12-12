@@ -317,7 +317,7 @@ textarea#editor[readonly]{color:var(--ink-soft)}
     <div class="brand">모닝페이지</div>
     <nav class="top-actions">
       <button id="btnWrite" class="on">오늘</button>
-      <button id="btnArchive">지난 페이지</button>
+      <button id="btnArchive">리뷰</button>
       <span class="fs"><button id="fsDown" title="글자 작게" aria-label="글자 작게">가</button><button id="fsUp" title="글자 크게" aria-label="글자 크게">가</button></span>
       <button id="btnSound" title="750단어 도달 시 알림음">🔔</button>
       <button id="btnConn">연결</button>
@@ -354,7 +354,7 @@ textarea#editor[readonly]{color:var(--ink-soft)}
     </div>
   </section>
 
-  <!-- ===== 지난 페이지 ===== -->
+  <!-- ===== 리뷰(2026년 12월 13일까지 「지난 페이지」) ===== -->
   <section id="archiveView">
     <div class="nav">
       <button class="arrow" id="navOlder" title="더 이전 달의 같은 날짜">←</button>
@@ -1001,14 +1001,22 @@ async function showDay(k){
   if (my !== seq) return;
   buildJump(list);
   if (!e){
-    const near = nearestKey(list, k);
-    const div = message("이 날의 일지는 없습니다.<br><br>");
-    if (near){
-      const b = document.createElement("button");
-      b.textContent = "가장 가까운 기록으로 이동 · "+near;
-      b.onclick = ()=>jumpToKey(near);
-      div.appendChild(b);
+    /* 그날이 없으면 그 앞의 가장 가까운 날을 바로 보인다(2026년 12월 13일, 작가가 정함 — 전에는 「가장 가까운 기록으로 이동」 단추).
+       기준 날짜(agoN · anchorDay)는 그대로 두므로, 다시 ← 를 누르면 한 달 전의 같은 날짜를 찾고 없으면 또 그 앞으로 간다 */
+    for (const r of list){
+      if (r.id >= k || r.id >= todayKey) continue;
+      let e2;
+      try{ e2 = await loadDay(r.id); }catch(er){ if (my === seq) message("일지를 읽지 못했습니다.<br>연결을 확인한 뒤 다시 열어 주세요."); return; }
+      if (my !== seq) return;
+      if (!e2) continue;
+      curKey = r.id;
+      $("archDate").textContent = fmt(parseKey(r.id));
+      $("agoLabel").textContent = $("agoLabel").textContent + " · " + fmtMD(k) + "이 없어 그 앞의 날";
+      buildJump(list);
+      renderEntry($("entryHost"), r.id, e2);
+      return;
     }
+    message(fmtMD(k) + "과 그 앞에는 기록이 없습니다.");
     return;
   }
   renderEntry($("entryHost"), k, e);
@@ -1574,7 +1582,7 @@ function byHash(){
   let h = ""; try{ h = decodeURIComponent(location.hash.slice(1)); }catch(e){}
   if (!h) return;
   try{ history.replaceState(null, "", location.pathname + location.search); }catch(e){}
-  if (h === "지난"){ agoN = 1; anchorDay = today().getDate(); show("archive"); }
+  if (h === "지난" || h === "리뷰"){ agoN = 1; anchorDay = today().getDate(); show("archive"); }
   else if (h === "오늘") show("write");
 }
 window.addEventListener("hashchange", byHash);
