@@ -2056,7 +2056,7 @@ function parseLine(line){
   if(!r.text) return null;
   return {text:r.text, url:r.url, kind, due:q.due, today};
 }
-function takeLines(text){
+function takeLines(text, pj){
   const lines = String(text || '').split(/\r?\n/);
   const have = new Set(S.tasks.filter(t => !t.done).map(t => normTitle(t.text)));
   let added = 0, skipped = 0, bad = 0;
@@ -2068,10 +2068,11 @@ function takeLines(text){
     const t = {id:uid(), text:p.text, url:p.url, note:'', kind:p.kind, done:false, doneAt:null, createdAt:now()};
     if(p.due) t.due = p.due;
     if(p.today) t.today = true;
+    if(pj && canHang(t)) t.pj = pj.id;   // 목록을 프로젝트로 걸러 두고 붙여 넣었으면 그 프로젝트에 매단다(2026년 12월 13일)
     S.tasks.splice(added, 0, t); have.add(normTitle(p.text)); added++;   // 맨 위에, 적은 차례대로(2026년 12월 11일)
   });
   if(added){ commit(); const c = pickTask(); if(!c || (S.tasks.some(t => t.today && !t.done) && !c.today)) repick(true); }
-  const parts = [`${added}개를 받았습니다`];
+  const parts = [`${added}개를 받았습니다${pj && added ? ` · 「${pj.text}」에 매달았습니다` : ''}`];
   if(skipped) parts.push(`${skipped}개는 이미 있어 건너뜀`);
   toast(parts.join(' · '));
   return added;
@@ -2082,7 +2083,7 @@ function wirePasteLines(input){
     const text = (e.clipboardData || window.clipboardData)?.getData('text') || '';
     if(text.split(/\r?\n/).filter(l => l.trim()).length < 2) return;   // 한 줄이면 평소대로
     e.preventDefault();
-    takeLines(text);
+    takeLines(text, input.id === 'taskIn' ? lfProj() : null);
   });
 }
 
@@ -2099,7 +2100,7 @@ function addToday(text, kind, due){
   S.tasks.unshift(t);
   commit();
   repickUnlessToday();
-  return true;
+  return t;
 }
 // 목록에 있던 일에 오늘 표를: 메모·링크·기한은 그대로
 function raiseToday(id){
@@ -2673,6 +2674,8 @@ document.addEventListener('click', e => {
 // 목록 거르기
 const LF_KEY = 'bangjeom.lf';
 let LF = LS.get(LF_KEY) || '';
+// 목록을 프로젝트로 걸러 두었으면 그 프로젝트(2026년 12월 13일, 작가가 정함 — 그때 적는 일은 모두 거기에 매달린다)
+const lfProj = () => { if(!LF.startsWith('p:')) return null; const p = byId(LF.slice(2)); return p && canProj(p) ? p : null; };
 const LF_K = [['write','쓰기'], ['rev','개정'], ['lecture','강연'], ['etc','기타'], ['read','읽기'], ['ask','요구'], ['todo','할일'], ['rep','반복']];
 const lfBucket = t => t.rep ? 'rep' : (t.kind && t.kind !== 'idea' && KINDS[t.kind] ? t.kind : 'todo');
 function lfHead(live, info){
@@ -2696,7 +2699,7 @@ function renderList(){
     : '';
   const liveL = live.filter(t => !deskFree(t));
   $('#listhead').innerHTML = liveL.length ? lfHead(liveL, info.replace(/^.*?· 반복 \d+( · )?/, '')) : '';
-  { const k = LF.startsWith('k:') ? LF.slice(2) : '', ti = $('#taskIn'); if(ti) ti.placeholder = k === 'rep' ? '할 일을 적습니다 — 매일 반복하는 일로 들어갑니다' : KINDS[k] ? `할 일을 적습니다 — 「${KINDS[k]}」 이름표가 붙습니다` : '할 일을 적습니다'; }   // 걸러 둔 이름표가 새 일에 붙는다(2026년 12월 11일)
+  { const k = LF.startsWith('k:') ? LF.slice(2) : '', pp = lfProj(), ti = $('#taskIn'); if(ti) ti.placeholder = pp ? `할 일을 적습니다 — 「${pp.text}」에 매달립니다` : k === 'rep' ? '할 일을 적습니다 — 매일 반복하는 일로 들어갑니다' : KINDS[k] ? `할 일을 적습니다 — 「${KINDS[k]}」 이름표가 붙습니다` : '할 일을 적습니다'; }   // 걸러 둔 이름표가 새 일에 붙는다(2026년 12월 11일)
   const act = S.pick ? S.pick.id : null;
   if(editOpen && !S.tasks.some(t => t.id === editOpen && !t.done)) editOpen = null;
   if(cont && cont.at === 'list' && !S.tasks.some(t => t.id === cont.id && !t.done)) cont = null;
@@ -3648,6 +3651,14 @@ function addFrom(v, due, fromList){
   const lfk = fromList && LF.startsWith('k:') ? LF.slice(2) : '';
   if(lfk === 'rep' && !pickKind && !pickToday){ if(addRep(v, {block:blockOf(), type:'daily'})) toast('매일 반복하는 일로 넣었습니다'); resetPicks(); return; }
   const kind = pickKind || (lfk && KINDS[lfk] ? lfk : ''), today = pickToday; resetPicks();
+  const pj = fromList ? lfProj() : null;
+  if(pj){   // 프로젝트로 걸러 두었으면 새 일은 그 프로젝트에 매달린다. 읽기 일(책)은 매달지 않으니 따로 들어간다
+    const t = today ? addToday(v, kind, due) : addTask(v, kind, due);
+    if(!t) return;
+    if(canHang(t)){ t.pj = pj.id; commit(); toast(`「${pj.text}」에 매단 일로 넣었습니다${today ? ' · 오늘' : ''}`); }
+    else toast('읽기 일은 프로젝트에 매달지 않습니다 — 따로 넣었습니다');
+    return;
+  }
   if(today){ if(addToday(v, kind, due)) toast('오늘 할 일에 넣었습니다'); return; }
   if(addTask(v, kind, due)) toast(lfk && KINDS[lfk] && kind === lfk ? `「${KINDS[lfk]}」 이름표를 붙여 목록 맨 위에 넣었습니다` : '목록 맨 위에 넣었습니다');
 }
