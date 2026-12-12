@@ -76,23 +76,46 @@ dialog input{display:block;width:100%;border:0;border-bottom:1px solid var(--lin
 dialog .acts{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.8rem}
 dialog .acts button{border:1px solid var(--ink);border-radius:8px;padding:.35rem .9rem;font-size:.9rem}
 .toast{position:fixed;left:50%;bottom:calc(1.4rem + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:#fff;padding:.55rem 1rem;border-radius:10px;font-size:.9rem;max-width:calc(100vw - 2rem);z-index:9;text-align:center}
+/* 2026-12-12: 다리 | 포스트잇 두 갈래, 「오늘에도 올리기」 */
+.mode{display:flex;gap:.4rem;margin:0 0 .8rem}
+.mode button{flex:1;border:1px solid var(--line);border-radius:10px;padding:.45rem 0;font-size:.95rem;color:var(--soft);background:var(--paper)}
+.mode button[aria-pressed="true"]{border-color:var(--acc);background:var(--acc-soft);color:var(--acc)}
+.today{display:flex;align-items:center;gap:.5rem;margin-top:.8rem;font-size:.92rem;color:var(--ink)}
+.today input{width:1.15rem;height:1.15rem;margin:0;accent-color:var(--acc)}
+.pm{background:#fbe88a;color:#2b2615;border-radius:4px;padding:.9rem 1rem .8rem;box-shadow:0 8px 14px -10px rgba(60,45,0,.55)}
+.pm textarea{display:block;width:100%;border:0;border-bottom:1px dashed rgba(120,95,0,.4);background:transparent;padding:.3rem 0;font-size:1.05rem;resize:none;outline:none;min-height:2.6rem}
+.pm textarea::placeholder{color:rgba(60,50,10,.45)}
+.pm .go{background:#6d5e22}
+.pm ul{list-style:none;margin:.8rem 0 0;padding:0}
+.pm li{display:flex;align-items:baseline;gap:.5rem;border-bottom:1px solid rgba(120,95,0,.18);padding:.35rem 0}
+.pm li span{flex:1;min-width:0;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}
+.pm li button{flex:none;color:#8a7420;font-size:.95rem;padding:0 .2rem}
+.pm .ms{font-size:.76rem;color:#6d5e22;margin:.5rem 0 0}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
 <div class="page">
   <header class="top"><h1>snap</h1><span class="st" id="st"></span><button type="button" class="gear" id="gear">설정</button></header>
-  <section class="form">
+  <div class="mode" role="group" aria-label="넣을 곳"><button type="button" data-mode="dari" aria-pressed="true">다리</button><button type="button" data-mode="pm" aria-pressed="false">포스트잇</button></div>
+  <section class="pm" id="pmBox" hidden>
+    <textarea id="pmIn" rows="1" placeholder="잠깐 기억할 것" aria-label="포스트잇 메모" enterkeyhint="done"></textarea>
+    <button type="button" class="go" id="pmGo" disabled>포스트잇에 붙이기</button>
+    <ul id="pmList"></ul>
+    <p class="ms" id="pmMsg"></p>
+  </section>
+  <section class="form" id="dariBox">
     <div class="editing" id="editing" hidden><span id="editWhat"></span><button type="button" id="newOne">새로 쓰기</button></div>
     <input id="ti" type="text" autocomplete="off" enterkeyhint="next" placeholder="제목 (비우면 첫 문장)" aria-label="제목">
     <textarea id="tx" placeholder="떠오른 것" aria-label="내용"></textarea>
     <div class="tags" id="tags" role="group" aria-label="작품 꼬리표"></div>
+    <label class="today"><input type="checkbox" id="today"> 마당의 오늘 칸에도 올리기</label>
     <button type="button" class="go" id="go" disabled>다리로 넣기</button>
     <p class="hint" id="hint"></p>
     <button type="button" class="delone" id="delOne" hidden>이 글 지우기</button>
   </section>
-  <h2>넣은 것</h2>
-  <ul class="list" id="list"></ul>
+  <div id="dariList"><h2>넣은 것</h2>
+  <ul class="list" id="list"></ul></div>
 </div>
 <dialog id="set" aria-labelledby="setT">
   <h3 id="setT">다리와 잇기</h3>
@@ -110,7 +133,7 @@ dialog .acts button{border:1px solid var(--ink);border-radius:8px;padding:.35rem
 <div id="toast"></div>
 <script>
 "use strict";
-/* ══════════ snap ══════════ (2026년 12월 10일, 작가가 정함)
+/* ══════════ snap ══════════ (2026년 12월 10일, 작가가 정함. 12월 12일: 「오늘 칸에도 올리기」 · 「포스트잇」 갈래 — 아래 두 절)
    아이폰에서 떠오른 것을 제목 · 내용 · 작품 꼬리표와 함께 적어 다리에 바로 넣는다.
    · 넣는 곳: 다리가 글감을 두는 자리 — 정리의 표 jeongri에 한 줄(id 'dari-'+글감 id, user_id, data, updated_at = ms). 로그인 storyM.session(다리 · 정리 · 수첩 · 노트 · 「오늘」과 같은 계정).
      data = 다리의 글감 모양 {id, seed, base, baseAt, draft:'', at, origin:'snap', title?, work?:{id,name}}. 제목은 다리의 제목 칸(m.title) — 비우면 다리가 첫 문장의 앞부분을 쓴다.
@@ -138,10 +161,11 @@ const defTitle = text => { let s = firstLine(text).replace(/\s+/g, ' '); const m
   if (s.length > 22){ const c = s.slice(0, 22), sp = c.lastIndexOf(' '); s = sp >= 10 ? c.slice(0, sp) : c; }
   return s.replace(/[\s.,·:;!?'"“”‘’…⋯\-–—~]+$/, '').trim(); };
 
-const blank = () => ({ v:1, items:[], works:[], worksAt:0, work:'', draft:{ ti:'', tx:'' }, edit:'', mr:{ url:'', key:'' }, bt:{ url:'', key:'' } });
+const blank = () => ({ v:1, items:[], works:[], worksAt:0, work:'', draft:{ ti:'', tx:'' }, edit:'', mr:{ url:'', key:'' }, bt:{ url:'', key:'' }, mode:'dari', today:true, picks:{}, pm:{ v:1, notes:{}, off:{} }, pmAt:0 });
 let S = blank();
 function load(){ const p = lsJson(KEY); S = Object.assign(blank(), p && typeof p === 'object' ? p : {}); if (!Array.isArray(S.items)) S.items = []; if (!Array.isArray(S.works)) S.works = [];
-  S.draft = Object.assign({ ti:'', tx:'' }, S.draft || {}); S.mr = Object.assign({ url:'', key:'' }, S.mr || {}); S.bt = Object.assign({ url:'', key:'' }, S.bt || {}); }
+  S.draft = Object.assign({ ti:'', tx:'' }, S.draft || {}); S.mr = Object.assign({ url:'', key:'' }, S.mr || {}); S.bt = Object.assign({ url:'', key:'' }, S.bt || {});
+  if (!S.picks || typeof S.picks !== 'object') S.picks = {}; S.pm = Object.assign({ v:1, notes:{}, off:{} }, S.pm || {}); if (!S.pm.notes) S.pm.notes = {}; if (!S.pm.off) S.pm.off = {}; }
 function store(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
 load();
 
@@ -227,9 +251,12 @@ function put(){
     if (w) d.work = { id: w.id, name: w.name };
     S.items.unshift({ id: d.id, data: d, u: now, up: 0, st: '' });
   }
+  const it = ex || S.items[0];
+  if (S.today || it.today){ it.today = true; queuePick(it); }   // 고쳐 넣을 때도, 이미 올린 글감이면 이름표만 새로
   clearForm();
-  toast(!(readSess() && mrConf()) ? '적어 두었습니다. 로그인하면 다리로 갑니다' : ex ? '고쳐 넣습니다' : '다리로 넣습니다');
-  flush();
+  toast(!(readSess() && mrConf()) ? '적어 두었습니다. 로그인하면 다리로 갑니다' : (ex ? '고쳐 넣습니다' : '다리로 넣습니다') + (it.today ? ' · 오늘 칸에도' : ''));
+  S.today = true; $('#today').checked = true; store();   // 끈 것은 이번 한 번만 — 다음 글감은 다시 켜진 채로
+  flush(); pushPicks();
 }
 function clearForm(){
   S.edit = ''; S.draft = { ti:'', tx:'' }; $('#ti').value = ''; $('#tx').value = ''; fit();
@@ -274,6 +301,7 @@ async function flush(){
     });
     if (rows.length) await rest('jeongri?on_conflict=user_id,id', { method:'POST', headers:{ Prefer:'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows) });
     go.forEach(x => { x.up = x.u; if (!x.del && !x.st) x.st = 'in'; });
+    if (go.length) pushPicks();
     if (q.some(x => x.clash && !x.seen)){ q.forEach(x => { if (x.clash) x.seen = 1; }); toast('다리에서 이미 연 글이 있어 고친 것을 올리지 않았습니다. 목록에서 복사하세요'); }
     statMsg = rows.length ? '다리에 넣음 ' + when(Date.now()) : statMsg; statErr = false;
     store();
@@ -310,6 +338,104 @@ function removeItem(id){
   if (!confirm('「' + titleOf(x) + '」을 지웁니까? 다리에서도 지워집니다. 다리에서 쓰던 글이 있으면 그것도 함께 지워집니다.')) return;
   if (!x.up){ S.items = S.items.filter(i => i !== x); store(); drawList(); return; }   // 아직 올리지 않았다 — 여기서만 뺀다
   x.del = true; x.st = 'gone'; x.u = Date.now(); if (S.edit === id) clearForm(); store(); drawList(); flush();
+}
+
+/* ── 오늘 칸에도 올리기(2026년 12월 12일, 작가가 정함) ──
+   「오늘」 앱에서 다리 글감을 고른 것과 같은 자리 — 미래의 표 sai, id 'main'의 data {hl, off, dm}에 'dari:<글감 id>'를 더한다.
+   hl[id] = 고른 때, dm[id] = {t 제목, w 작품(없으면 '작품 없음'), at}. 마당은 이것으로 오늘 칸에 그리고, 「오늘」 앱은 고른 글감으로 본다.
+   합치는 법은 「오늘」의 pickMerge와 같다(바꾸면 함께). 처음부터 켜져 있고 끌 수 있다(S.today). 열쇠는 anon — 마당이 sai를 쓰는 것과 같다.
+   다리에서 「글감통으로」 · 「인박스로」를 누르면 마당 · 「오늘」에서 빠진다(그쪽의 법). 올리지 못한 것은 S.picks에 남겨 다음에 */
+const DP = 'dari:', NOWORK = '작품 없음';
+function queuePick(x){
+  const k = DP + x.id, o = S.picks[k], now = Date.now();
+  S.picks[k] = { hl: o ? o.hl : (x.pickAt || now), dm: { t: titleOf(x), w: (x.data.work && x.data.work.name) || NOWORK, at: now } };
+  x.pickAt = S.picks[k].hl;
+}
+const dmMerge = (a, b) => { const o = Object.assign({}, a || {}); Object.keys(b || {}).forEach(id => { const x = b[id]; if (x && (!o[id] || (+x.at || 0) > (+o[id].at || 0))) o[id] = x; }); return o; };
+function pickMerge(a, b){
+  a = a || {}; if (!b) return { v:1, hl: a.hl || {}, off: a.off || {}, dm: a.dm || {} };
+  const hl = {}, off = {}, A = { hl: a.hl || {}, off: a.off || {} }, B = { hl: b.hl || {}, off: b.off || {} };
+  new Set([A, B].flatMap(x => Object.keys(x.hl).concat(Object.keys(x.off)))).forEach(id => {
+    const on = Math.max(+A.hl[id] || 0, +B.hl[id] || 0), of = Math.max(+A.off[id] || 0, +B.off[id] || 0);
+    if (on > of) hl[id] = on; else if (of) off[id] = of;
+  });
+  const dm = dmMerge(a.dm, b.dm); Object.keys(dm).forEach(id => { if (!hl[id]) delete dm[id]; });
+  return { v:1, hl, off, dm };
+}
+async function anon(path, opt){
+  const c = mrConf(); if (!c) throw new Error('연결 없음');
+  const r = await fetch(c.url + '/rest/v1/' + path, Object.assign({}, opt || {}, { headers: Object.assign({ apikey: c.key, Authorization: 'Bearer ' + c.key, 'Content-Type':'application/json' }, (opt || {}).headers || {}), cache:'no-store' }));
+  if (!r.ok){ const e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
+  const t = await r.text(); return t ? JSON.parse(t) : null;
+}
+let picking = false;
+async function pushPicks(){
+  /* 다리에 올라간 글감만 — 아직 올리지 못한 글감이 오늘 칸에 먼저 뜨면 눌러도 열리지 않는다 */
+  const ks = Object.keys(S.picks).filter(k => { const x = S.items.find(i => DP + i.id === k); return !x || (x.up && !x.del); });
+  if (picking || !ks.length || !mrConf()) return;
+  picking = true;
+  try{
+    const rows = await anon('sai?select=data&id=eq.main'), remote = (rows && rows[0] && rows[0].data) || null;
+    const add = { hl:{}, off:{}, dm:{} }; ks.forEach(k => { add.hl[k] = S.picks[k].hl; add.dm[k] = S.picks[k].dm; });
+    const m = pickMerge(pickMerge({}, remote), add);
+    await anon('sai', { method:'POST', headers:{ Prefer:'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ id:'main', data: m, device:'snap', updated_at: new Date().toISOString() }) });
+    ks.forEach(k => delete S.picks[k]); store();
+  }catch(e){ /* 다음에 */ }
+  finally{ picking = false; }
+}
+
+/* ── 포스트잇(2026년 12월 12일, 작가가 정함) ──
+   다리에 넣을 글감이 아닌 짧은 메모를 마당의 포스트잇에 붙인다. 미래의 표 madang, id 'memo'의 data {v, notes:{id:{t, at, u}}, off:{id:뗀 때}}.
+   합치는 법은 마당의 memoMerge와 같다(바꾸면 함께). 이 기기의 사본 S.pm을 표와 합쳐 올린다 — 붙이기 · 떼기는 연결이 없어도 적어 두었다가 다음에 */
+function memoMerge(a, b){
+  if (!b) return a;
+  const notes = {}, off = {}, A = { n: a.notes || {}, o: a.off || {} }, B = { n: b.notes || {}, o: b.off || {} };
+  new Set([A, B].flatMap(x => Object.keys(x.n).concat(Object.keys(x.o)))).forEach(id => {
+    const na = A.n[id], nb = B.n[id], n = !na ? nb : !nb ? na : ((+nb.u || 0) > (+na.u || 0) ? nb : na);
+    const of = Math.max(+A.o[id] || 0, +B.o[id] || 0);
+    if (n && (+n.u || 0) > of) notes[id] = n; else if (of) off[id] = of;
+  });
+  const cut = Date.now() - 60 * 86400000;
+  Object.keys(off).forEach(id => { if (off[id] < cut) delete off[id]; });
+  return { v:1, notes, off };
+}
+const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, kk) => (o[kk] = x[kk], o), {}) : x);
+let pmBusy = false, pmAgain = false, pmMsg = '';
+async function pmSync(){
+  if (!mrConf()){ pmMsg = '연결 없음 · 설정에서 미래 연결을 적으면 마당과 맞춥니다'; drawPm(); return; }
+  if (pmBusy){ pmAgain = true; return; }
+  pmBusy = true;
+  try{
+    const rows = await anon('madang?select=data&id=eq.memo'), remote = (rows && rows[0] && rows[0].data) || null;
+    const m = memoMerge(S.pm, remote);
+    if (!remote || canon(memoMerge({ v:1, notes:{}, off:{} }, remote)) !== canon(m))
+      await anon('madang', { method:'POST', headers:{ Prefer:'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ id:'memo', data: m, device:'snap', updated_at: new Date().toISOString() }) });
+    S.pm = m; S.pmAt = Date.now(); store(); pmMsg = '마당과 맞춤 ' + when(S.pmAt);
+  }catch(e){ pmMsg = '맞추지 못했습니다 · ' + e.message + ' (적은 것은 남아 있습니다)'; }
+  finally{ pmBusy = false; drawPm(); if (pmAgain){ pmAgain = false; pmSync(); } }
+}
+function pmAdd(){
+  const el = $('#pmIn'), t = el.value.replace(/\s+/g, ' ').trim(); if (!t) return;
+  const now = Date.now(), id = now.toString(36) + Math.random().toString(36).slice(2, 6);
+  S.pm.notes[id] = { t, at: now, u: now }; el.value = ''; store(); drawPm(); pmFit();
+  toast('포스트잇에 붙였습니다'); pmSync();
+}
+function pmDel(id){
+  const n = S.pm.notes[id]; if (!n) return;
+  delete S.pm.notes[id]; S.pm.off[id] = Date.now(); store(); drawPm(); pmSync();
+}
+function drawPm(){
+  const list = Object.entries(S.pm.notes).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
+  $('#pmList').innerHTML = list.map(([id, n]) => `<li><span>${esc(n.t)}</span><button type="button" data-pmdel="${esc(id)}" aria-label="떼기">✕</button></li>`).join('');
+  $('#pmMsg').textContent = pmMsg;
+  $('#pmGo').disabled = !$('#pmIn').value.trim();
+}
+function pmFit(){ const t = $('#pmIn'); t.style.height = 'auto'; t.style.height = Math.max(42, t.scrollHeight + 2) + 'px'; }
+function drawMode(){
+  const pm = S.mode === 'pm';
+  document.querySelectorAll('.mode button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === S.mode)));
+  $('#pmBox').hidden = !pm; $('#dariBox').hidden = pm; $('#dariList').hidden = pm;
+  $('#today').checked = !!S.today;
 }
 
 /* ── 그리기 ── */
@@ -364,13 +490,19 @@ function toast(s){ $('#toast').innerHTML = `<div class="toast" role="status">${e
 /* ── 손 ── */
 $('#ti').value = S.draft.ti; $('#tx').value = S.draft.tx;
 document.addEventListener('input', e => {
+  if (e.target.id === 'pmIn'){ pmFit(); $('#pmGo').disabled = !e.target.value.trim(); return; }
   if (e.target.id === 'ti' || e.target.id === 'tx'){ S.draft = { ti: $('#ti').value, tx: $('#tx').value }; store(); drawGo(); if (e.target.id === 'tx') fit(); }
 });
+$('#today').addEventListener('change', e => { S.today = e.target.checked; store(); });
+$('#pmIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229){ e.preventDefault(); pmAdd(); } });
 $('#ti').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229){ e.preventDefault(); $('#tx').focus(); } });
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.work != null && b.closest('#tags')){ S.work = b.dataset.work; store(); drawTags(); return; }
   if (b.id === 'go'){ put(); return; }
+  if (b.dataset.mode){ S.mode = b.dataset.mode; store(); drawMode(); if (S.mode === 'pm'){ drawPm(); pmSync(); } return; }
+  if (b.id === 'pmGo'){ pmAdd(); return; }
+  if (b.dataset.pmdel){ pmDel(b.dataset.pmdel); return; }
   if (b.dataset.open){ openId = openId === b.dataset.open ? '' : b.dataset.open; drawList(); return; }
   if (b.dataset.edit){ if (S.edit === b.dataset.edit) clearForm(); else startEdit(b.dataset.edit); return; }
   if (b.id === 'newOne'){ clearForm(); return; }
@@ -388,13 +520,13 @@ $('#set').addEventListener('change', e => {
 });
 $('#set').addEventListener('click', e => { if (e.target.id === 'set') e.target.close(); });
 $('#set').addEventListener('close', () => { drawTags(); stat(); pullWorks(); flush(); pull(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible'){ flush(); pull(); if (Date.now() - S.worksAt > 600000) pullWorks(); } });
-window.addEventListener('online', () => { flush(); pull(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible'){ flush(); pull(); pushPicks(); if (S.mode === 'pm') pmSync(); if (Date.now() - S.worksAt > 600000) pullWorks(); } });
+window.addEventListener('online', () => { flush(); pull(); pushPicks(); pmSync(); });
 window.addEventListener('storage', e => { if (e.key === SESS_KEY){ stat(); flush(); } });
 
 if (S.edit && !editing()) S.edit = '';
-drawTags(); drawForm(); drawList(); drawGo(); fit(); stat();
-pullWorks(); flush().then(pull);
+drawMode(); drawTags(); drawForm(); drawList(); drawGo(); fit(); stat(); drawPm();
+pullWorks(); flush().then(pull); pushPicks(); if (S.mode === 'pm' || Object.keys(S.pm.notes).length || Object.keys(S.pm.off).length) pmSync();
 </script>
 </body>
 </html>
