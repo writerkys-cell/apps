@@ -1094,7 +1094,28 @@ async function saiSync(force){
       lsSet(SAI_KEY, SAIS);
     }
   }catch(e){ /* 끊겼으면 다음에 */ }
-  finally{ saiBusy = false; drawSai(); }
+  finally{ saiBusy = false; drawSai(); setTimeout(dariGone, 0); }
+}
+/* 다리에서 지웠거나 보낸 글감은 오늘 칸에서 스스로 뺀다(2026년 12월 12일, 작가가 정함).
+   전에는 「오늘」 앱이 열려 다리 목록을 받아야 풀렸다. 이제 마당이 고른 다리 글감의 줄(표 jeongri 'dari-<id>')을 읽어
+   deleted나 sentAt이 있으면 그 고름을 푼다(SAIS.off → 표 sai의 off — 「오늘」도 풀린다). 다리 · snap과 같은 로그인(storyM.session)이 있을 때만.
+   줄이 아직 없는 글감(올라가는 중)은 건드리지 않는다. 1분에 한 번 */
+let dgAt = 0, dgBusy = false;
+async function dariGone(){
+  if (dgBusy || Date.now() - dgAt < 60000 || !(K.mr && K.mr.url && K.mr.key) || !dnSess()) return;
+  const ids = Object.keys(saiPicks().hl).filter(id => /^dari:/.test(id)).slice(0, 80);
+  if (!ids.length) return;
+  dgBusy = true; dgAt = Date.now();
+  try{
+    const tok = await dnToken(); if (!tok) return;
+    const r = await fetch(K.mr.url + '/rest/v1/jeongri?select=id,sent:data->sentAt,gone:data->deleted&id=in.(' + ids.map(id => encodeURIComponent('dari-' + id.slice(5))).join(',') + ')',
+      { headers:{ apikey: K.mr.key, Authorization:'Bearer ' + tok }, cache:'no-store' });
+    if (!r.ok) return;
+    const now = Date.now(); let ch = 0;
+    ((await r.json()) || []).forEach(x => { if (x && (x.sent || x.gone)){ const k = 'dari:' + String(x.id).slice(5); SAIS.off[k] = now; delete SAIS.on[k]; ch++; } });
+    if (ch){ lsSet(SAI_KEY, SAIS); drawSai(); saiSync(true); }
+  }catch(e){ /* 다음에 */ }
+  finally{ dgBusy = false; }
 }
 
 /* ── 열쇠 꾸러미 ── */
