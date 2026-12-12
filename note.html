@@ -374,8 +374,11 @@ async function sync(){
 }
 
 /* ── 단축어 · 소리 ── */
-const scUrl = (n, min) => 'shortcuts://run-shortcut?name=' + enc(n) + (min != null ? '&input=text&text=' + enc(String(min)) : '');
-function runSc(k, min){ const n = nm(S.dev.sc[k]); if (!n) return ''; try{ location.href = scUrl(n, min); }catch(e){ return ''; } return n; }
+/* 알람에 일 이름(2026년 12월 13일, 작가가 정함): 「알람에 일 이름을 넘깁니다」를 켜면 '분|이름'을 넘긴다(단축어가 「끊기 · 이름」 레이블의 알람을 맞춘다).
+   끄면 전처럼 분만 — 고치기 전의 단축어도 돈다. 켬 · 끔은 같은 주소의 세 앱(티켓 · 노트 · 대출증)이 함께 보는 localStorage 'sc.label' */
+const scLbl = () => { try{ return localStorage.getItem('sc.label') === '1'; }catch(e){ return false; } };
+const scUrl = (n, min, lbl) => 'shortcuts://run-shortcut?name=' + enc(n) + (min != null ? '&input=text&text=' + enc(String(min) + (lbl && scLbl() ? '|' + String(lbl).replace(/[|\n]/g, ' ').trim() : '')) : '');
+function runSc(k, min, lbl){ const n = nm(S.dev.sc[k]); if (!n) return ''; try{ location.href = scUrl(n, min, lbl); }catch(e){ return ''; } return n; }
 let AC;
 function unlock(){ try{ AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); }catch(e){} }
 function chime(){   // 끝 시각: 맑은 두 음
@@ -403,7 +406,7 @@ function begin(){
   S.cur = { id: uid(), tid: it.tid, title: it.title, ref: it.ref, grp: it.grp, min, at: Date.now(), c0: dariChars(it.tid), rang: false, dari: true };
   S.curAt = Date.now(); store(); draw(); syncSoon();
   openApp(dariHref(it), 'dari');
-  const n = runSc('go', min);
+  const n = runSc('go', min, '노트 · ' + it.title);
   toast(n ? `${dur(min)} 다리를 시작합니다. 단축어 「${n}」을 부릅니다.` : `${dur(min)} 다리를 시작합니다. 끝은 ${hm(endOf(S.cur))}입니다.`);
 }
 /* 필기 끝 — 시간과 한 줄을 기록에 남기고 하루에 한 줄. 다리에서 보냈으면(목록에서 빠졌으면) 완료로 적는다 */
@@ -491,6 +494,8 @@ function setHtml(){
     <div class="mins"><input id="m0" type="number" inputmode="numeric"><input id="m1" type="number" inputmode="numeric"><input id="m2" type="number" inputmode="numeric"></div>
     <label for="scGo">시작할 때 부르는 단축어</label><input id="scGo" type="text" autocomplete="off" autocapitalize="off" placeholder="노트">
     <p>분을 글로 넘깁니다. 단축어에서 그 분만큼 타이머를 맞추면 끝 시각에 알람이 울립니다. 비우면 부르지 않습니다.</p>
+    <label class="chk"><input type="checkbox" id="scLbl"> 알람에 일 이름을 넘깁니다</label>
+    <p>켜면 분 뒤에 「|」와 일 이름을 붙여 넘깁니다. 단축어를 매뉴얼 「알람에 일 이름 띄우기」대로 고친 뒤에 켭니다. 티켓 · 대출증과 함께 켜지고 꺼집니다.</p>
     <label for="scEnd">끝낼 때 부르는 단축어</label><input id="scEnd" type="text" autocomplete="off" autocapitalize="off" placeholder="비워 두면 부르지 않습니다">
     <label class="chk"><input type="checkbox" id="snd"> 소리(이 화면이 열려 있을 때)</label>
   </section>
@@ -514,7 +519,7 @@ function setHtml(){
     <div class="btns"><button class="btn" id="copySql">SQL 복사</button></div>
   </section>`;
 }
-function fillSet(){ S.dev.mins.forEach((n, i) => $('#m' + i).value = n); $('#scGo').value = S.dev.sc.go; $('#scEnd').value = S.dev.sc.end; $('#snd').checked = !!S.dev.snd;
+function fillSet(){ S.dev.mins.forEach((n, i) => $('#m' + i).value = n); $('#scGo').value = S.dev.sc.go; $('#scEnd').value = S.dev.sc.end; $('#snd').checked = !!S.dev.snd; $('#scLbl').checked = scLbl();
   const b = S.dev.bj || {}; $('#bjUrl').value = b.url || ''; $('#bjKey').value = b.key || ''; $('#bjList').value = b.list || ''; }
 let toastT;
 function toast(s){ const t = $('#toast'); t.innerHTML = `<div class="toast" role="status">${esc(s)}</div>`; clearTimeout(toastT); toastT = setTimeout(() => t.innerHTML = '', 4200); }
@@ -542,6 +547,7 @@ document.addEventListener('change', e => {
   else if (/^m[012]$/.test(t.id)){ const v = ['#m0','#m1','#m2'].map(s => Math.round(+$(s).value));
     if (v.every(n => n >= 1 && n <= 600) && new Set(v).size === 3){ S.dev.mins = v.sort((a, b) => a - b); store(); } else { toast('1분에서 600분 사이의 서로 다른 세 숫자로 적어 주세요.'); fillSet(); } }
   else if (t.id === 'scGo' || t.id === 'scEnd'){ S.dev.sc[t.id === 'scGo' ? 'go' : 'end'] = nm(t.value); store(); }
+  else if (t.id === 'scLbl'){ try{ localStorage.setItem('sc.label', t.checked ? '1' : '0'); }catch(e){} }
   else if (t.id === 'snd'){ S.dev.snd = t.checked; store(); }
   else if (/^bj(Url|Key|List)$/.test(t.id)){ S.dev.bj = { url: nm($('#bjUrl').value).replace(/\/+$/, ''), key: nm($('#bjKey').value), list: nm($('#bjList').value) }; store(); pull(); }
 });

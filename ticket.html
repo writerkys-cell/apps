@@ -257,6 +257,8 @@ dialog.led::backdrop{background:rgba(21,59,52,.6)}
         <label class="ln">개찰할 때 <input id="scGo" type="text" autocomplete="off"></label>
         <label class="ln">끝낼 때 <input id="scEnd" type="text" autocomplete="off"></label>
         <label class="ln">일찍 끝낼 때 <input id="scStop" type="text" autocomplete="off"></label>
+        <label><input id="scLbl" type="checkbox"> 알람에 일 이름을 넘깁니다</label>
+        <p>켜면 분 뒤에 「|」와 일 이름을 붙여 넘깁니다(예: 45|티켓 · 작품 이름). 단축어를 매뉴얼 「알람에 일 이름 띄우기」대로 고친 뒤에 켭니다. 노트 · 대출증과 함께 켜지고 꺼집니다.</p>
         <p>개찰하면 표의 분을 단축어 입력으로 넘깁니다(타이머와 집중 모드). 시간을 채우고 「끝」을 누르면 ‘끝낼 때’의 단축어를 부릅니다(집중 모드 풀기). 일찍 끝내면 ‘일찍 끝낼 때’의 단축어만 부릅니다. 이름을 비우면 부르지 않습니다. 이름은 이 기기에만 적어 둡니다.</p>
         <h3>소리</h3>
         <label><input id="snd" type="checkbox"> 발권할 때와 끝낼 때 소리를 냅니다</label>
@@ -760,10 +762,13 @@ function play(k){
 }
 
 /* ── 단축어: fomo와 같은 주소. 분을 단축어 입력(글)으로 넘긴다. 맥·아이폰·아이패드 모두 부른다 ── */
-const scUrl = (n, min) => 'shortcuts://run-shortcut?name=' + enc(n) + (min != null ? '&input=text&text=' + enc(String(min)) : '');
-function runSc(k, min){
+/* 알람에 일 이름(2026년 12월 13일, 작가가 정함): 「알람에 일 이름을 넘깁니다」를 켜면 '분|이름'을 넘긴다(단축어가 「끊기 · 이름」 레이블의 알람을 맞춘다).
+   끄면 전처럼 분만 — 고치기 전의 단축어도 돈다. 켬 · 끔은 같은 주소의 세 앱(티켓 · 노트 · 대출증)이 함께 보는 localStorage 'sc.label' */
+const scLbl = () => { try{ return localStorage.getItem('sc.label') === '1'; }catch(e){ return false; } };
+const scUrl = (n, min, lbl) => 'shortcuts://run-shortcut?name=' + enc(n) + (min != null ? '&input=text&text=' + enc(String(min) + (lbl && scLbl() ? '|' + String(lbl).replace(/[|\n]/g, ' ').trim() : '')) : '');
+function runSc(k, min, lbl){
   const n = nm(S.dev.sc[k]); if (!n) return '';
-  try{ location.href = scUrl(n, min); }catch(e){ return ''; }
+  try{ location.href = scUrl(n, min, lbl); }catch(e){ return ''; }
   return n;
 }
 
@@ -864,8 +869,9 @@ function gate(){
   const n = nm(S.dev.sc.go);
   /* 스크리브너 링크와 단축어는 둘 다 다른 앱을 부르는 주소다. 단축어를 먼저 부르고 링크를 조금 뒤에 연다(작가가 정함) — 나중에 불린 스크리브너가 앞에 남고,
      브라우저가 둘째 부름을 막더라도 타이머는 걸려 있고 제목을 한 번 더 누르면 링크가 열린다. 단축어 이름이 비었으면 기다리지 않는다 */
-  if (!TOUCH && u && !isWeb(u)){ runSc('go', c.min); if (n) setTimeout(openTarget, 900); else openTarget(); }
-  else { if (!TOUCH && (k === 'write' || k === 'lecture' || u)) openTarget(); runSc('go', c.min); }
+  const lb = '티켓 · ' + (c.src || c.work);
+  if (!TOUCH && u && !isWeb(u)){ runSc('go', c.min, lb); if (n) setTimeout(openTarget, 900); else openTarget(); }
+  else { if (!TOUCH && (k === 'write' || k === 'lecture' || u)) openTarget(); runSc('go', c.min, lb); }
   toast((n ? `단축어 ‘${n}’에 ${c.min}분을 넘겼습니다.` : '단축어 이름이 비어 부르지 않았습니다.') + (TOUCH ? ' 제목을 누르면 일하는 곳이 열립니다.' : !TOUCH && (k === 'rev' || k === 'etc') && !u ? ' 방점의 이 일에 링크가 없어 열지 않았습니다.' : ''));
 }
 function finish(valid, why){
@@ -938,6 +944,7 @@ document.addEventListener('input', e => {
   const t = e.target, d = S.dev.sel;
   if (t.id === 'own'){ const n = Math.round(+t.value); if (n >= 1 && n <= 180){ d.min = n; store(); document.querySelectorAll('#kMin .key').forEach(k => k.setAttribute('aria-pressed', String(+k.dataset.v === n))); lcd(); } }
   else if (t.id === 'scGo' || t.id === 'scEnd' || t.id === 'scStop'){ S.dev.sc[{ scGo:'go', scEnd:'end', scStop:'stop' }[t.id]] = nm(t.value); store(); }
+  else if (t.id === 'scLbl'){ try{ localStorage.setItem('sc.label', t.checked ? '1' : '0'); }catch(e){} }
   else if (t.id === 'snd'){ S.dev.snd = t.checked; store(); }
   else if (/^bj(Url|Key|List)$/.test(t.id)){ S.dev.bj = S.dev.bj || {}; S.dev.bj[t.id.slice(2).toLowerCase()] = nm(t.value); store(); }
 });
@@ -956,7 +963,7 @@ document.addEventListener('change', e => {
     setInputs();
   }
 });
-function setInputs(){ S.cfg.mins.forEach((m, i) => $('#m' + i).value = m); $('#etcList').value = etcList().join(', '); $('#scGo').value = S.dev.sc.go; $('#scEnd').value = S.dev.sc.end; $('#scStop').value = S.dev.sc.stop; $('#snd').checked = !!S.dev.snd; const b = S.dev.bj || {}; $('#bjUrl').value = b.url || ''; $('#bjKey').value = b.key || ''; $('#bjList').value = b.list || ''; }
+function setInputs(){ S.cfg.mins.forEach((m, i) => $('#m' + i).value = m); $('#etcList').value = etcList().join(', '); $('#scGo').value = S.dev.sc.go; $('#scEnd').value = S.dev.sc.end; $('#scStop').value = S.dev.sc.stop; $('#snd').checked = !!S.dev.snd; $('#scLbl').checked = scLbl(); const b = S.dev.bj || {}; $('#bjUrl').value = b.url || ''; $('#bjKey').value = b.key || ''; $('#bjList').value = b.list || ''; }
 
 /* 시간은 개찰한 시각에서 잰다 — 창을 닫았다 열어도, 화면이 꺼졌다 켜져도 이어진다 */
 setInterval(() => {
