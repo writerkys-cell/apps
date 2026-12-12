@@ -278,7 +278,7 @@ function draw(){
     return `<h2 class="grp">${lab}</h2><ul>` + (a.length ? a.map(t => `<li class="row${t.on ? ' on' : ''}${t.done ? ' done' : ''}${t.wait ? ' wait' : ''}" data-id="${esc(t.id)}">
       <button class="pick" data-pick aria-pressed="${!!t.on}" aria-label="${esc(t.text)} 고르기" ${t.done ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ring" d="${RING}"/><circle class="dot" cx="12" cy="12" r="4.300"/><path class="tick" d="M6.500 12.500l4 4.200 8-9.700"/></svg></button>
       ${t.href && !t.done ? `<a class="ttl" href="${esc(t.href)}" data-go${/^https?:/i.test(t.href) ? ' target="_blank" rel="noopener"' : ''}><span>${esc(t.text)}</span>${t.rep ? '<i class="where">반복</i>' : ''}${t.lab ? `<i class="where">${esc(t.lab)}</i>` : ''}${t.pjn ? `<small class="pjn">${esc(t.pjn)}</small>` : ''}</a>` : `<div class="ttl"><span>${esc(t.text)}</span>${t.rep ? '<i class="where">반복</i>' : ''}${t.pjn ? `<small class="pjn">${esc(t.pjn)}</small>` : ''}</div>`}
-      ${t.dari ? '<span class="del" aria-hidden="true"></span>' : `<button class="del" data-del aria-label="${esc(t.text)} 지우기">×</button>`}</li>`).join('') : `<li class="empty">없음</li>`) + `</ul>`;
+      <button class="del" data-del aria-label="${esc(t.text)} 지우기"${t.dari ? ' title="다리에서도 지웁니다"' : ''}>×</button></li>`).join('') : `<li class="empty">없음</li>`) + `</ul>`;
   }).join('') + '<div class="tail"><button type="button" data-act="set">방점과 잇기</button></div>';
   const d = new Date(), n = L.filter(t => !t.done && (!t.dari || t.on)).length;   // 다리 글감은 고른 것만 센다
   $('#day').textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 ${'일월화수목금토'[d.getDay()]}요일`;
@@ -441,7 +441,8 @@ async function sync(){
 /* ── 다리의 글감(2026년 12월 10일, 작가가 정함) ──
    다리의 넘기지 않은 글감이 「다리」 묶음으로 뜬다(작품 꼬리표는 제목 아래 작게). 동그라미로 고르면 오늘 할 일이 되어 마당의 오늘 칸에 뜬다.
    제목을 누르면 노트가 그 글감을 고른 채 열린다(note.html#다리=<글감 id>) — 거기서 시간을 고르고 「다리 시작」.
-   여기서는 끝내지도 지우지도 않는다: 다리에서 「글감통으로」 · 「인박스로」를 누르면 다음에 받을 때 목록에서 빠지고 고른 것도 풀린다.
+   여기서는 끝내지 않는다: 다리에서 「글감통으로」 · 「인박스로」를 누르면 다음에 받을 때 목록에서 빠지고 고른 것도 풀린다.
+   2026년 12월 13일부터 ×(두 번 눌러 「지움」)로 지운다 — 다리에서도 지운다(dariDel).
    읽는 곳은 노트와 같다: 정리의 표 jeongri의 'dari-' 줄(로그인 storyM.session — 다리 · 정리 · 수첩과 같은 계정)과 같은 브라우저의 dari-v1.
    고른 표시는 표 sai의 hl에 'dari:<글감 id>'로, 이름표는 dm에(마당이 로그인 없이 그린다) */
 const DP = 'dari:', DPX = /^dari:/, SESS_KEY = 'storyM.session', NOWORK = '작품 없음';
@@ -559,6 +560,25 @@ function remove(t){
   S.del[t.id] = Date.now(); unpick(t.id); delete S.done[t.id]; delete S.add[t.id]; store();
   send('del', t.id, null);
 }
+/* 다리 글감 지우기(2026년 12월 13일, 작가가 정함 — 「오늘에서 지우면 다리의 인박스에서도 사라지게」).
+   다리가 지울 때와 같은 줄을 쓴다: 표 jeongri의 'dari-<id>'를 data {deleted:true}로(updated_at = 지금). 다리 · 노트는 다음에 받을 때 빼고, 마당은 dariGone으로 오늘 칸에서 뺀다.
+   로그인(storyM.session)이 있어야 한다. 실패하면 줄을 그대로 두고 알린다 */
+async function dariDel(t, row){
+  const c = sbConf(), s = readSess(), id = t.id.slice(DP.length);
+  if (!c || !s){ toast('다리의 글감을 지우려면 「방점과 잇기」에서 로그인해야 합니다'); return; }
+  row.classList.add('gone');
+  try{
+    const tok = await token(c);
+    const r = await fetch(c.url + '/rest/v1/jeongri?on_conflict=user_id,id', { method:'POST', cache:'no-store',
+      headers:{ apikey: c.key, Authorization: 'Bearer ' + tok, 'Content-Type':'application/json', Prefer:'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify([{ id: 'dari-' + id, user_id: s.user, data: { deleted: true }, updated_at: Date.now() }]) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    if (S.dari && Array.isArray(S.dari.list)) S.dari.list = S.dari.list.filter(x => x.id !== id);
+    unpick(t.id); delete S.dm[t.id]; store();
+    toast('다리에서도 지웠습니다');
+  }catch(e){ row.classList.remove('gone'); toast('지우지 못했습니다 · ' + (e.message || '연결')); }
+  setTimeout(draw, 240);
+}
 function addNew(text, todo){
   const id = uid();
   if (todo){ S.add[id] = { id, text, todo: true, at: Date.now() }; store(); draw(); }
@@ -573,7 +593,9 @@ document.addEventListener('click', e => {
   if (del){
     if (!del.classList.contains('arm')){ del.classList.add('arm'); del.innerHTML = '<b>지움</b>'; return; }
     const t = rowOf(del), row = del.closest('.row'); if (!t) return;
-    del.classList.remove('arm'); row.classList.add('gone'); remove(t);
+    del.classList.remove('arm');
+    if (t.dari){ dariDel(t, row); return; }   // 다리 글감(2026년 12월 13일): 다리에서도 지운다
+    row.classList.add('gone'); remove(t);
     setTimeout(draw, 240); return;
   }
   const pick = e.target.closest('[data-pick]');

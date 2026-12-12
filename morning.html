@@ -221,7 +221,29 @@ select#dateJump{
 .entryBody .note .ndari{font-family:var(--sans);font-size:11px;color:var(--dawn);margin-left:6px;border-bottom:1px dotted var(--dawn)}
 .entryBody .note .ndari.sent{color:var(--muted);border-bottom:none}
 .entryBody .note .ndel,.entryBody .note .ndari,.entryBody .note .ndate{white-space:nowrap}
+/* 다리로 보내기 창(2026년 12월 13일) */
+#drBox{display:none;position:fixed;inset:0;z-index:31;background:rgba(42,43,48,.35);align-items:center;justify-content:center;padding:20px}
+#drBox.show{display:flex}
+#drBox .card{background:var(--paper);width:100%;max-width:520px;max-height:calc(100vh - 40px);overflow:auto;padding:22px 26px;border-top:3px solid var(--dawn);box-shadow:0 12px 40px rgba(0,0,0,.18);box-sizing:border-box}
+#drBox h3{margin:0 0 10px;font-family:var(--sans);font-size:13px;font-weight:600;color:var(--dawn)}
+#drBox .ti{display:block;width:100%;box-sizing:border-box;font-family:var(--serif);font-size:17px;color:var(--ink);background:transparent;border:0;border-bottom:1px solid var(--line);padding:2px 0 6px;outline:none}
+#drBox .tags{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+#drBox .tags button{font-family:var(--sans);font-size:12.5px;border:1px solid var(--line);border-radius:999px;padding:3px 11px;background:transparent;color:var(--ink-soft);word-break:keep-all;overflow-wrap:anywhere;text-align:left;max-width:100%}
+#drBox .tags button[aria-pressed="true"]{border-color:var(--dawn);background:var(--dawn);color:#fff}
+#drBox .tags .none{font-family:var(--sans);font-size:12px;color:var(--muted);padding:3px 0}
+#drBox textarea{width:100%;box-sizing:border-box;min-height:110px;resize:vertical;font-family:var(--serif);font-size:calc(var(--fs,17px) - 2px);line-height:1.8;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:3px;padding:10px 12px}
+#drBox .tod{display:flex;gap:7px;align-items:center;margin-top:10px;font-family:var(--sans);font-size:13px;color:var(--ink-soft);word-break:keep-all}
+#drBox .tod input{accent-color:var(--dawn);width:15px;height:15px;margin:0;flex:none}
+#drBox .login{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px;font-family:var(--sans);font-size:12.5px;color:var(--ink-soft);word-break:keep-all}
+#drBox .login input{flex:1 1 140px;min-width:0;font-family:var(--sans);font-size:13px;border:1px solid var(--line);border-radius:3px;padding:5px 8px;background:#fff}
+#drBox .login button{font-family:var(--sans);font-size:13px;border:1px solid var(--dawn);color:var(--dawn);border-radius:3px;padding:5px 12px}
+#drBox .hint{margin:10px 0 0;font-family:var(--sans);font-size:12px;line-height:1.6;color:var(--muted);word-break:keep-all}
+#drBox .row{display:flex;justify-content:flex-end;margin-top:14px;font-family:var(--sans)}
+#drBox .row button{font-size:13px;padding:7px 16px;border-radius:3px;white-space:nowrap}
+#drBox .row .cancel{color:var(--muted);margin-right:6px}
+#drBox .row .go{background:var(--dawn);color:#fff}
 @media (max-width:520px){
+  #drBox .card{padding:18px 18px}
   #annBox .row{flex-wrap:wrap;gap:10px}
   #annBox .row .today{flex:1 0 100%}
   #annBox .row .btns{margin-left:auto}
@@ -359,9 +381,21 @@ textarea#editor[readonly]{color:var(--ink-soft)}
       <span class="btns">
         <button class="cancel" id="annCancel">취소</button>
         <button class="save" id="annSave">주석 저장</button>
-        <button class="dari" id="annDari" title="주석을 저장하고, 고른 본문과 주석을 다리의 인박스로 보냅니다">다리로</button>
+        <button class="dari" id="annDari" title="주석을 저장하고, 고른 본문과 주석을 다리로 보내는 창을 엽니다">다리로</button>
       </span>
     </div>
+  </div>
+</div>
+<div id="drBox" role="dialog" aria-modal="true" aria-labelledby="drHead">
+  <div class="card">
+    <h3 id="drHead">다리로 보내기</h3>
+    <input id="drTi" class="ti" type="text" autocomplete="off" placeholder="제목 (비우면 첫 문장)" aria-label="제목">
+    <div class="tags" id="drTags" role="group" aria-label="작품 꼬리표"></div>
+    <textarea id="drTx" aria-label="내용"></textarea>
+    <label class="tod"><input type="checkbox" id="drToday" checked> 마당의 오늘 칸에도 올리기</label>
+    <div class="login" id="drLogin" hidden></div>
+    <p class="hint" id="drHint"></p>
+    <div class="row"><button class="cancel" id="drCancel">취소</button><button class="go" id="drGo">다리로 보내기</button></div>
   </div>
 </div>
 
@@ -1041,7 +1075,7 @@ async function changeAnn(k, fn, okMsg){
     await putDay(k, data);
     cache[k] = data;
     if (curKey === k) renderEntry($("entryHost"), k, data);
-    toast(okMsg);
+    if (okMsg) toast(okMsg);
     return true;
   }catch(er){ toast("저장하지 못했습니다 · 연결을 확인해 주세요"); return false; }
   finally{ annBusy = false; }
@@ -1223,36 +1257,10 @@ async function saveAnn(toDari){
 $("annSave").onclick = ()=>saveAnn(false);
 $("annDari").onclick = ()=>saveAnn(true);
 
-/* ================= 다리로 (2026년 12월 7일, 작가가 정함) =================
-   주석이 달린 본문과 주석을 다리의 인박스로 보낸다. 길은 하루의 「다리로」와 같다 — 방점의 쪽지 표 bangjeom_act에 kind 'pick' 한 줄:
-   target 'mp'+주석 id, text {at, on:1, t:"본문\n\n— 주석", mp:일지의 날}. 다리가 어느 기기에서든 열릴 때 가져간다(dari.html의 pullHaru).
-   보낸 주석에는 dari(보낸 때)를 적어 일지 줄에 올린다 — 「다리로 보냄」으로 보이고 다시 보내지 않는다. */
-function bjConn(){
-  const tidy = u => String(u).trim().replace(/\/+$/,"");
-  const b = lsGet("bangjeom.cfg", null);
-  if (b && b.url && b.key) return { url:tidy(b.url), key:b.key, list:b.list || "bangjeom" };
-  const sj = (lsGet("sijak.cfg",{})||{}).bj || {};
-  if (sj.url && sj.key) return { url:tidy(sj.url), key:sj.key, list:sj.list || "bangjeom" };
-  const c = conn(); if (!c) return null;
-  return { url:c.url, key:c.key, list:sj.list || (lsGet("madang.keys",{})||{}).list || "bangjeom" };
-}
-let dariBusy = false;
-async function sendDari(k, a){
-  if (dariBusy) return false;
-  const e = cache[k], c = bjConn();
-  if (!e){ return false; }
-  if (!c){ toast("연결이 없어 다리로 보내지 못했습니다"); return false; }
-  dariBusy = true;
-  try{
-    const t = annDariText(e, a);
-    const r = await fetch(c.url+"/rest/v1/bangjeom_act", { method:"POST",
-      headers:{ apikey:c.key, Authorization:"Bearer "+c.key, "Content-Type":"application/json", Prefer:"return=minimal" },
-      body: JSON.stringify({ list:c.list, kind:"pick", target:"mp"+a.id, text:JSON.stringify({ at:Date.now(), on:1, t, mp:k }), device:"morning-"+myDevice() }) });
-    if (!r.ok) throw new Error("HTTP "+r.status);
-  }catch(er){ dariBusy = false; toast("다리로 보내지 못했습니다 · 주석 옆의 「다리로」로 다시 보낼 수 있습니다"); return false; }
-  dariBusy = false;
-  const when = new Date().toISOString();
-  await changeAnn(k, list => list.map(x => x.id === a.id ? Object.assign({}, x, { dari:when }) : x), "다리로 보냈습니다");
+/* 2026년 12월 13일부터 주석의 「다리로」도 아래 「다리로 보내기」 창을 연다 — 보내면(적어 두면) 주석에 dari를 적어 「다리로 보냄」 */
+function sendDari(k, a){
+  const e = cache[k]; if (!e) return false;
+  drOpen({ text: annDariText(e, a), md: k, done: () => changeAnn(k, list => list.map(x => x.id === a.id ? Object.assign({}, x, { dari: new Date().toISOString() }) : x), "") });
   return true;
 }
 
@@ -1261,24 +1269,180 @@ async function sendDari(k, a){
    글에는 표시를 남기지 않는다(일지에도 아무것도 더하지 않는다). 창을 띄우거나 묻지 않는다.
    · 읽는 모양(#reader, 보낸 뒤 포함): 글을 고르면 그 위에 「다리로」(#pickPop).
    · 쓰는 칸(textarea): 고른 글 위에 띄울 수 없어 상태줄 오른쪽에 「고른 글 다리로」(#lineDari). */
-let pickText = "", pickBusy = false;
-async function sendPick(text){
-  text = String(text||"").trim();
-  if (!text || pickBusy) return false;
-  const c = bjConn();
-  if (!c){ toast("연결이 없어 다리로 보내지 못했습니다"); return false; }
-  pickBusy = true;
-  try{
-    const at = Date.now();
-    const r = await fetch(c.url+"/rest/v1/bangjeom_act", { method:"POST",
-      headers:{ apikey:c.key, Authorization:"Bearer "+c.key, "Content-Type":"application/json", Prefer:"return=minimal" },
-      body: JSON.stringify({ list:c.list, kind:"pick", target:"mpt"+at.toString(36), text:JSON.stringify({ at, on:1, t:text, mp:todayKey }), device:"morning-"+myDevice() }) });
-    if (!r.ok) throw new Error("HTTP "+r.status);
-    toast("다리로 보냈습니다");
-    return true;
-  }catch(er){ toast("다리로 보내지 못했습니다 · 다시 골라 보내 주세요"); return false; }
-  finally{ pickBusy = false; }
+let pickText = "";
+function sendPick(text){
+  text = String(text||"").trim(); if (!text) return false;
+  drOpen({ text, md: todayKey });
+  return true;
 }
+
+/* ================= 다리로 보내기 창 (2026년 12월 13일, 작가가 정함) =================
+   작가의 말: 모닝페이지에서는 그날에 유효한 쓸 거리가 많이 나온다. 다리로 보낼 때 작품 꼬리표를 달 수 있어야 하고, 보낸 것은 마당의 오늘 칸에 떠야 한다.
+   · 오늘 글에서 고른 글 · 주석의 「다리로」가 모두 이 창을 연다: 제목(첫 문장으로 채워 둠) · 작품 꼬리표 · 내용 · 「마당의 오늘 칸에도 올리기」(처음부터 켬, 열 때마다 다시 켬).
+   · 길은 snap · 마당의 「떠오른 것」과 같다(전의 bangjeom_act pick 쪽지는 더 쓰지 않는다): 정리의 표 jeongri에 'dari-'+id 줄을 직접 쓴다.
+     로그인 storyM.session(다리 · 노트 · 「오늘」과 같은 계정), 열쇠는 conn()(미래). data = 다리의 글감 모양 {id:'mo…', seed, base, baseAt, draft:'', at, origin:'morning', md:일지의 날, title?, work?:{id,name}}.
+     다리는 origin 'morning'이면 출처 「모닝페이지 · md」로 보인다. 다리의 글감 모양을 바꾸면 snap · 마당과 함께 여기도.
+   · 오늘 칸: 올라간 뒤 미래 표 sai의 main에 hl['dari:'+id] · dm{t, w, at}을 합쳐 쓴다(snap의 pushPicks와 같은 법 — anon 열쇠, 합치기는 「오늘」의 pickMerge).
+   · 작품 꼬리표: 다시 프로젝트의 botaegi_kv 'works' 중 kind '본고' · 끝나지 않은 것(열쇠는 sijak.cfg의 bt → madang.keys의 bt).
+   · 보내지 못한 것은 morning.dari에 두었다가 로그인 · 연결되면 올린다 */
+const DR_KEY = "morning.dari", SESS_KEY = "storyM.session", DPX = "dari:", NOWORK = "작품 없음";
+let DR = (() => { const o = lsGet(DR_KEY, {}) || {}; return { items: Array.isArray(o.items) ? o.items.filter(x => x && x.id && x.data) : [], works: Array.isArray(o.works) ? o.works : [], worksAt: +o.worksAt || 0, work: o.work || "" }; })();
+const drSave = () => lsSet(DR_KEY, DR);
+let drCtx = null;
+const oneLine = t => String(t || "").replace(/\s+/g, " ").trim();
+const drNormal = t => { const a = String(t || "").replace(/\r/g, "").split("\n").map(l => l.replace(/\s+$/, "")); while (a.length && !a[0].trim()) a.shift(); while (a.length && !a[a.length - 1].trim()) a.pop(); return a.join("\n"); };
+/* 글감의 제목 — 다리 · 「오늘」의 defTitle과 같은 법(첫 문장의 앞부분, 스무 자쯤) */
+const defTitle = text => { let t = (String(text || "").split("\n").find(x => x.trim()) || "").trim().replace(/\s+/g, " "); const m = t.match(/^(.+?)[.!?。…⋯](\s|$)/); if (m) t = m[1];
+  if (t.length > 22){ const c = t.slice(0, 22), sp = c.lastIndexOf(" "); t = sp >= 10 ? c.slice(0, sp) : c; }
+  return t.replace(/[\s.,·:;!?'"“”‘’…⋯\-–—~]+$/, "").trim(); };
+function btConn(){
+  const pick = o => (o && o.url && o.key) ? { url:String(o.url).trim().replace(/\/+$/,""), key:String(o.key).trim() } : null;
+  return pick((lsGet("sijak.cfg",{})||{}).bt) || pick((lsGet("madang.keys",{})||{}).bt);
+}
+const drSess = () => { const x = lsGet(SESS_KEY, null); return x && x.access_token ? x : null; };
+const drExp = t => { try{ return JSON.parse(atob(String(t).split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).exp * 1000; }catch(e){ return 0; } };
+let drTokP = null;
+async function drToken(c){
+  const x = drSess(); if (!x) return null;
+  if (drExp(x.access_token) - Date.now() > 60000) return x.access_token;
+  if (!drTokP) drTokP = (async () => {
+    const r = await fetch(c.url + "/auth/v1/token?grant_type=refresh_token", { method:"POST", headers:{ apikey:c.key, "Content-Type":"application/json" }, body: JSON.stringify({ refresh_token: x.refresh_token }) });
+    if (!r.ok){
+      const now = drSess();   /* 다른 앱이 먼저 새로 받았으면 그것을 쓴다 */
+      if (now && now.access_token !== x.access_token && drExp(now.access_token) - Date.now() > 60000) return now.access_token;
+      if (r.status === 400 || r.status === 401){ try{ localStorage.removeItem(SESS_KEY); }catch(e){} }
+      throw new Error("로그인이 풀렸습니다");
+    }
+    const j = await r.json(), n = { access_token: j.access_token, refresh_token: j.refresh_token, user: x.user, email: x.email };
+    lsSet(SESS_KEY, n); return n.access_token;
+  })().finally(() => { drTokP = null; });
+  return drTokP;
+}
+async function drSignIn(email, password){
+  const c = conn(); if (!c) throw new Error("먼저 「연결」에 미래 열쇠를 적으세요");
+  const r = await fetch(c.url + "/auth/v1/token?grant_type=password", { method:"POST", headers:{ apikey:c.key, "Content-Type":"application/json" }, body: JSON.stringify({ email, password }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(/Invalid login/i.test(j.error_description || j.msg || "") ? "이메일 또는 비밀번호가 맞지 않습니다" : "로그인하지 못했습니다 (HTTP " + r.status + ")");
+  lsSet(SESS_KEY, { access_token: j.access_token, refresh_token: j.refresh_token, user: j.user && j.user.id, email });
+}
+async function drPullWorks(){
+  const b = btConn(); if (!b) return;
+  try{
+    const r = await fetch(b.url + "/rest/v1/botaegi_kv?select=data&id=eq.works", { headers:{ apikey:b.key, Authorization:"Bearer " + b.key }, cache:"no-store" });
+    if (!r.ok) return;
+    const j = await r.json(), d = j && j[0] && j[0].data; if (!Array.isArray(d)) return;
+    DR.works = d.filter(w => w && w.id && oneLine(w.title) && w.kind === "본고" && !w.done).map(w => ({ id:String(w.id), name:oneLine(w.title) }));
+    DR.worksAt = Date.now(); if (DR.work && !DR.works.some(w => w.id === DR.work)) DR.work = "";
+    drSave(); if ($("drBox").classList.contains("show")) drTags();
+  }catch(e){ /* 지난번 목록으로 */ }
+}
+function drTags(){
+  const all = [{ id:"", name:NOWORK }].concat(DR.works);
+  $("drTags").innerHTML = all.map(w => `<button type="button" data-dw="${w.id.replace(/"/g, "&quot;")}" aria-pressed="${w.id === DR.work}"></button>`).join("")
+    + (DR.works.length ? "" : `<span class="none">${btConn() ? (DR.worksAt ? "진행 중인 초고 작품이 없습니다" : "작품 목록을 받는 중") : "작품 목록은 시작이나 마당에 다시 열쇠가 있어야 보입니다"}</span>`);
+  [...$("drTags").querySelectorAll("[data-dw]")].forEach((el, i) => el.textContent = all[i].name);
+  const w = DR.works.find(v => v.id === DR.work);
+  $("drHint").textContent = (w ? `「${w.name}」 꼬리표 — 다리에서 「인박스로」를 누르면 타이핑의 그 작품 인박스로 갑니다. ` : "꼬리표가 없으면 다리에서 「글감통으로」 보냅니다. ")
+    + "다리 · 노트에 바로 들어갑니다." + (FS_TOUCH ? "" : " ⌘+엔터로 보냅니다.");
+}
+function drLoginDraw(){
+  const need = !drSess() && !!conn();
+  $("drLogin").hidden = !need;
+  if (need) $("drLogin").innerHTML = '<span>다리와 같은 계정으로 한 번 로그인합니다.</span><input id="drEm" type="email" placeholder="이메일" autocomplete="username"><input id="drPw" type="password" placeholder="비밀번호" autocomplete="current-password"><button type="button" id="drLg">로그인</button>';
+}
+function drOpen(ctx){
+  drCtx = ctx;
+  const body = drNormal(ctx.text);
+  $("drTi").value = defTitle(body); $("drTx").value = body; $("drToday").checked = true;
+  drTags(); drLoginDraw();
+  $("drBox").classList.add("show"); setTimeout(() => $("drTi").focus(), 30);
+  if (Date.now() - DR.worksAt > 600000) drPullWorks();
+}
+function drClose(){ $("drBox").classList.remove("show"); drCtx = null; }
+function drPut(){
+  const ti = oneLine($("drTi").value), tx = drNormal($("drTx").value);
+  if (!ti && !tx){ $("drTx").focus(); return; }
+  if (!conn()){ toast("「연결」에 미래 열쇠가 있어야 다리로 보냅니다"); return; }
+  const body = tx || ti, now = Date.now(), w = DR.works.find(v => v.id === DR.work), ctx = drCtx || {};
+  const id = "mo" + now.toString(36) + Math.random().toString(36).slice(2, 7);
+  const d = { id, seed: body, base: body, baseAt: now, draft: "", at: now, origin: "morning" };
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(ctx.md || ""))) d.md = ctx.md;
+  if (ti && ti !== defTitle(body)) d.title = ti;   /* 첫 문장 그대로면 다리가 알아서 — 고쳐 적었을 때만 */
+  if (w) d.work = { id: w.id, name: w.name };
+  DR.items.push({ id, data: d, u: now, up: 0, today: $("drToday").checked ? now : 0 }); drSave();
+  drClose();
+  if (ctx.done) ctx.done();
+  toast(!drSess() ? "적어 두었습니다 · 로그인하면 다리로 갑니다" : "다리로 보냅니다" + ($("drToday").checked ? " · 오늘 칸에도" : ""));
+  drFlush();
+}
+let drBusy = false;
+async function drFlush(quiet){
+  const c = conn(), x = drSess(); if (drBusy || !c) return;
+  const q = DR.items.filter(i => !i.up);
+  drBusy = true;
+  try{
+    if (q.length && x){
+      const tok = await drToken(c); if (!tok) return;
+      const r = await fetch(c.url + "/rest/v1/jeongri?on_conflict=user_id,id", { method:"POST", cache:"no-store",
+        headers:{ apikey:c.key, Authorization:"Bearer " + tok, "Content-Type":"application/json", Prefer:"resolution=merge-duplicates,return=minimal" },
+        body: JSON.stringify(q.map(i => ({ id: "dari-" + i.id, user_id: x.user, data: i.data, updated_at: i.u }))) });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      q.forEach(i => i.up = i.u); drSave();
+      if (!quiet) toast(q.length > 1 ? `다리에 ${q.length}개 넣었습니다` : "다리에 넣었습니다");
+    }
+    await drPushPicks(c);
+    DR.items = DR.items.filter(i => !i.up || i.today || Date.now() - i.data.at < 3 * 86400000); drSave();
+  }catch(e){ if (!quiet) toast("다리로 보내지 못했습니다 · " + e.message + " — 남겨 두었다가 다시 올립니다"); }
+  finally{ drBusy = false; }
+}
+/* 오늘 칸에 올리기 — 다리에 올라간 것만(아직 안 올라간 글감이 먼저 뜨면 눌러도 열리지 않는다). 「오늘」의 pickMerge와 같은 법(바꾸면 함께) */
+const dmMerge = (a, b) => { const o = Object.assign({}, a || {}); Object.keys(b || {}).forEach(id => { const x = b[id]; if (x && (!o[id] || (+x.at || 0) > (+o[id].at || 0))) o[id] = x; }); return o; };
+function pickMerge(a, b){
+  a = a || {}; if (!b) return { v:1, hl: a.hl || {}, off: a.off || {}, dm: a.dm || {} };
+  const hl = {}, off = {}, A = { hl: a.hl || {}, off: a.off || {} }, B = { hl: b.hl || {}, off: b.off || {} };
+  new Set([A, B].flatMap(x => Object.keys(x.hl).concat(Object.keys(x.off)))).forEach(id => {
+    const on = Math.max(+A.hl[id] || 0, +B.hl[id] || 0), of = Math.max(+A.off[id] || 0, +B.off[id] || 0);
+    if (on > of) hl[id] = on; else if (of) off[id] = of;
+  });
+  const dm = dmMerge(a.dm, b.dm); Object.keys(dm).forEach(id => { if (!hl[id]) delete dm[id]; });
+  return { v:1, hl, off, dm };
+}
+async function drPushPicks(c){
+  const ks = DR.items.filter(i => i.up && i.today);
+  if (!ks.length) return;
+  const H = { apikey:c.key, Authorization:"Bearer " + c.key, "Content-Type":"application/json" };
+  const r0 = await fetch(c.url + "/rest/v1/sai?select=data&id=eq.main", { headers:H, cache:"no-store" });
+  if (!r0.ok) throw new Error("오늘 칸 HTTP " + r0.status);
+  const rows = await r0.json(), remote = (rows && rows[0] && rows[0].data) || null, now = Date.now();
+  const add = { hl:{}, off:{}, dm:{} };
+  ks.forEach(i => { const k = DPX + i.id; add.hl[k] = i.today; add.dm[k] = { t: oneLine(i.data.title) || defTitle(i.data.base) || "(글감)", w: (i.data.work && i.data.work.name) || NOWORK, at: now }; });
+  const m = pickMerge(pickMerge({}, remote), add);
+  const r = await fetch(c.url + "/rest/v1/sai", { method:"POST", cache:"no-store", headers: Object.assign({ Prefer:"resolution=merge-duplicates,return=minimal" }, H),
+    body: JSON.stringify({ id:"main", data: m, device:"morning", updated_at: new Date().toISOString() }) });
+  if (!r.ok) throw new Error("오늘 칸 HTTP " + r.status);
+  ks.forEach(i => i.today = 0); drSave();
+}
+$("drCancel").onclick = drClose;
+$("drGo").onclick = drPut;
+$("drBox").addEventListener("click", async e => {
+  if (e.target.id === "drBox"){ drClose(); return; }
+  const t = e.target.closest("[data-dw]"); if (t){ DR.work = t.dataset.dw; drSave(); drTags(); return; }
+  if (e.target.id === "drLg"){
+    const em = oneLine($("drEm").value), pw = $("drPw").value; if (!em || !pw){ toast("이메일과 비밀번호를 넣으세요"); return; }
+    e.target.disabled = true;
+    try{ await drSignIn(em, pw); toast("로그인했습니다"); drLoginDraw(); drFlush(); }catch(er){ e.target.disabled = false; toast(er.message); }
+  }
+});
+$("drBox").addEventListener("keydown", e => {
+  if (e.key === "Escape"){ e.preventDefault(); drClose(); return; }
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)){ e.preventDefault(); drPut(); return; }
+  if (e.key === "Enter" && e.target.id === "drTi" && !e.isComposing && e.keyCode !== 229){ e.preventDefault(); $("drTx").focus(); }
+});
+window.addEventListener("online", () => drFlush(true));
+window.addEventListener("storage", e => { if (e.key === SESS_KEY) drFlush(); });
+setInterval(() => { if (document.visibilityState === "visible" && DR.items.some(i => !i.up || i.today)) drFlush(true); }, 60000);
+setTimeout(() => { if (DR.items.some(i => !i.up || i.today)) drFlush(true); }, 1500);
+
 /* 읽는 모양에서 고른 글 — 문단의 data-off로 원문의 자리를 찾아 원문 그대로 자른다 */
 function readerSel(){
   const sel = window.getSelection();
@@ -1321,7 +1485,7 @@ document.addEventListener("selectionchange", () => {
   b.addEventListener("click", async e => {
     e.stopPropagation();
     const t = pickText; if (!t.trim()) return;
-    if (await sendPick(t)){
+    if (sendPick(t)){
       $("pickPop").style.display = "none"; $("lineDari").hidden = true; charStat.style.display = "";
       if (id === "pickPopBtn"){ try{ window.getSelection().removeAllRanges(); }catch(er){} }
       else if (document.activeElement === editor){ const p = editor.selectionEnd; try{ editor.setSelectionRange(p, p); }catch(er){} }
