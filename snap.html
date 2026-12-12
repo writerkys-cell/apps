@@ -90,6 +90,8 @@ dialog .acts button{border:1px solid var(--ink);border-radius:8px;padding:.35rem
 .pm li{display:flex;align-items:baseline;gap:.5rem;border-bottom:1px solid rgba(120,95,0,.18);padding:.35rem 0}
 .pm li span{flex:1;min-width:0;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}
 .pm li button{flex:none;color:#8a7420;font-size:.95rem;padding:0 .2rem}
+.pm li span a{color:#5a4a0c;text-decoration:underline;text-underline-offset:2px}
+.pm li.ed textarea{flex:1;min-width:0;border:0;border-bottom:1px dashed rgba(120,95,0,.5);background:rgba(255,255,255,.4);font:inherit;font-size:1.05rem;padding:.2rem .25rem;resize:none;outline:none;color:inherit}
 .pm .ms{font-size:.76rem;color:#6d5e22;margin:.5rem 0 0}
 [hidden]{display:none!important}
 </style>
@@ -423,9 +425,39 @@ function pmDel(id){
   const n = S.pm.notes[id]; if (!n) return;
   delete S.pm.notes[id]; S.pm.off[id] = Date.now(); store(); drawPm(); pmSync();
 }
-function drawPm(){
+/* 메모 속 주소를 링크로(2026년 12월 13일, 작가가 정함) — http(s)://… · www.… . 끝의 문장부호는 링크에서 뺀다. 마당의 linkify와 같다(바꾸면 함께) */
+function linkify(t){
+  const re = /(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/gi; let out = '', last = 0, m;
+  while ((m = re.exec(t))){
+    let u = m[0]; const tail = (u.match(/[.,;:!?)\]}」』'"…]+$/) || [''])[0]; if (tail) u = u.slice(0, -tail.length);
+    if (!u){ continue; }
+    out += esc(t.slice(last, m.index)) + `<a href="${esc(/^www\./i.test(u) ? 'https://' + u : u)}" target="_blank" rel="noopener">${esc(u)}</a>`;
+    last = m.index + u.length; re.lastIndex = last;
+  }
+  return out + esc(t.slice(last));
+}
+/* 고치기(2026년 12월 13일, 작가가 정함): 메모의 글자를 누르면 그 자리가 입력칸이 되고, 「완료」(엔터)나 다른 곳을 누르면 고친 때(u)를 새로 적어 마당과 맞춘다.
+   다 지우면 뗀다. 주소를 누르면 사파리로 연다. 고치는 동안에는 목록을 다시 그리지 않는다(맞추기가 칸을 지우지 않게) */
+let pmEd = '';
+function pmEdit(id){
+  const n = S.pm.notes[id]; if (!n) return;
+  pmEd = id; drawPm(true);
+  const t = $('#pmEd'); if (!t) return; t.focus(); t.setSelectionRange(t.value.length, t.value.length); pmEdFit();
+}
+function pmEdFit(){ const t = $('#pmEd'); if (!t) return; t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; }
+function pmEdDone(){
+  const id = pmEd, t = $('#pmEd'); if (!id) return; pmEd = '';
+  const n = S.pm.notes[id], v = t ? t.value.replace(/\s+/g, ' ').trim() : '';
+  if (!n || !t){ drawPm(); return; }
+  if (!v){ pmDel(id); toast('비운 메모를 뗐습니다'); return; }
+  if (v !== n.t){ n.t = v; n.u = Date.now(); store(); drawPm(); toast('고쳤습니다'); pmSync(); }
+  else drawPm();
+}
+function drawPm(force){
+  if (pmEd && !force){ $('#pmMsg').textContent = pmMsg; return; }
   const list = Object.entries(S.pm.notes).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
-  $('#pmList').innerHTML = list.map(([id, n]) => `<li><span>${esc(n.t)}</span><button type="button" data-pmdel="${esc(id)}" aria-label="떼기">✕</button></li>`).join('');
+  $('#pmList').innerHTML = list.map(([id, n]) => (id === pmEd ? `<li class="ed"><textarea id="pmEd" rows="1" enterkeyhint="done" aria-label="메모 고치기">${esc(n.t)}</textarea></li>`
+    : `<li><span data-pmed="${esc(id)}">${linkify(n.t)}</span><button type="button" data-pmdel="${esc(id)}" aria-label="떼기">✕</button></li>`)).join('');
   $('#pmMsg').textContent = pmMsg;
   $('#pmGo').disabled = !$('#pmIn').value.trim();
 }
@@ -488,12 +520,17 @@ function toast(s){ $('#toast').innerHTML = `<div class="toast" role="status">${e
 /* ── 손 ── */
 $('#ti').value = S.draft.ti; $('#tx').value = S.draft.tx;
 document.addEventListener('input', e => {
+  if (e.target.id === 'pmEd'){ pmEdFit(); return; }
   if (e.target.id === 'pmIn'){ pmFit(); $('#pmGo').disabled = !e.target.value.trim(); return; }
   if (e.target.id === 'ti' || e.target.id === 'tx'){ S.draft = { ti: $('#ti').value, tx: $('#tx').value }; store(); drawGo(); if (e.target.id === 'tx') fit(); }
 });
+$('#pmList').addEventListener('keydown', e => { if (e.target.id === 'pmEd' && e.key === 'Enter' && !e.isComposing && e.keyCode !== 229){ e.preventDefault(); e.target.blur(); } });
+$('#pmList').addEventListener('focusout', e => { if (e.target.id === 'pmEd') pmEdDone(); });
 $('#pmIn').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229){ e.preventDefault(); pmAdd(); } });
 $('#ti').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229){ e.preventDefault(); $('#tx').focus(); } });
 document.addEventListener('click', e => {
+  if (e.target.closest('#pmList a')) return;   // 주소 — 링크가 연다
+  const pe = e.target.closest('[data-pmed]'); if (pe){ pmEdit(pe.dataset.pmed); return; }
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.work != null && b.closest('#tags')){ S.work = b.dataset.work; store(); drawTags(); return; }
   if (b.id === 'go'){ put(); return; }

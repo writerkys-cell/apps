@@ -337,6 +337,8 @@ dialog.pgd::backdrop{background:rgba(37,34,29,.45)}
 .memo li{display:grid;grid-template-columns:1fr auto;align-items:start;border-bottom:1px solid rgba(120,95,0,.18)}
 .memo .t,.memo .add{font-family:"Nanum Pen Script",cursive;font-size:23px;line-height:1.15;padding:3px 0;outline:none;word-break:break-word;min-height:1.15em}
 .memo .t:focus{background:rgba(255,255,255,.35)}
+.memo .t{cursor:text}
+.memo .t a{color:#5a4a0c;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px;overflow-wrap:anywhere;cursor:pointer}
 .memo .x{border:0;background:transparent;color:#8a7420;font-size:15px;line-height:1;padding:6px 2px 4px 8px;cursor:pointer;opacity:.45}
 .memo li:hover .x,.memo .x:focus-visible{opacity:1}
 .memo .add{display:block;width:100%;border:0;border-bottom:1px dashed rgba(120,95,0,.35);background:transparent;color:inherit;margin-top:2px}
@@ -1496,12 +1498,23 @@ function memoMerge(a, b){
   Object.keys(off).forEach(id => { if (off[id] < cut) delete off[id]; });
   return { v:1, notes, off };
 }
+/* 메모 속 주소를 링크로(2026년 12월 13일, 작가가 정함) — http(s)://… · www.… . 끝의 문장부호는 링크에서 뺀다. snap의 linkify와 같다(바꾸면 함께) */
+function linkify(t){
+  const re = /(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/gi; let out = '', last = 0, m;
+  while ((m = re.exec(t))){
+    let u = m[0]; const tail = (u.match(/[.,;:!?)\]}」』'"…]+$/) || [''])[0]; if (tail) u = u.slice(0, -tail.length);
+    if (!u){ continue; }
+    out += esc(t.slice(last, m.index)) + `<a href="${esc(/^www\./i.test(u) ? 'https://' + u : u)}" target="_blank" rel="noopener">${esc(u)}</a>`;
+    last = m.index + u.length; re.lastIndex = last;
+  }
+  return out + esc(t.slice(last));
+}
 const memoTyping = () => { const a = document.activeElement; return !!(a && a.closest && a.closest('#memoList')); };
 let memoMsg = '';
 function drawMemo(){
   const list = Object.entries(M.notes).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
   $('#memoList').innerHTML = list.map(([id, n]) =>
-    `<li data-id="${esc(id)}"><span class="t" contenteditable="plaintext-only" spellcheck="false">${esc(n.t)}</span><button type="button" class="x" aria-label="떼기">✕</button></li>`).join('');
+    `<li data-id="${esc(id)}"><span class="t" spellcheck="false">${linkify(n.t)}</span><button type="button" class="x" aria-label="떼기">✕</button></li>`).join('');
   drawMemoMsg();
 }
 function drawMemoMsg(){
@@ -1550,7 +1563,18 @@ $('#memoList').addEventListener('focusout', e => {
   if (n && !n.t.trim()){ delete M.notes[id]; M.off[id] = Date.now(); memoSave(); memoSoon(); }
   setTimeout(() => { if (!memoTyping()) drawMemo(); }, 0);
 });
+/* 고치기(2026년 12월 13일): 글자는 평소에 링크가 보이는 그림이고, 주소가 아닌 곳을 누르면 그 자리에서 고치는 칸이 된다(누른 곳에 커서). 주소를 누르면 새 창으로 연다 */
+function memoEdit(sp, x, y){
+  const li = sp.closest('li'), n = li && M.notes[li.dataset.id]; if (!n) return;
+  sp.textContent = n.t; sp.setAttribute('contenteditable', 'plaintext-only'); sp.focus();
+  const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null, sel = getSelection();
+  if (r && sp.contains(r.startContainer)){ sel.removeAllRanges(); sel.addRange(r); }
+  else { const rr = document.createRange(); rr.selectNodeContents(sp); rr.collapse(false); sel.removeAllRanges(); sel.addRange(rr); }
+}
 $('#memoList').addEventListener('click', e => {
+  if (e.target.closest('a')) return;   // 주소 — 링크가 연다
+  const sp = e.target.closest('.t');
+  if (sp && sp.getAttribute('contenteditable') == null){ memoEdit(sp, e.clientX, e.clientY); return; }
   const x = e.target.closest('.x'); if (!x) return;
   const id = x.closest('li').dataset.id; delete M.notes[id]; M.off[id] = Date.now(); memoSave(); drawMemo(); memoSoon();
 });
