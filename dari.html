@@ -844,6 +844,7 @@ function tpToWork(m, p){
   if(!tpInPut(body)){ toast("타이핑의 인박스에 적지 못했습니다 — 글감은 그대로 있습니다", 5200); return; }
   m.tp = { at:Date.now(), work:nm };
   outDone(m, p.t); save(); showView("list");
+  if(mqHere()){ scvGo(m).then(function(ok){ toast("타이핑의 '" + nm + "' 인박스로 보냈습니다 · " + (ok ? "스크리브너에 붙일 글을 복사했습니다" : "복사하지 못했습니다 — 아래 「스크리브너에 붙일 것」에서 다시 누르세요"), 5200); }); return; }
   toast("타이핑의 '" + nm + "' 인박스로 보냈습니다 · " + fmt(len(p.t)) + "자 — 타이핑을 열면 들어갑니다", 4200);
 }
 /* 아이폰에서 눌러 둔 것을 타이핑이 있는 기기의 다리가 적는다 */
@@ -858,7 +859,33 @@ function outBody(m, t){
   return { title:String(m.title || "").replace(/\s+/g, " ").trim() || defTitle(t), text:cardSum(m), source:cardSrc(m), research:normal(m.res || "").trim(),
            comment:[cmt, t].filter(Boolean).join("\n\n"), tags:cardTags(m), project:"아이디어", device:"다리", created:new Date(m.at || Date.now()).toISOString() };
 }
+/* ---- 스크리브너로(2026년 12월 14일, 작가가 정함) ----
+   「글감통으로」 · 「인박스로」로 끝낸 글감은 하던 대로 가고, 같은 글감을 스크리브너 프로젝트 writerKYS의 글감 폴더에도 손으로 넣는다
+   (종이로 먼저 품고, 보완할 점이 있으면 글감통에 묻는다 — 두 길을 함께 가 본다). 모델 문장(「모델로 저장」)은 하지 않는다.
+   끝낼 때 붙일 글을 m.scv = {t, at}에 적는다(outDone). 맥에서는 그 글을 플레인텍스트로 복사하고 폴더를 연다(scvGo).
+   작가가 새 텍스트의 본문에 붙인 뒤 잘라서 제목 · 시놉시스 · 노트 · 태그로 옮긴다. 그래서 안내 글자 없이 빈 줄로만 나눈다:
+     제목 / 키운 글(본문) / 처음 글감(시놉시스) / 출처 한 줄 · 서가에서 적은 한 줄 · 조사(노트) / 작품 이름에서 빈칸을 뺀 것, 꼬리표가 없으면 「글감」(태그)
+   아이폰 · 아이패드에서 끝낸 것은 맞추기로 맥에 건너와 인박스 화면의 「스크리브너에 붙일 것」에 뜬다. 「붙였음」을 누르면 m.scv = {done}만 남긴다. */
+var SCV_URL = "x-scrivener-item:///Users/gim-yeonsu/Library/CloudStorage/Dropbox/Apps/Scrivener/writerKYS.scriv?id=D9E771CB-CECA-41C4-A83A-6A573A1D028B";
+function scvText(m, t){
+  var title = String(m.title || "").replace(/\s+/g, " ").trim() || defTitle(t);
+  var note = [cardSrc(m), m.src && m.src.cmt ? normal(m.src.cmt).trim() : "", normal(m.res || "").trim()].filter(Boolean).join("\n");
+  var tag = m.work && m.work.name ? String(m.work.name).replace(/\s+/g, "") : "";
+  return [title, normal(t).trim(), cardSum(m), note, tag || "글감"].filter(Boolean).join("\n\n");
+}
+function scvCopy(text){
+  function old(){ var ta = document.createElement("textarea"); ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select();
+    var ok = false; try{ ok = document.execCommand("copy"); }catch(e){} ta.remove(); return ok; }
+  try{ if(navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).then(function(){ return true; }, function(){ return old(); }); }catch(e){}
+  return Promise.resolve(old());
+}
+function scvWaiting(){ return S.items.filter(function(m){ return m.sentAt && m.scv && m.scv.t && !m.scv.done; }).sort(function(a, b){ return (b.scv.at || 0) - (a.scv.at || 0); }); }
+function scvGo(m){   /* 맥에서만 — 복사하고 스크리브너의 글감 폴더를 연다 */
+  if(!mqHere() || !m || !m.scv || !m.scv.t) return Promise.resolve(false);
+  return scvCopy(m.scv.t).then(function(ok){ try{ location.href = SCV_URL; }catch(e){} return ok; });
+}
 function outDone(m, t){
+  if(!(m.src && m.src.kind === "quote")) m.scv = { t:scvText(m, t), at:Date.now() };
   m.sent = t; m.draft = ""; delete m.cut;
   m.fix = false; m.fixText = ""; m.fixN = 0;
   m.sentAt = Date.now();
@@ -882,12 +909,14 @@ function tpToGeulgam(){
     return;
   }
   mbBusy = m.id; tpEl.stop.disabled = true; tpEl.stop.textContent = "넣는 중…";
+  var scvPre = scvCopy(scvText(m, p.t));
   mbSave(body).then(function(j){
     var file = (j && Array.isArray(j.files) && j.files[0]) || "";
     mbBusy = ""; tpEl.stop.textContent = "글감통으로";
     m.mb = { at:Date.now(), file:file };
     outDone(m, p.t); save(); showView("list");
-    toast("글감통에 넣었습니다" + (file ? " — " + file.split("/").pop() : ""), 3600);
+    scvPre.then(function(ok){ try{ location.href = SCV_URL; }catch(e){}
+      toast("글감통에 넣었습니다 · " + (ok ? "스크리브너에 붙일 글을 복사했습니다" : "복사하지 못했습니다 — 아래 「스크리브너에 붙일 것」에서 다시 누르세요"), 5200); });
   }).catch(function(e){
     mbBusy = ""; tpEl.stop.textContent = "글감통으로"; tpRenderCount();
     toast(e && e.answered ? "글감통이 받지 않았습니다: " + e.message : "글감통 서버에 닿지 못했습니다 — 이 맥에서 글감통 서버가 켜져 있는지 보세요. 글감은 그대로 있습니다", 5200);
@@ -915,7 +944,7 @@ function carryOut(){
 }
 function outBack(m){   /* 기다리는 것을 인박스로 되돌린다 — 넣은 글은 쓰는 칸으로 */
   if(!m.out || m.mb) return;
-  m.draft = m.sent || m.draft || ""; delete m.out; delete m.sentAt; delete m.sent;
+  m.draft = m.sent || m.draft || ""; delete m.out; delete m.sentAt; delete m.sent; delete m.scv;
   save(); renderList(); renderHead();
 }
 
@@ -1084,6 +1113,21 @@ function renderList(){
       r.appendChild(o); r.appendChild(stx); r.appendChild(bk); wb.appendChild(r);
     });
     w.appendChild(wb);
+  }
+  var sv = mqHere() ? scvWaiting() : [];
+  if(sv.length){
+    var vb = el("div", "waitout");
+    vb.appendChild(el("p", "lead", "스크리브너에 붙일 것 " + sv.length + "개 — 「복사하고 열기」를 누르면 글이 복사되고 스크리브너의 글감 폴더가 열립니다. 새 텍스트에 붙였으면 「붙였음」."));
+    sv.forEach(function(m){
+      var r = el("div", "ms"), o = el("span", "open", firstLine(m.scv.t) || "(제목 없음)");
+      var stx = el("span", "st", dayText(m.scv.at || m.sentAt));
+      var cp = el("button", "act", "복사하고 열기"); cp.type = "button"; cp.style.marginRight = ".8rem";
+      cp.onclick = function(){ scvGo(m).then(function(ok){ toast(ok ? "복사했습니다 — 스크리브너의 새 텍스트에 붙이세요" : "복사하지 못했습니다", 3200); }); };
+      var dn = el("button", "act", "붙였음"); dn.type = "button"; dn.title = "이 목록에서 뺍니다";
+      dn.onclick = function(){ m.scv = { done:Date.now() }; save(); renderList(); };
+      r.appendChild(o); r.appendChild(stx); r.appendChild(cp); r.appendChild(dn); vb.appendChild(r);
+    });
+    w.appendChild(vb);
   }
   if(!xs.length){ var b = el("div", "blank"); b.innerHTML = "기다리는 글감이 없습니다.<br>방점에서 글감의 제목을 누르거나 타이핑에서 '새 글감'을 누르면 여기로 들어옵니다."; w.appendChild(b); return; }
   xs.forEach(function(m){
