@@ -118,6 +118,19 @@ details.menu>div label input{width:72px;padding:3px 6px}
 .detail textarea.memo{width:100%;min-height:64px;background:var(--panel2);border-color:transparent}
 .detail textarea.memo:focus{background:var(--panel)}
 .cards{display:flex;flex-direction:column;gap:10px}
+.detail textarea.q{width:100%;min-height:52px;font-size:15px;line-height:1.6}
+.detail details.ivmemo{margin-top:18px}
+.detail details.ivmemo>summary{font-size:12px;color:var(--muted);cursor:pointer;list-style:none;display:flex;justify-content:space-between}
+.detail details.ivmemo>summary::-webkit-details-marker{display:none}
+.detail details.ivmemo>summary>span:first-child::before{content:'▸ ';}
+.detail details.ivmemo[open]>summary>span:first-child::before{content:'▾ ';}
+.detail details.ivmemo>summary>span:last-child{text-align:right}
+.detail details.ivmemo textarea.memo{margin-top:4px}
+.kindtag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:5px;background:var(--accent-bg);color:var(--accent);margin-right:6px;vertical-align:2px}
+.ed-meta select{padding:3px 6px;font-size:13px}
+.pr-cover .q{font-size:calc(34px * var(--ps));line-height:1.45;margin:0;white-space:pre-wrap;word-break:keep-all;color:inherit}
+.a6 .cover .q{font-size:calc(14pt * var(--fs));margin:0;line-height:1.45;white-space:pre-wrap;word-break:keep-all;color:#000}
+.a4 .sec .q{font-weight:600;margin:0 0 3mm;white-space:pre-wrap}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px 8px}
 .card.over{border-color:#e9b56a}
 .card textarea{width:100%;min-height:72px;border:none;padding:2px 0;font-size:15px;background:transparent}
@@ -281,7 +294,7 @@ function unsentScratch(l){const b=scratchBatches(l);return b[b.length-1];}
 function lastSentScratch(l){const b=scratchBatches(l);for(let i=b.length-2;i>=0;i--)if(b[i])return b[i];return '';}
 function freshForPrompt(l){const u=unsentScratch(l);if(u)return{text:u,resend:false};return{text:lastSentScratch(l),resend:true};}
 const stampNow=()=>{const n=new Date();return `${n.getMonth()+1}월 ${n.getDate()}일 ${String(n.getHours()).padStart(2,'0')}:${String(n.getMinutes()).padStart(2,'0')}`;};
-const hasContent=l=>l.topics.some(t=>t.title.trim()||t.cards.some(c=>c.text.trim()));
+const hasContent=l=>l.topics.some(t=>t.title.trim()||(isIv(l)&&t.summary.trim())||t.cards.some(c=>c.text.trim()));
 const curTopic=()=>{const l=cur();return l&&l.topics.find(t=>t.id===ui.topicId);};
 
 function sample(){
@@ -314,6 +327,12 @@ const topicEst=(l,t)=>topicChars(t)/(l.cpm||280);
 const allocated=l=>l.topics.reduce((a,t)=>a+(+t.minutes||0),0);
 const lectEst=l=>l.topics.reduce((a,t)=>a+topicEst(l,t),0);
 const col=i=>COLORS[i%COLORS.length];
+/* 형식(2026-12-13): l.format==='interview'면 인터뷰. 같은 칸을 다르게 부른다 — title=제목(선택), summary=질문, cards=답변, memo=답변 메모 */
+const isIv=l=>!!l&&l.format==='interview';
+const V=l=>isIv(l)?{kind:'인터뷰',unit:'질문',script:'답변'}:{kind:'강연',unit:'요지',script:'대본'};
+const firstLine=s=>String(s||'').trim().split('\n')[0].trim();
+function tName(l,t){if(t.title&&t.title.trim())return t.title;if(isIv(l)){const q=firstLine(t.summary);return q.length>48?q.slice(0,48)+'…':q;}return '';}
+const tPh=l=>isIv(l)?'질문 없음':'제목 없는 요지';
 function fmtDur(m){if(!m||m<=0)return'0분';const s=Math.round(m*60);if(s<60)return s+'초';const mm=Math.floor(s/60),ss=s%60;return ss?`${mm}분 ${ss}초`:`${mm}분`;}
 function fmtClock(ms){const s=Math.max(0,Math.floor(ms/1000));const m=Math.floor(s/60);return String(m).padStart(2,'0')+':'+String(s%60).padStart(2,'0');}
 function clockAt(l,off){if(!l.startTime)return'';const p=l.startTime.split(':').map(Number);if(p.length<2||isNaN(p[0]))return'';const t=p[0]*60+p[1]+Math.round(off);return String(Math.floor(t/60)%24).padStart(2,'0')+':'+String(((t%60)+60)%60).padStart(2,'0');}
@@ -323,7 +342,7 @@ function topicStatus(l,t){
   if(!filled)return t.memo.trim()?{label:'메모만',cls:'st-memo'}:{label:'비어 있음',cls:'st-empty'};
   if(t.cards.some(c=>c.draft&&c.text.trim()))return{label:'초안 다듬는 중',cls:'st-wip'};
   const est=topicEst(l,t);
-  if(t.minutes>0&&est>=t.minutes*0.8)return{label:'대본 완료',cls:'st-done'};
+  if(t.minutes>0&&est>=t.minutes*0.8)return{label:V(l).script+' 완료',cls:'st-done'};
   return{label:'작성 중',cls:'st-wip'};
 }
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),1800);}
@@ -359,16 +378,17 @@ function renderHome(){
   const ls=[...db.lectures].sort((a,b)=>b.updatedAt-a.updatedAt);
   app.innerHTML=`<div class="home">
     <h1>lecture</h1>
-    <p class="lead">강연의 요지를 적고, 시간을 안배하고, 대본을 카드로 씁니다.</p>
+    <p class="lead">강연의 요지를 적고, 시간을 안배하고, 대본을 카드로 씁니다. 방송이나 인터뷰는 질문마다 답변을 준비합니다.</p>
     <div class="home-actions">
       <button class="primary" data-act="new">새 강연</button>
+      <button data-act="newIv">새 인터뷰</button>
       <button data-act="import">JSON 불러오기</button>
       ${ls.length?'':'<button data-act="sample">예시 강연 만들기</button>'}
     </div>
     ${ls.length?`<div class="lect-grid">${ls.map(l=>`
       <div class="lect" data-act="open" data-id="${l.id}">
-        <h3>${esc(l.title)||'<span class="muted">제목 없음</span>'}</h3>
-        <div class="meta">총 ${l.totalMinutes}분 · 요지 ${l.topics.length}개 · 대본 약 ${fmtDur(lectEst(l))}</div>
+        <h3>${isIv(l)?'<span class="kindtag">인터뷰</span>':''}${esc(l.title)||'<span class="muted">제목 없음</span>'}</h3>
+        <div class="meta">총 ${l.totalMinutes}분 · ${V(l).unit} ${l.topics.length}개 · ${V(l).script} 약 ${fmtDur(lectEst(l))}</div>
         <div class="meta small">${l.date?esc(l.date)+' · ':''}${esc(l.place)||''}${l.place||l.date?' · ':''}수정 ${new Date(l.updatedAt).toLocaleDateString('ko-KR')}</div>
         <button class="ghost del" data-act="delete" data-id="${l.id}">삭제</button>
       </div>`).join('')}</div>`
@@ -384,7 +404,7 @@ function renderEditor(){
   app.innerHTML=`<div class="editor">
     <div class="ed-head">
       <button class="ghost" data-act="home">← 목록</button>
-      <input class="title" data-lf="title" value="${esc(l.title)}" placeholder="강연 제목">
+      <input class="title" data-lf="title" value="${esc(l.title)}" placeholder="${V(l).kind} 제목">
       <button data-act="present">발표 모드</button>
       <details class="menu"><summary>인쇄 ▾</summary><div>
         <button data-act="printA6">A6 가로 카드</button>
@@ -419,7 +439,8 @@ function renderEditor(){
       <label>날짜 <input class="t" type="date" data-lf="date" value="${esc(l.date)}"></label>
       <label>시작 시각 <input class="t" type="time" data-lf="startTime" value="${esc(l.startTime)}"></label>
       <label>장소 <input class="t" style="width:150px" data-lf="place" value="${esc(l.place)}" placeholder="장소"></label>
-      <label>청중 <input class="t" style="width:240px" data-lf="audience" value="${esc(l.audience||'')}" placeholder="누가, 몇 명, 어떤 상태로 듣는지"></label>
+      <label>형식 <select data-lf="format"><option value="lecture" ${isIv(l)?'':'selected'}>강연</option><option value="interview" ${isIv(l)?'selected':''}>인터뷰</option></select></label>
+      <label>${isIv(l)?'매체':'청중'} <input class="t" style="width:240px" data-lf="audience" value="${esc(l.audience||'')}" placeholder="${isIv(l)?'방송·매체, 진행자, 듣는 사람':'누가, 몇 명, 어떤 상태로 듣는지'}"></label>
       <span class="spacer"></span>
       <span id="alloc"></span>
     </div>
@@ -427,9 +448,10 @@ function renderEditor(){
     <div class="ed-body">
       <div class="sidebar">
         <div class="srow ${ui.pane==='scratch'?'sel':''}" data-act="scratch"><span>생각 모으기</span><span class="c" id="scratchCnt"></span></div>
-        <div class="hd"><span>요지</span><span id="estTotal"></span></div>
+        <div class="hd"><span>${V(l).unit}</span><span id="estTotal"></span></div>
         <div id="tlist"></div>
-        <button class="addcard" data-act="addTopic" style="margin-top:6px">+ 요지 추가</button>
+        <button class="addcard" data-act="addTopic" style="margin-top:6px">+ ${V(l).unit} 추가</button>
+        ${isIv(l)?'<button class="addcard" data-act="qsheet" style="margin-top:6px">질문지 붙여넣기</button>':''}
       </div>
       <div class="detail" id="detail"></div>
     </div>
@@ -443,8 +465,8 @@ function renderDerived(){
   alloc.innerHTML=`총 ${l.totalMinutes}분 중 ${a}분 배정 `+(rest>0?`<span class="badge warn">${rest}분 남음</span>`:rest<0?`<span class="badge bad">${-rest}분 초과</span>`:`<span class="badge ok">딱 맞음</span>`);
   const tb=document.getElementById('timebar');
   const total=Math.max(l.totalMinutes,a,1);
-  tb.innerHTML=l.topics.map((t,i)=>`<div style="flex:${+t.minutes||0};background:${col(i)}" title="${esc(t.title)} ${t.minutes}분"></div>`).join('')+(rest>0?`<div class="rest" style="flex:${rest}"></div>`:'');
-  document.getElementById('estTotal').textContent=`대본 약 ${fmtDur(lectEst(l))}`;
+  tb.innerHTML=l.topics.map((t,i)=>`<div style="flex:${+t.minutes||0};background:${col(i)}" title="${esc(tName(l,t))} ${t.minutes}분"></div>`).join('')+(rest>0?`<div class="rest" style="flex:${rest}"></div>`:'');
+  document.getElementById('estTotal').textContent=`${V(l).script} 약 ${fmtDur(lectEst(l))}`;
   const un=chars(unsentScratch(l));document.getElementById('scratchCnt').textContent=un?`새 생각 ${un}자`:'';
   updateSendHint();
   document.querySelector('.srow')?.classList.toggle('sel',ui.pane==='scratch');
@@ -452,13 +474,22 @@ function renderDerived(){
     <div class="trow ${ui.pane==='topic'&&t.id===ui.topicId?'sel':''}" draggable="true" data-act="selTopic" data-id="${t.id}">
       <span class="dot" style="background:${col(i)}"></span>
       <span class="mins">${t.minutes}분</span>
-      <div class="tt"><div class="name ${t.title?'':'ph'}">${esc(t.title)||'제목 없는 요지'}</div>
+      <div class="tt"><div class="name ${tName(l,t)?'':'ph'}">${esc(tName(l,t))||tPh(l)}</div>
       <div class="st ${s.cls}">${s.label}${est>0?` · 약 ${fmtDur(est)}`:''}</div></div>
     </div>`;}).join('');
 }
 function updateSendHint(){const l=cur();const h=document.getElementById('sendHint');if(!l||!h)return;const un=chars(unsentScratch(l));const ls=lastSentScratch(l);h.textContent=un?`보낼 새 생각 ${un}자`:ls?`새 생각 없음. 마지막에 보낸 생각(${chars(ls)}자)을 다시 담습니다.`:'적은 생각이 없습니다.';}
 function renderScratch(){
   const l=cur();const d=document.getElementById('detail');const first=!hasContent(l);
+  if(isIv(l)){d.innerHTML=`<div class="scratch">
+    <div class="row"><div class="ttl" style="font-size:18px;font-weight:500">생각 모으기</div></div>
+    <p class="muted small" style="margin:0 0 10px">인터뷰에서 하고 싶은 말, 나올 것 같은 질문, 떠오르는 일화를 순서 없이 적습니다. 질문지를 받았으면 왼쪽의 "질문지 붙여넣기"로 질문을 먼저 세우세요. 1) "질문 정리"로 질문과 시간과 메모를 세우고, 2) "답변 채우기"로 답변 초안을 받고, 3) 카드를 내 말로 고칩니다.</p>
+    <textarea data-lf="scratch" placeholder="꼭 하고 싶은 말, 나올 것 같은 질문, 일화, 피하고 싶은 이야기...">${esc(l.scratch||'')}</textarea>
+    <div class="bar"><button class="primary" data-act="copySkeleton">1. 질문 정리</button><button data-act="copyFill" ${first?'disabled title="질문이 선 뒤에 쓰는 기능입니다"':''}>2. 답변 채우기</button><button data-act="copyAudience" ${first?'disabled title="질문과 답변이 어느 정도 있을 때 쓰는 기능입니다"':''}>진행자 눈으로 보기</button><button data-act="importOpen">클로드 답 가져오기</button><span class="muted small" id="sendHint"></span></div>
+    <p class="muted small"><b>질문 정리</b>는 ${first?'적은 생각으로 나올 만한 질문과 시간과 메모를 만들어 옵니다. 답변은 쓰지 않습니다.':'마지막 구분선 아래의 새 생각만 보내고, 기존 질문의 메모에 더할 줄과 새 질문만 받아 옵니다. 답변은 쓰지 않습니다.'} 복사하면 보낸 자리에 구분선이 남습니다.</p>
+    <p class="muted small"><b>답변 채우기</b>는 질문과 내가 쓴 답변 카드와 생각 모으기 전체를 보내, 메모의 재료로만 질문마다 배정 시간까지 답변 초안을 받아 옵니다. 내가 쓴 카드는 고치지 않습니다. 질문 하나만 채우려면 그 질문 화면 아래의 버튼을 쓰세요.</p>
+    <p class="muted small">"진행자 눈으로 보기"는 질문과 답변 전체를 보내 진행자가 이어서 물을 만한 꼬리 질문과 답이 흐린 곳을 받아 옵니다. 가져오면 이 칸 아래에 "›"로 시작하는 줄로 쌓입니다.</p>
+  </div>`;d.querySelectorAll('textarea').forEach(autogrow);updateSendHint();return;}
   d.innerHTML=`<div class="scratch">
     <div class="row"><div class="ttl" style="font-size:18px;font-weight:500">생각 모으기</div></div>
     <p class="muted small" style="margin:0 0 10px">순서도 형식도 없이 떠오르는 대로 씁니다. 세 단계로 씁니다. 1) "뼈대 정리"로 요지와 시간과 메모를 세우고, 2) 뼈대가 서면 "대본 채우기"로 대본을 받고, 3) 카드를 내 말로 고칩니다. 생각은 강연 날까지 계속 적어도 됩니다.</p>
@@ -475,6 +506,7 @@ function renderDetail(){
   const l=cur(),t=curTopic();const d=document.getElementById('detail');
   document.querySelector('.srow')?.classList.toggle('sel',ui.pane==='scratch');
   if(ui.pane==='scratch')return renderScratch();
+  if(isIv(l))return renderIvDetail(l,t,d);
   if(!t){d.innerHTML=`<div class="nodetail">왼쪽에서 요지를 고르거나 새 요지를 추가하세요.<br><span class="small">요지 하나가 강연의 한 덩어리이고, 그 아래 토막 카드에 대본을 씁니다.<br>막막하면 "생각 모으기"에 떠오르는 대로 적고 클로드에게 정리를 맡겨 보세요.</span></div>`;return;}
   const idx=l.topics.indexOf(t);const st=clockAt(l,topicStart(l,idx));
   d.innerHTML=`
@@ -498,8 +530,34 @@ function renderDetail(){
   d.querySelectorAll('textarea').forEach(autogrow);
   updateTopicEst();
 }
+function renderIvDetail(l,t,d){
+  if(!t){d.innerHTML=`<div class="nodetail">왼쪽에서 질문을 고르거나 새 질문을 추가하세요.<br><span class="small">질문 하나에 답변 카드를 씁니다. 받은 질문지가 있으면 "질문지 붙여넣기"로 한꺼번에 넣으세요.</span></div>`;return;}
+  const idx=l.topics.indexOf(t);const st=clockAt(l,topicStart(l,idx));
+  d.innerHTML=`
+    <div class="row">
+      <span class="muted small" style="flex:none">질문 ${idx+1}</span>
+      <input class="ttl" data-tf="title" value="${esc(t.title)}" placeholder="제목 (선택)">
+      <label class="muted small" style="display:flex;align-items:center;gap:6px">배정 <input type="number" min="0" data-tf="minutes" value="${t.minutes}" style="width:64px">분</label>
+      ${st?`<span class="muted small">시작 ${st}</span>`:''}
+    </div>
+    <div class="lbl"><span>질문</span><span>진행자가 묻는 말</span></div>
+    <textarea class="q" data-tf="summary" placeholder="진행자의 질문을 그대로 적습니다">${esc(t.summary)}</textarea>
+    <div class="lbl"><span>답변</span><span id="topicEst"></span></div>
+    <div class="cards" id="cards">${t.cards.map(c=>cardHtml(l,c)).join('')}</div>
+    <button class="addcard" data-act="addCard" style="margin-top:10px">+ 답변 토막 추가</button>
+    <details class="ivmemo" ${t.memo.trim()?'open':''}><summary><span>답변 메모</span><span>키워드, 일화, 꼭 할 말</span></summary>
+    <textarea class="memo" data-tf="memo" placeholder="· 키워드&#10;· 일화&#10;· 피하고 싶은 말">${esc(t.memo)}</textarea></details>
+    <p class="muted small" style="margin-top:14px">토막 하나가 카드 한 장입니다. 카드 한 장 분량(${l.cardChars}자)을 넘기면 알려 드립니다. 방송에서는 답변을 다 읽기보다 메모의 키워드를 보며 말해도 됩니다.</p>
+    <div class="bottom">
+      <div><button class="ghost" data-act="topicUp">↑ 위로</button><button class="ghost" data-act="topicDown">↓ 아래로</button><button class="ghost" data-act="copyFillOne">이 질문만 답변 채우기 프롬프트</button></div>
+      <button class="ghost danger" data-act="delTopic">이 질문 삭제</button>
+    </div>`;
+  d.querySelectorAll('textarea').forEach(autogrow);
+  d.querySelector('details.ivmemo').addEventListener('toggle',e=>{const ta=e.target.querySelector('textarea');if(ta)autogrow(ta);});
+  updateTopicEst();
+}
 function cardHtml(l,c){const n=chars(c.text);return`<div class="card ${n>l.cardChars?'over':''} ${c.draft?'draft':''}" data-card="${c.id}">
-  <textarea data-cf="${c.id}" placeholder="말할 문장을 그대로 씁니다">${esc(c.text)}</textarea>
+  <textarea data-cf="${c.id}" placeholder="${isIv(l)?'답할 말을 그대로 씁니다':'말할 문장을 그대로 씁니다'}">${esc(c.text)}</textarea>
   <div class="ft"><span class="cnt">${cardFoot(l,c)}</span>
   <span class="tools"><button data-act="cardUp" data-id="${c.id}">↑</button><button data-act="cardDown" data-id="${c.id}">↓</button><button data-act="cardAddBelow" data-id="${c.id}">아래 추가</button><button data-act="cardDel" data-id="${c.id}">삭제</button></span></div></div>`;}
 function cardFoot(l,c){const text=c.text;const n=chars(text);return`${n}자 · 약 ${fmtDur(estMin(l,text))}`+(n>l.cardChars?` <span class="warn">카드 한 장(${l.cardChars}자)을 넘깁니다</span>`:'')+(c.draft?`<span class="tag" title="클로드가 쓴 초안입니다. 고치면 표시가 사라집니다.">클로드 초안</span>`:'');}
@@ -512,21 +570,23 @@ app.addEventListener('click',e=>{
   const act=b.dataset.act,id=b.dataset.id;const l=cur(),t=curTopic();
   const closeMenus=()=>app.querySelectorAll('details.menu[open]').forEach(d=>d.removeAttribute('open'));
   switch(act){
+    case 'newIv':{const n=newLecture();n.format='interview';n.totalMinutes=30;db.lectures.push(n);ui.lectureId=n.id;ui.view='editor';ui.pane='topic';save(true);render();app.querySelector('[data-lf=title]').focus();break;}
+    case 'qsheet':openQSheet();break;
     case 'new':{const n=newLecture();db.lectures.push(n);ui.lectureId=n.id;ui.view='editor';save(true);render();app.querySelector('[data-lf=title]').focus();break;}
     case 'sample':{const n=sample();db.lectures.push(n);save(true);markDirty(n.id);render();break;}
     case 'import':document.getElementById('importFile').click();break;
     case 'open':ui.lectureId=id;ui.view='editor';render();break;
-    case 'delete':{e.stopPropagation();const x=db.lectures.find(l=>l.id===id);if(confirm(`"${x.title||'제목 없음'}" 강연을 삭제할까요? 되돌릴 수 없습니다.`)){db.lectures=db.lectures.filter(l=>l.id!==id);db.deleted=(db.deleted||[]).filter(d=>d.id!==id);db.deleted.push({id,at:Date.now()});save(true);markDirty(id);render();}break;}
+    case 'delete':{e.stopPropagation();const x=db.lectures.find(l=>l.id===id);if(confirm(`"${x.title||'제목 없음'}" ${isIv(x)?'인터뷰를':'강연을'} 삭제할까요? 되돌릴 수 없습니다.`)){db.lectures=db.lectures.filter(l=>l.id!==id);db.deleted=(db.deleted||[]).filter(d=>d.id!==id);db.deleted.push({id,at:Date.now()});save(true);markDirty(id);render();}break;}
     case 'home':ui.view='home';save(true);render();break;
     case 'scratch':ui.pane='scratch';renderDerived();renderDetail();break;
     case 'copySkeleton':{const text=skeletonPrompt(l);const hadNew=!!unsentScratch(l);copyText(text).then(ok=>{if(!ok){toast('복사하지 못했습니다.');return;}if(hadNew){l.scratch=(l.scratch||'').replace(/\s+$/,'')+`\n\n── ${stampNow()} 정리에 보냄 ──\n\n`;save();renderDerived();renderDetail();toast('뼈대 정리 프롬프트를 복사했습니다. 클로드에 붙여 넣고, 답을 "클로드 답 가져오기"에 넣으세요.');}else{toast(lastSentScratch(l)?'새로 적은 생각이 없어 마지막에 보낸 생각을 다시 담아 복사했습니다.':'적은 생각이 없어 제목만으로 요청문을 복사했습니다.');}});break;}
-    case 'copyFill':copyText(fillPrompt(l)).then(ok=>toast(ok?'대본 채우기 프롬프트를 복사했습니다. 답을 "클로드 답 가져오기"에 넣으세요.':'복사하지 못했습니다.'));break;
-    case 'copyFillOne':if(t)copyText(fillPrompt(l,t)).then(ok=>toast(ok?`"${t.title||'이 요지'}"만 채우는 프롬프트를 복사했습니다. 답은 생각 모으기의 "클로드 답 가져오기"에 넣으세요.`:'복사하지 못했습니다.'));break;
+    case 'copyFill':copyText(fillPrompt(l)).then(ok=>toast(ok?V(l).script+' 채우기 프롬프트를 복사했습니다. 답을 "클로드 답 가져오기"에 넣으세요.':'복사하지 못했습니다.'));break;
+    case 'copyFillOne':if(t)copyText(fillPrompt(l,t)).then(ok=>toast(ok?`"${tName(l,t)||'이 요지'}"만 채우는 프롬프트를 복사했습니다. 답은 생각 모으기의 "클로드 답 가져오기"에 넣으세요.`:'복사하지 못했습니다.'));break;
     case 'importOpen':openImport();break;
-    case 'copyAudience':copyText(audiencePrompt(l)).then(ok=>toast(ok?'청중 눈으로 보기 프롬프트를 복사했습니다. 답은 "클로드 답 가져오기"에 넣으면 생각 모으기로 들어갑니다.':'복사하지 못했습니다.'));break;
+    case 'copyAudience':copyText(audiencePrompt(l)).then(ok=>toast(ok?(isIv(l)?'진행자':'청중')+' 눈으로 보기 프롬프트를 복사했습니다. 답은 "클로드 답 가져오기"에 넣으면 생각 모으기로 들어갑니다.':'복사하지 못했습니다.'));break;
     case 'addTopic':{const n=newTopic();l.topics.push(n);ui.topicId=n.id;ui.pane='topic';save();renderDerived();renderDetail();document.querySelector('[data-tf=title]').focus();break;}
     case 'selTopic':ui.topicId=id;ui.pane='topic';renderDerived();renderDetail();break;
-    case 'delTopic':{if(!t)break;const has=t.cards.some(c=>c.text.trim())||t.memo.trim()||t.title.trim();if(has&&!confirm(`"${t.title||'제목 없는 요지'}" 요지와 그 대본을 삭제할까요?`))break;const i=l.topics.indexOf(t);l.topics.splice(i,1);ui.topicId=(l.topics[i]||l.topics[i-1])?.id||null;save();renderDerived();renderDetail();break;}
+    case 'delTopic':{if(!t)break;const has=t.cards.some(c=>c.text.trim())||t.memo.trim()||t.title.trim();if(has&&!confirm(isIv(l)?`"${tName(l,t)||'이 질문'}" 질문과 그 답변을 삭제할까요?`:`"${t.title||'제목 없는 요지'}" 요지와 그 대본을 삭제할까요?`))break;const i=l.topics.indexOf(t);l.topics.splice(i,1);ui.topicId=(l.topics[i]||l.topics[i-1])?.id||null;save();renderDerived();renderDetail();break;}
     case 'topicUp':case 'topicDown':{const i=l.topics.indexOf(t);const j=act==='topicUp'?i-1:i+1;if(j<0||j>=l.topics.length)break;[l.topics[i],l.topics[j]]=[l.topics[j],l.topics[i]];save();renderDerived();renderDetail();break;}
     case 'addCard':{const c=newCard();t.cards.push(c);save();renderDetail();focusCard(c.id);break;}
     case 'cardAddBelow':{const i=t.cards.findIndex(c=>c.id===id);const c=newCard();t.cards.splice(i+1,0,c);save();renderDetail();focusCard(c.id);break;}
@@ -547,6 +607,7 @@ app.addEventListener('click',e=>{
 function focusCard(id){const ta=document.querySelector(`[data-cf="${id}"]`);if(ta){ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length);}}
 app.addEventListener('input',e=>{
   const el=e.target;const l=cur();if(!l)return;
+  if(el.dataset.lf==='format'){l.format=el.value==='interview'?'interview':'lecture';save(true);renderEditor();return;}
   if(el.dataset.lf){const k=el.dataset.lf;l[k]=el.type==='number'?(+el.value||0):el.value;if(el.tagName==='TEXTAREA'){autogrow(el);keepCaretInView(el);}if(k==='cardChars'){renderDetail();}save();renderDerived();if(k==='cpm')renderDetail();return;}
   const t=curTopic();if(!t)return;
   if(el.dataset.tf){const k=el.dataset.tf;t[k]=el.type==='number'?(+el.value||0):el.value;if(el.tagName==='TEXTAREA'){autogrow(el);keepCaretInView(el);}save();renderDerived();updateTopicEst();return;}
@@ -585,6 +646,7 @@ const SKELETON_FORMAT=`답은 아래 형식만 지켜서, 앞뒤 설명 없이 �
 ## 제안
 - 비어 있는 시간을 채우려면 어떤 생각이 더 있어야 하는지, 질문으로만`;
 function skeletonPrompt(l){
+  if(isIv(l))return ivSkeletonPrompt(l);
   const ff=freshForPrompt(l);const fresh=ff.text;const freshLabel=ff.resend&&fresh?' (새로 적은 것이 없어 마지막에 보낸 생각을 다시 담았습니다)':'';
   const head=`강연 제목: ${l.title||'(미정, 제안해 주세요)'}
 청중: ${l.audience||'(미정)'}
@@ -633,6 +695,7 @@ ${fresh||'(새로 적은 생각이 없습니다)'}`;
 /* 2단계 채우기: 뼈대가 선 뒤, 메모와 생각 모으기의 재료로 배정 시간까지 대본을 채움 */
 const allScratch=l=>scratchBatches(l).filter(Boolean).join('\n\n');
 function fillPrompt(l,only){
+  if(isIv(l))return ivFillPrompt(l,only);
   const topics=only?[only]:l.topics;
   const cpm=l.cpm||280;
   const curr=topics.map((t,i)=>{const idx=l.topics.indexOf(t)+1;const ex=t.cards.filter(c=>c.text.trim());const free=/클로드가 채워도 됨/.test(t.memo);
@@ -674,6 +737,7 @@ ${curr}
 ${allScratch(l)||'(없음)'}`;
 }
 function audiencePrompt(l){
+  if(isIv(l))return ivAudiencePrompt(l);
   return `아래는 제가 준비하는 강연의 요지와 대본입니다. 청중의 입장에서 읽고, 강연을 더 구체적으로 만들 수 있도록 질문과 지적을 해 주세요.
 
 강연 제목: ${l.title||'(미정)'}
@@ -703,10 +767,130 @@ function audiencePrompt(l){
 
 ${toMarkdown(l,true)}`;
 }
+/* ---------- 인터뷰의 요청문 (2026-12-13) — 제목은 비어 있을 수 있어 「## Q3. 제목 (분)」으로 보내고, 가져올 때 번호로도 맞춘다 ---------- */
+const qBlock=s=>String(s||'').trim().split('\n').map(x=>'> '+x).join('\n');
+const memoBlock=m=>m.trim()?'메모:\n'+m.trim().split('\n').map(x=>'- '+x.replace(/^[-·•*]\s*/,'')).join('\n')+'\n':'';
+const ivHead=l=>`인터뷰: ${l.title||'(미정)'}
+매체 · 진행자: ${l.audience||'(미정)'}
+총 시간: ${l.totalMinutes}분 (넘지 말아야 할 한도입니다)`;
+const IV_SKELETON_FORMAT=`답은 아래 형식만 지켜서, 앞뒤 설명 없이 마크다운으로 써 주세요. 답변 문단은 쓰지 마세요.
+
+## 짧은 제목 (3분)
+> 진행자가 물을 질문. 실제로 묻는 말투로.
+메모:
+- 제가 적은 생각에서 이 질문의 답에 들어갈 재료 (키워드, 일화)
+- 메모는 빈 줄로 끝냅니다
+
+## 다음 질문의 짧은 제목 (2분)
+...
+
+## 제안
+- 더 준비하면 좋을 것, 질문으로만`;
+function ivSkeletonPrompt(l){
+  const ff=freshForPrompt(l);const fresh=ff.text;const freshLabel=ff.resend&&fresh?' (새로 적은 것이 없어 마지막에 보낸 생각을 다시 담았습니다)':'';
+  if(!hasContent(l))return `아래는 제가 나갈 방송·인터뷰에 대해 떠오르는 대로 적은 생각입니다. 이것을 바탕으로 진행자가 물을 만한 질문의 목록만 잡아 주세요. 답변은 쓰지 마세요.
+
+${ivHead(l)}
+
+요청 사항:
+1. 제가 적은 생각에서 나올 만한 질문을 만들어 주세요. 질문의 수는 재료가 있는 만큼만.
+2. 질문마다 배정 시간을 분 단위로, 그 재료로 답하는 데 걸릴 만큼만 잡아 주세요. 합이 총 시간에 못 미쳐도 됩니다.
+3. 질문마다 짧은 제목과 메모를 써 주세요. 메모는 제가 적은 생각에서 그 답에 들어갈 재료를 옮겨 적는 것이고, 새 내용을 보태지 마세요.
+4. 맨 끝 "## 제안"에는 더 준비하면 좋을 것을 질문으로만 적어 주세요.
+
+${IV_SKELETON_FORMAT}
+
+---
+제 생각${freshLabel}:
+
+${fresh||'(아직 적은 생각이 없습니다. 제목만 보고 나올 만한 질문을 제안해 주세요.)'}`;
+  const curr=l.topics.map((t,i)=>`## Q${i+1}.${t.title?' '+t.title:''} (${t.minutes}분)\n${t.summary.trim()?qBlock(t.summary)+'\n':''}${memoBlock(t.memo)}`).join('\n');
+  return `아래는 제가 나갈 방송·인터뷰의 현재 질문 목록과, 그 뒤에 새로 떠오른 생각입니다. 새 생각을 질문 목록에 어떻게 더할지 정리해 주세요. 답변은 쓰지 마세요.
+
+${ivHead(l)}
+현재 배정 합계: ${allocated(l)}분
+
+요청 사항:
+1. 기존 질문은 그대로 둡니다. 새 생각이 기존 질문의 답에 들어가면 그 질문의 머리줄("## Q번호. 제목")을 한 글자도 바꾸지 말고 그대로 쓰고, 그 아래 "메모:"에 새로 추가할 줄만 써 주세요. 질문과 이미 있는 메모는 다시 쓰지 마세요.
+2. 새 생각이 어느 질문에도 맞지 않으면 진행자가 물을 만한 새 질문을 만들어 주세요. 새 질문의 머리줄에는 "Q번호"를 붙이지 마세요.
+3. 제 생각에 없는 내용을 보태지 마세요.
+4. 순서를 바꾸는 게 좋다면 "## 제안"에 글로만 적어 주세요.
+
+${IV_SKELETON_FORMAT}
+
+---
+현재 질문 목록:
+
+${curr}
+---
+새로 떠오른 생각${freshLabel}:
+
+${fresh||'(새로 적은 생각이 없습니다)'}`;
+}
+function ivFillPrompt(l,only){
+  const topics=only?[only]:l.topics;const cpm=l.cpm||280;
+  const curr=topics.map(t=>{const i=l.topics.indexOf(t);const ex=t.cards.filter(c=>c.text.trim());const free=/클로드가 채워도 됨/.test(t.memo);
+    return `## Q${i+1}.${t.title?' '+t.title:''} (${t.minutes}분${free?', 이 답은 자유롭게 채워도 됨':''})\n${t.summary.trim()?qBlock(t.summary)+'\n':'> (질문 없음)\n'}${memoBlock(t.memo)}${ex.length?'\n'+ex.map((c,k)=>`[기존 ${k+1}] ${c.text.trim()}`).join('\n\n')+'\n':'\n(아직 쓴 답변 없음)\n'}`;}).join('\n');
+  return `아래는 제가 나갈 방송·인터뷰의 질문과, 제가 직접 쓴 답변 토막, 그리고 떠오르는 대로 적어 둔 생각 전체입니다. ${only?'Q'+(l.topics.indexOf(only)+1)+' 질문의':'질문마다'} 답변 초안을 배정 시간에 맞게 써 주세요.
+
+${ivHead(l)}
+말하는 속도는 1분에 약 ${cpm}자입니다.
+
+규칙:
+1. 제가 쓴 토막([기존 1], [기존 2]...)은 한 글자도 고치지 말고 다시 쓰지도 마세요. 답에서는 그 자리에 "[기존 1]"처럼 표시만 쓰고, 그 앞뒤에 이어지는 새 토막을 넣어 주세요. 제 말투를 따라 써 주세요.
+2. 답변의 재료는 그 질문의 메모와 아래 "제 생각" 안에서만 가져오세요. 재료가 바닥나면 거기서 멈추고 마지막 줄에 "(재료 부족, 약 N분)"이라고 적어 주세요. 지어내서 채우지 마세요.
+3. 방송에서 말하듯 구어체로, 질문에 대한 답을 첫 토막에서 먼저 하고 일화나 설명은 그 뒤에 두세요.
+4. 메모에 "클로드가 채워도 됨"이라고 적힌 질문은 재료 밖의 내용을 넣어도 됩니다.
+5. 한 토막은 ${l.cardChars||200}자 안팎. 토막 사이는 빈 줄로 나눕니다. 머리줄("## Q번호. 제목 (분)")은 그대로 쓰고, 질문과 메모는 다시 쓰지 마세요.
+
+답은 아래 형식만 지켜서, 앞뒤 설명 없이 마크다운으로 써 주세요.
+
+## Q1. 제목 (3분)
+답의 핵심을 먼저 말하는 토막...
+
+[기존 1]
+
+새 토막...
+(재료 부족, 약 1분)
+
+---
+질문과 제가 쓴 답변:
+
+${curr}
+---
+제 생각 (생각 모으기 전체):
+
+${allScratch(l)||'(없음)'}`;
+}
+function ivAudiencePrompt(l){
+  return `아래는 제가 나갈 방송·인터뷰의 질문과 제가 준비한 답변입니다. 진행자와 시청자의 입장에서 읽고, 준비를 더 단단하게 할 수 있도록 질문과 지적을 해 주세요.
+
+${ivHead(l)}
+
+요청 사항:
+1. 진행자가 답을 듣고 이어서 물을 만한 꼬리 질문을 질문마다 1~2개. 앞에 "(Q번호)"를 붙여 주세요.
+2. 질문지에 없지만 이 자리에서 나올 법한 질문 3개.
+3. 답이 질문을 비켜 가거나, 길거나, 추상적으로 들리는 곳. "(Q번호)"와 이유를 짧게.
+4. 답이나 대본을 쓰지 마세요. 질문과 지적만 해 주세요.
+
+답은 아래 형식으로, 앞뒤 설명 없이 써 주세요.
+
+## 꼬리 질문
+- (Q1) 질문
+## 나올 법한 질문
+- 질문
+## 흐리거나 긴 답
+- (Q1) 이유
+
+---
+인터뷰 내용:
+
+${toMarkdown(l,true)}`;
+}
 function parseStructure(text){
   const lines=String(text||'').replace(/\r/g,'').split('\n');
   const out={title:'',topics:[],notes:[]};let t=null,mode='',para=[];
-  const flush=()=>{if(t&&para.length){const s=para.join('\n').trim();if(s&&!/^\(대본 없음\)$/.test(s)){const m=s.match(/^\(재료 부족[^)]*\)$/);if(m)t.short.push(s);else t.cards.push(s);}}para=[];};
+  const flush=()=>{if(t&&para.length){const s=para.join('\n').trim();if(s&&!/^\((대본|답변) 없음\)$/.test(s)){const m=s.match(/^\(재료 부족[^)]*\)$/);if(m)t.short.push(s);else t.cards.push(s);}}para=[];};
   for(const raw of lines){
     const line=raw.replace(/\s+$/,'');
     const h=line.match(/^##\s+(.+)$/);
@@ -734,8 +918,11 @@ const memoLines=m=>(m||'').split('\n').map(x=>x.trim()).filter(Boolean);
 function planImport(l,parsed){
   const plan={adds:[],news:[],notes:parsed.notes,title:(!l.title.trim()&&parsed.title)?parsed.title:''};
   for(const p of parsed.topics){
-    const key=normTitle(p.title);
-    const ex=key?l.topics.find(t=>normTitle(t.title)===key):null;
+    let key=normTitle(p.title);
+    let ex=key?l.topics.find(t=>normTitle(t.title)===key):null;
+    if(!ex&&isIv(l)){const m=p.title.match(/^Q\s*(\d+)\s*[.)]?\s*(.*)$/i);
+      if(m){const rest=m[2].trim();key=normTitle(rest);ex=(key&&l.topics.find(t=>normTitle(t.title)===key))||l.topics[+m[1]-1]||null;if(!ex)p.title=rest;}
+      if(!ex&&key)ex=l.topics.find(t=>normTitle(tName(l,t))===key)||null;}
     if(ex){
       const have=new Set(memoLines(ex.memo).map(x=>x.replace(/^[·\-•*]\s*/,'')));
       const newMemo=memoLines(p.memo).filter(x=>!have.has(x.replace(/^[·\-•*]\s*/,'')));
@@ -765,7 +952,7 @@ function openImport(){
   const l=cur();if(!l)return;
   const bg=document.createElement('div');bg.className='modal-bg';
   bg.innerHTML=`<div class="modal"><h2>클로드 답 가져오기</h2>
-    <p class="muted small" style="margin:0 0 8px">뼈대 정리, 대본 채우기, 청중 눈으로 보기의 답을 모두 여기에 붙여 넣습니다. 기존 요지와 제목이 같으면 그 요지에 메모와 카드를 더하고, 처음 보는 제목이면 새 요지를 만들고, 질문과 제안은 생각 모으기로 보냅니다. 있는 것을 지우거나 바꾸지는 않습니다.</p>
+    <p class="muted small" style="margin:0 0 8px">${isIv(l)?'질문 정리, 답변 채우기, 진행자 눈으로 보기의 답을 모두 여기에 붙여 넣습니다. "Q번호"나 제목이 같은 질문에 메모와 답변 카드를 더하고, 처음 보는 질문은 새로 만들고, 꼬리 질문과 제안은 생각 모으기로 보냅니다. 있는 것을 지우거나 바꾸지는 않습니다.':'뼈대 정리, 대본 채우기, 청중 눈으로 보기의 답을 모두 여기에 붙여 넣습니다. 기존 요지와 제목이 같으면 그 요지에 메모와 카드를 더하고, 처음 보는 제목이면 새 요지를 만들고, 질문과 제안은 생각 모으기로 보냅니다. 있는 것을 지우거나 바꾸지는 않습니다.'}</p>
     <textarea id="importText" placeholder="## 요지 제목 (15분)&#10;> 한 줄 요지&#10;메모:&#10;- 키워드&#10;&#10;대본 토막..."></textarea>
     <div class="prev" id="importPrev"><span class="muted">붙여 넣으면 무엇이 들어오는지 여기에 보입니다.</span></div>
     <div class="acts"><button data-m="cancel">취소</button><button class="primary" data-m="apply" id="importApply" disabled>가져오기</button></div></div>`;
@@ -777,8 +964,8 @@ function openImport(){
     if(!parsed.topics.length&&!parsed.notes.length){pv.innerHTML=`<span class="muted">"## 요지 제목 (분)"이나 "## 청중의 질문" 같은 제목 줄을 찾지 못했습니다. 클로드의 답 전체를 붙여 넣어 보세요.</span>`;btn.disabled=true;plan=null;return;}
     plan=planImport(l,parsed);const items=[];
     if(plan.title)items.push(`강연 제목을 "${esc(plan.title)}"로 정합니다.`);
-    plan.adds.forEach(a=>{const parts=[];if(a.newCards.length)parts.push(`카드 ${a.newCards.length}장 추가${a.refs?' (내 카드 사이에 배치)':''}`);if(a.newMemo.length)parts.push(`메모 ${a.newMemo.length}줄 추가`);if(a.fillSummary)parts.push('한 줄 요지 채움');if(a.short.length)parts.push(`<span style="color:var(--warn)">${esc(a.short.join(', '))}</span>`);items.push(`<b>${esc(a.topic.title)}</b>: ${parts.join(', ')||'바뀌는 것 없음'}`);});
-    plan.news.forEach(p=>{const n=p.cards.filter(c=>typeof c==='string').length;items.push(`새 요지 <b>${esc(p.title)}</b> (${p.minutes||5}분): ${n?`카드 ${n}장`:'뼈대만'}${memoLines(p.memo).length?`, 메모 ${memoLines(p.memo).length}줄`:''}${p.minutes?'':' · 시간이 없어 5분으로 둡니다'}`);});
+    plan.adds.forEach(a=>{const parts=[];if(a.newCards.length)parts.push(`카드 ${a.newCards.length}장 추가${a.refs?' (내 카드 사이에 배치)':''}`);if(a.newMemo.length)parts.push(`메모 ${a.newMemo.length}줄 추가`);if(a.fillSummary)parts.push(isIv(l)?'질문 채움':'한 줄 요지 채움');if(a.short.length)parts.push(`<span style="color:var(--warn)">${esc(a.short.join(', '))}</span>`);items.push(`<b>${esc(tName(l,a.topic))||tPh(l)}</b>: ${parts.join(', ')||'바뀌는 것 없음'}`);});
+    plan.news.forEach(p=>{const n=p.cards.filter(c=>typeof c==='string').length;items.push(`새 ${V(l).unit} <b>${esc(p.title||firstLine(p.summary))}</b> (${p.minutes||5}분): ${n?`카드 ${n}장`:'뼈대만'}${memoLines(p.memo).length?`, 메모 ${memoLines(p.memo).length}줄`:''}${p.minutes?'':' · 시간이 없어 5분으로 둡니다'}`);});
     const addMin=plan.news.reduce((a,p)=>a+(p.minutes||5),0);const after=allocated(l)+addMin;
     if(addMin)items.push(`배정 합계 ${allocated(l)}분 → ${after}분 (총 ${l.totalMinutes}분)${after>l.totalMinutes?' <span style="color:var(--bad)">초과, 가져온 뒤 조정이 필요합니다</span>':''}`);
     plan.notes.forEach(n=>{const cnt=n.text.split('\n').filter(x=>x.trim()).length;items.push(`생각 모으기에 추가: <b>${esc(n.title)}</b> ${cnt}줄`);});
@@ -793,6 +980,70 @@ function openImport(){
     if(!plan)return;const first=applyImport(l,plan);save(true);bg.remove();
     if(first){ui.pane='topic';ui.topicId=first.id;renderEditor();toast(plan.notes.length?'가져왔습니다. 클로드가 쓴 카드에는 "클로드 초안" 표시가, 제안은 생각 모으기에 들어갔습니다.':'가져왔습니다. 클로드가 쓴 카드에는 "클로드 초안" 표시가 붙어 있습니다.');}
     else{ui.pane='scratch';renderEditor();toast('제안을 생각 모으기 아래에 넣었습니다.');const ta=document.querySelector('[data-lf=scratch]');if(ta){ta.scrollTop=ta.scrollHeight;}}
+  });
+}
+
+/* ---------- 질문지 붙여넣기 (인터뷰, 2026-12-13) ----------
+   번호(1. · 1) · Q1. · 질문 1 · ① · - 등)가 붙은 줄마다 새 질문, 번호 없는 줄은 앞 질문에 잇는다.
+   번호가 하나도 없으면 빈 줄로, 빈 줄도 없으면 한 줄씩 나눈다. 「A.」「답:」 줄은 그 질문의 메모로. 끝의 「(3분)」은 배정 시간. */
+const Q_MARK=/^\s*(?:Q\s*\d+\s*[.):：]?|Q\s*[.):：]|질문\s*\d+\s*[.):：]?|\d{1,2}\s*[.)．]|\(\d{1,2}\)|[①-⑳])\s*/i;
+const Q_BULLET=/^\s*[-•·*■□○●▪]\s+/; /* 번호가 있는 질문지에서는 글머리표 줄을 앞 질문의 세부로 잇는다 */
+const A_MARK=/^\s*(?:A\s*\d*\s*[.):：]|답(?:변)?\s*[.):：])\s*/i;
+function parseQuestions(text){
+  const lines=String(text||'').replace(/\r/g,'').split('\n');
+  const qs=[];let q=null;
+  const push=()=>{if(q){q.text=q.text.trim();q.memo=q.memo.trim();if(q.text)qs.push(q);}q=null;};
+  const has=re=>lines.some(x=>re.test(x)&&x.replace(re,'').trim());
+  const MK=has(Q_MARK)?Q_MARK:has(Q_BULLET)?Q_BULLET:null;
+  if(MK){
+    for(const raw of lines){const line=raw.trim();if(!line)continue;
+      if(A_MARK.test(line)){if(q)q.memo+=line.replace(A_MARK,'· ')+'\n';continue;}
+      if(MK.test(raw)&&line.replace(MK,'').trim()){push();q={text:line.replace(MK,''),memo:''};continue;}
+      if(q)q.text+='\n'+line;}
+    push();
+  }else{
+    const blocks=/\n\s*\n/.test(text)?String(text).replace(/\r/g,'').split(/\n\s*\n/):lines;
+    for(const b of blocks){const ls=b.split('\n').map(x=>x.trim()).filter(Boolean);if(!ls.length)continue;q={text:'',memo:''};
+      for(const x of ls){if(A_MARK.test(x))q.memo+=x.replace(A_MARK,'· ')+'\n';else q.text+=(q.text?'\n':'')+x;}push();}
+  }
+  qs.forEach(x=>{const m=x.text.match(/\s*[(（]\s*(\d+)\s*분\s*[)）]\s*$/);x.minutes=m?+m[1]:0;if(m)x.text=x.text.slice(0,m.index).trim();});
+  return qs;
+}
+const normQ=s=>String(s||'').replace(/[\s\p{P}\p{S}]/gu,'');
+function openQSheet(){
+  const l=cur();if(!l)return;
+  const bg=document.createElement('div');bg.className='modal-bg';
+  bg.innerHTML=`<div class="modal"><h2>질문지 붙여넣기</h2>
+    <p class="muted small" style="margin:0 0 8px">방송국이나 기자가 보낸 질문지를 그대로 붙여 넣습니다. 번호가 붙은 줄마다 질문 하나가 생기고, 번호 없는 줄은 앞 질문에 이어 붙습니다. 번호가 없으면 빈 줄로 나눕니다. "A."나 "답:"으로 시작하는 줄은 그 질문의 메모로, 끝에 "(3분)"이 있으면 배정 시간으로 씁니다. 이미 있는 질문과 같은 질문은 건너뜁니다.</p>
+    <textarea id="qsText" placeholder="1. 이번 소설은 어떻게 시작하셨나요?&#10;2. 제목에 담긴 뜻은 무엇인가요? (3분)&#10;3. ..."></textarea>
+    <div class="prev" id="qsPrev"><span class="muted">붙여 넣으면 질문이 어떻게 나뉘는지 여기에 보입니다.</span></div>
+    <div class="acts"><button data-m="cancel">취소</button><button class="primary" data-m="apply" id="qsApply" disabled>질문 넣기</button></div></div>`;
+  document.body.appendChild(bg);
+  const ta=bg.querySelector('#qsText');ta.focus();
+  let plan=null;
+  const isEmptyT=t=>!t.title.trim()&&!t.summary.trim()&&!t.memo.trim()&&!t.cards.some(c=>c.text.trim());
+  const preview=()=>{
+    const pv=bg.querySelector('#qsPrev'),btn=bg.querySelector('#qsApply');
+    const have=new Set(l.topics.map(t=>normQ(t.summary)).filter(Boolean));
+    const all=parseQuestions(ta.value);const qs=all.filter(q=>{const k=normQ(q.text);if(have.has(k))return false;have.add(k);return true;});const skip=all.length-qs.length;
+    if(!qs.length){pv.innerHTML=`<span class="muted">${all.length?'모두 이미 있는 질문입니다.':'질문을 찾지 못했습니다.'}</span>`;btn.disabled=true;plan=null;return;}
+    const used=l.topics.filter(t=>!isEmptyT(t)).reduce((a,t)=>a+(+t.minutes||0),0);
+    const fixed=qs.reduce((a,q)=>a+q.minutes,0);const free=qs.filter(q=>!q.minutes).length;
+    const rest=l.totalMinutes-used-fixed;const per=free?(rest>0?Math.max(1,Math.floor(rest/free)):3):0;
+    plan={qs,per};
+    pv.innerHTML=`<div class="muted small" style="margin-bottom:4px">질문 ${qs.length}개${skip?` · 겹치는 ${skip}개는 건너뜀`:''}${free?` · 시간이 없는 질문은 ${per}분씩${rest>0?` (남은 ${rest}분을 나눔)`:' (남은 시간이 없어 3분으로 둠)'}`:''}</div><ol style="margin:0;padding-left:22px">`+qs.map(q=>`<li style="white-space:pre-wrap">${esc(q.text)} <span class="muted small">${q.minutes||per}분${q.memo?' · 메모 '+q.memo.split('\n').length+'줄':''}</span></li>`).join('')+'</ol>';
+    btn.disabled=false;
+  };
+  ta.addEventListener('input',preview);
+  bg.addEventListener('click',e=>{
+    if(e.target===bg){bg.remove();return;}
+    const b=e.target.closest('[data-m]');if(!b)return;
+    if(b.dataset.m==='cancel'){bg.remove();return;}
+    if(!plan)return;
+    l.topics=l.topics.filter(t=>!isEmptyT(t));
+    let first=null;
+    for(const q of plan.qs){const t=newTopic();t.summary=q.text;t.memo=q.memo;t.minutes=q.minutes||plan.per;l.topics.push(t);first=first||t;}
+    save(true);bg.remove();ui.pane='topic';ui.topicId=first.id;renderEditor();toast(`질문 ${plan.qs.length}개를 넣었습니다.`);
   });
 }
 
@@ -817,6 +1068,13 @@ async function saveJsonBackup(l,chooseNew){
 
 /* ---------- markdown & prompt ---------- */
 function toMarkdown(l,withMemo){
+  if(isIv(l)){const out=[`# ${l.title||'제목 없음'}`,''];
+    const meta=['인터뷰',`총 ${l.totalMinutes}분`];if(l.date)meta.push(l.date);if(l.startTime)meta.push(`${l.startTime} 시작`);if(l.place)meta.push(l.place);if(l.audience)meta.push(`매체: ${l.audience}`);
+    out.push(meta.join(' · '),'','## 타임라인','','| 시작 | 배정 | 질문 |','|---|---|---|');
+    l.topics.forEach((t,i)=>{const s=clockAt(l,topicStart(l,i));out.push(`| ${s||`+${topicStart(l,i)}분`} | ${t.minutes}분 | Q${i+1}. ${(tName(l,t)||'').replace(/\|/g,'/')} |`);});
+    out.push('');
+    l.topics.forEach((t,i)=>{const s=clockAt(l,topicStart(l,i));out.push(`## Q${i+1}.${t.title?' '+t.title:''} (${t.minutes}분${s?', '+s:''})`,'');if(t.summary.trim())out.push(qBlock(t.summary),'');if(withMemo&&t.memo.trim())out.push('메모:',t.memo.trim().split('\n').map(x=>'  '+x).join('\n'),'');const cs=t.cards.filter(c=>c.text.trim());if(!cs.length)out.push('(답변 없음)','');cs.forEach(c=>out.push(c.text.trim(),''));});
+    return out.join('\n');}
   const out=[];out.push(`# ${l.title||'제목 없음'}`,'');
   const meta=[`총 ${l.totalMinutes}분`];if(l.date)meta.push(l.date);if(l.startTime)meta.push(`${l.startTime} 시작`);if(l.place)meta.push(l.place);if(l.audience)meta.push(`청중: ${l.audience}`);
   out.push(meta.join(' · '),'','## 타임라인','','| 시작 | 배정 | 요지 | 한 줄 요지 |','|---|---|---|---|');
@@ -848,21 +1106,23 @@ function doPrint(kind){
   if(kind==='a6'){
     pageStyle.textContent='@page{size:148mm 105mm;margin:8mm}';
     let g=0;const cards=[];
-    cards.push(`<div class="pcard title"><h1>${esc(l.title)||'제목 없음'}</h1><p>총 ${l.totalMinutes}분 · 요지 ${l.topics.length}개${l.date?' · '+esc(l.date):''}${l.place?' · '+esc(l.place):''}</p></div>`);
+    const iv=isIv(l),U=V(l).unit;
+    cards.push(`<div class="pcard title"><h1>${esc(l.title)||'제목 없음'}</h1><p>${iv?'인터뷰 · ':''}총 ${l.totalMinutes}분 · ${U} ${l.topics.length}개${l.date?' · '+esc(l.date):''}${l.place?' · '+esc(l.place):''}</p></div>`);
     l.topics.forEach((t,i)=>{
       const cs=t.cards.filter(c=>c.text.trim());const s=clockAt(l,topicStart(l,i));
-      cards.push(`<div class="pcard cover"><div class="k">요지 ${i+1} / ${l.topics.length} · ${t.minutes}분${s?' · '+s+' 시작':''}</div><h2>${esc(t.title)||'제목 없는 요지'}</h2>${t.summary?`<p>${esc(t.summary)}</p>`:''}${t.memo.trim()?`<div class="m">${esc(t.memo.trim())}</div>`:''}<div class="pf"><span></span><span>${++g}</span></div></div>`);
-      cs.forEach((c,k)=>{cards.push(`<div class="pcard"><div class="ph"><span>${i+1}. ${esc(t.title)||'제목 없는 요지'}</span><span>${k+1} / ${cs.length} · 약 ${fmtDur(estMin(l,c.text))}</span></div><div class="pb">${esc(c.text.trim())}</div><div class="pf"><span></span><span>${++g}</span></div></div>`);});
+      cards.push(`<div class="pcard cover"><div class="k">${U} ${i+1} / ${l.topics.length} · ${t.minutes}분${s?' · '+s+' 시작':''}${iv&&t.title?' · '+esc(t.title):''}</div>${iv?`<p class="q">${esc(t.summary.trim())||'(질문 없음)'}</p>`:`<h2>${esc(t.title)||'제목 없는 요지'}</h2>${t.summary?`<p>${esc(t.summary)}</p>`:''}`}${t.memo.trim()?`<div class="m">${esc(t.memo.trim())}</div>`:''}<div class="pf"><span></span><span>${++g}</span></div></div>`);
+      cs.forEach((c,k)=>{cards.push(`<div class="pcard"><div class="ph"><span>${iv?'Q':''}${i+1}. ${esc(tName(l,t))||tPh(l)}</span><span>${k+1} / ${cs.length} · 약 ${fmtDur(estMin(l,c.text))}</span></div><div class="pb">${esc(c.text.trim())}</div><div class="pf"><span></span><span>${++g}</span></div></div>`);});
     });
     printRoot.className='a6';printRoot.innerHTML=cards.join('');
     fitA6Cards();
   }else{
     pageStyle.textContent='@page{size:A4 portrait;margin:18mm 20mm}';
-    const meta=[`총 ${l.totalMinutes}분`];if(l.date)meta.push(esc(l.date));if(l.startTime)meta.push(`${esc(l.startTime)} 시작`);if(l.place)meta.push(esc(l.place));if(l.audience)meta.push(`청중: ${esc(l.audience)}`);
-    const rows=l.topics.map((t,i)=>{const s=clockAt(l,topicStart(l,i));return`<tr><td class="n">${s||'+'+topicStart(l,i)+'분'}</td><td class="n">${t.minutes}분</td><td>${esc(t.title)||'(제목 없음)'}</td><td>${esc(t.summary)}</td></tr>`;}).join('');
+    const iv=isIv(l);
+    const meta=[`총 ${l.totalMinutes}분`];if(iv)meta.unshift('인터뷰');if(l.date)meta.push(esc(l.date));if(l.startTime)meta.push(`${esc(l.startTime)} 시작`);if(l.place)meta.push(esc(l.place));if(l.audience)meta.push(`${iv?'매체':'청중'}: ${esc(l.audience)}`);
+    const rows=l.topics.map((t,i)=>{const s=clockAt(l,topicStart(l,i));return iv?`<tr><td class="n">${s||'+'+topicStart(l,i)+'분'}</td><td class="n">${t.minutes}분</td><td>${esc(t.title)}</td><td style="white-space:pre-wrap">${esc(t.summary.trim())}</td></tr>`:`<tr><td class="n">${s||'+'+topicStart(l,i)+'분'}</td><td class="n">${t.minutes}분</td><td>${esc(t.title)||'(제목 없음)'}</td><td>${esc(t.summary)}</td></tr>`;}).join('');
     const end=clockAt(l,allocated(l));
-    const secs=l.topics.map((t,i)=>{const s=clockAt(l,topicStart(l,i));const cs=t.cards.filter(c=>c.text.trim());return`<div class="sec"><div class="lt">${s?`<div><b>${s}</b></div>`:`<div>+${topicStart(l,i)}분</div>`}<div>${t.minutes}분</div><div>요지 ${i+1}</div></div><div class="rt"><h2>${esc(t.title)||'(제목 없음)'}</h2>${t.summary?`<p class="sum">${esc(t.summary)}</p>`:''}${ui.a4memo&&t.memo.trim()?`<div class="memo">${esc(t.memo.trim())}</div>`:''}${cs.length?cs.map(c=>`<p>${esc(c.text.trim())}</p>`).join(''):'<p class="none">(대본 없음)</p>'}</div></div>`;}).join('');
-    printRoot.className='a4';printRoot.innerHTML=`<h1>${esc(l.title)||'제목 없음'}</h1><div class="meta">${meta.join(' · ')}</div><h3>타임라인</h3><table><thead><tr><th style="text-align:right">시작</th><th style="text-align:right">배정</th><th>요지</th><th>한 줄 요지</th></tr></thead><tbody>${rows}${end?`<tr><td class="n">${end}</td><td></td><td colspan="2">종료 예정</td></tr>`:''}</tbody></table>${secs}`;
+    const secs=l.topics.map((t,i)=>{const s=clockAt(l,topicStart(l,i));const cs=t.cards.filter(c=>c.text.trim());return`<div class="sec"><div class="lt">${s?`<div><b>${s}</b></div>`:`<div>+${topicStart(l,i)}분</div>`}<div>${t.minutes}분</div><div>${iv?'질문':'요지'} ${i+1}</div></div><div class="rt">${iv?`${t.title?`<h2>${esc(t.title)}</h2>`:''}<p class="q">Q. ${esc(t.summary.trim())||'(질문 없음)'}</p>`:`<h2>${esc(t.title)||'(제목 없음)'}</h2>${t.summary?`<p class="sum">${esc(t.summary)}</p>`:''}`}${ui.a4memo&&t.memo.trim()?`<div class="memo">${esc(t.memo.trim())}</div>`:''}${cs.length?cs.map(c=>`<p>${esc(c.text.trim())}</p>`).join(''):`<p class="none">(${iv?'답변':'대본'} 없음)</p>`}</div></div>`;}).join('');
+    printRoot.className='a4';printRoot.innerHTML=`<h1>${esc(l.title)||'제목 없음'}</h1><div class="meta">${meta.join(' · ')}</div><h3>타임라인</h3><table><thead><tr><th style="text-align:right">시작</th><th style="text-align:right">배정</th><th>${iv?'제목':'요지'}</th><th>${iv?'질문':'한 줄 요지'}</th></tr></thead><tbody>${rows}${end?`<tr><td class="n">${end}</td><td></td><td colspan="2">종료 예정</td></tr>`:''}</tbody></table>${secs}`;
   }
   setTimeout(()=>window.print(),50);
 }
@@ -950,12 +1210,13 @@ function togglePause(){if(!pres)return;if(pres.paused){const d=Date.now()-pres.p
 function drawSlide(){
   const {l,slides,idx}=pres;const sl=slides[idx];let main='',top='';
   const t=sl.ti!=null?l.topics[sl.ti]:null;
-  if(sl.type==='title'){main=`<div class="pr-cover"><div class="k">강연</div><h2>${esc(l.title)||'제목 없음'}</h2><p>총 ${l.totalMinutes}분${l.startTime?' · '+esc(l.startTime)+' 시작':''}</p><p style="margin-top:28px;font-size:calc(15px * var(--ps))">→ 또는 스페이스로 시작 · <kbd>F</kbd> 전체 화면 · <kbd>T</kbd> 밝은 화면 · <kbd>+</kbd><kbd>-</kbd> 글자 크기 · <kbd>P</kbd> 일시정지 · 숫자 키로 요지 이동 · <kbd>Esc</kbd> 종료</p></div>`;top='시작 전';}
-  else if(sl.type==='cover'){main=`<div class="pr-cover"><div class="k">요지 ${sl.ti+1} / ${l.topics.length} · ${t.minutes}분</div><h2>${esc(t.title)||'제목 없는 요지'}</h2>${t.summary?`<p>${esc(t.summary)}</p>`:''}${t.memo.trim()?`<div class="pr-memo">${esc(t.memo.trim())}</div>`:''}</div>`;top=`요지 ${sl.ti+1} 시작`;}
-  else if(sl.type==='card'){main=`<div class="pr-text">${esc(sl.text)}</div>`;top=`${sl.ti+1}. ${esc(t.title)||'제목 없는 요지'} · ${sl.ci+1} / ${sl.n}`;}
-  else{main=`<div class="pr-cover"><h2>끝</h2><p>질의응답 · <kbd>Esc</kbd>로 나가기</p></div>`;top='끝';}
+  const iv=isIv(l),U=V(l).unit;
+  if(sl.type==='title'){main=`<div class="pr-cover"><div class="k">${V(l).kind}</div><h2>${esc(l.title)||'제목 없음'}</h2><p>총 ${l.totalMinutes}분${l.startTime?' · '+esc(l.startTime)+' 시작':''}</p><p style="margin-top:28px;font-size:calc(15px * var(--ps))">→ 또는 스페이스로 시작 · <kbd>F</kbd> 전체 화면 · <kbd>T</kbd> 밝은 화면 · <kbd>+</kbd><kbd>-</kbd> 글자 크기 · <kbd>P</kbd> 일시정지 · 숫자 키로 ${U} 이동 · <kbd>Esc</kbd> 종료</p></div>`;top='시작 전';}
+  else if(sl.type==='cover'){main=`<div class="pr-cover"><div class="k">${U} ${sl.ti+1} / ${l.topics.length} · ${t.minutes}분${iv&&t.title?' · '+esc(t.title):''}</div>${iv?`<p class="q">${esc(t.summary.trim())||'(질문 없음)'}</p>`:`<h2>${esc(t.title)||'제목 없는 요지'}</h2>${t.summary?`<p>${esc(t.summary)}</p>`:''}`}${t.memo.trim()?`<div class="pr-memo">${esc(t.memo.trim())}</div>`:''}</div>`;top=`${U} ${sl.ti+1} 시작`;}
+  else if(sl.type==='card'){main=`<div class="pr-text">${esc(sl.text)}</div>`;top=`${iv?'Q':''}${sl.ti+1}. ${esc(tName(l,t))||tPh(l)} · ${sl.ci+1} / ${sl.n}`;}
+  else{main=`<div class="pr-cover"><h2>끝</h2><p>${iv?'':'질의응답 · '}<kbd>Esc</kbd>로 나가기</p></div>`;top='끝';}
   const next=slides[idx+1];let nx='';
-  if(next){if(next.type==='cover')nx='다음 요지: '+(l.topics[next.ti].title||'제목 없는 요지');else if(next.type==='card')nx='다음: '+next.text.replace(/\s+/g,' ');else nx='다음: 끝';}
+  if(next){if(next.type==='cover')nx=`다음 ${U}: `+(tName(l,l.topics[next.ti])||tPh(l));else if(next.type==='card')nx='다음: '+next.text.replace(/\s+/g,' ');else nx='다음: 끝';}
   const bar=l.topics.map((tp,i)=>`<div style="flex:${+tp.minutes||1};background:${col(i)}" class="${sl.ti===i?'cur':sl.ti!=null&&i<sl.ti?'done':''}"></div>`).join('');
   presentEl.innerHTML=`<div class="pr-top"><span class="where">${top}</span><span class="tm" id="prTm"></span><span class="tools"><button data-p="fs">전체 화면</button><button data-p="theme">밝기</button><button data-p="pause">일시정지</button><button data-p="exit">나가기</button></span></div>
     <div class="pr-main">${main}</div><div class="pr-next">${esc(nx)}</div><div class="pr-bar">${bar}</div>`;
@@ -967,7 +1228,7 @@ function drawTimers(){
   if(!pres)return;const el=document.getElementById('prTm');if(!el)return;const {l}=pres;const now=presNow();
   const elapsed=pres.startedAt==null?0:now-pres.startedAt;
   let parts=[`경과 ${fmtClock(elapsed)} / ${l.totalMinutes}분`];
-  if(pres.ti!=null){const t=l.topics[pres.ti];const used=(pres.spent[pres.ti]||0)+(pres.enter!=null?now-pres.enter:0);const rem=t.minutes*60000-used;parts.push(rem>=0?`이 요지 남음 ${fmtClock(rem)}`:`<span class="late">이 요지 ${fmtClock(-rem)} 초과</span>`);
+  if(pres.ti!=null){const t=l.topics[pres.ti];const used=(pres.spent[pres.ti]||0)+(pres.enter!=null?now-pres.enter:0);const rem=t.minutes*60000-used;const U=V(l).unit;parts.push(rem>=0?`이 ${U} 남음 ${fmtClock(rem)}`:`<span class="late">이 ${U} ${fmtClock(-rem)} 초과</span>`);
     const planned=topicStart(l,pres.ti)*60000;const diff=elapsed-used-planned;if(Math.abs(diff)>=60000)parts.push(diff>0?`<span class="late">예정보다 ${Math.round(diff/60000)}분 늦음</span>`:`예정보다 ${Math.round(-diff/60000)}분 빠름`);}
   if(pres.paused)parts.push('일시정지');
   el.innerHTML=parts.map(p=>`<span>${p}</span>`).join('');
