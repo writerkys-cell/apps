@@ -257,6 +257,8 @@ dialog.led::backdrop{background:rgba(21,59,52,.6)}
         <label class="ln">개찰할 때 <input id="scGo" type="text" autocomplete="off"></label>
         <label class="ln">끝낼 때 <input id="scEnd" type="text" autocomplete="off"></label>
         <label class="ln">일찍 끝낼 때 <input id="scStop" type="text" autocomplete="off"></label>
+        <label class="ln">휴식 시간 (분) <input id="scRest" type="number" inputmode="numeric" min="0" max="180"></label>
+        <p>시간을 채우고 끝내면 이 분을 단축어에 넘깁니다. 단축어가 그 분 뒤에 「휴식 끝」 알람을 맞춥니다. 0이면 넘기지 않습니다. 티켓 · 노트 · 대출증이 함께 씁니다. 일찍 끝낼 때는 넘기지 않습니다.</p>
         <label><input id="scLbl" type="checkbox"> 알람에 일 이름을 넘깁니다</label>
         <p>켜면 분 뒤에 「|」와 일 이름을 붙여 넘깁니다(예: 45|티켓 · 작품 이름). 단축어를 매뉴얼 「알람에 일 이름 띄우기」대로 고친 뒤에 켭니다. 노트 · 대출증과 함께 켜지고 꺼집니다.</p>
         <p>개찰하면 표의 분을 단축어 입력으로 넘깁니다(타이머와 집중 모드). 시간을 채우고 「끝」을 누르면 ‘끝낼 때’의 단축어를 부릅니다(집중 모드 풀기). 일찍 끝내면 ‘일찍 끝낼 때’의 단축어만 부릅니다. 이름을 비우면 부르지 않습니다. 이름은 이 기기에만 적어 둡니다.</p>
@@ -766,10 +768,13 @@ function play(k){
    끄면 전처럼 분만 — 고치기 전의 단축어도 돈다. 켬 · 끔은 같은 주소의 세 앱(티켓 · 노트 · 대출증)이 함께 보는 localStorage 'sc.label' */
 const scLbl = () => { try{ return localStorage.getItem('sc.label') === '1'; }catch(e){ return false; } };
 /* 2026년 12월 14일(작가가 정함): 단축어에는 1분을 더해 넘긴다 — 알람이 앱의 시간보다 먼저 울려, 가 보면 앱에서 기다려야 했다. 앱의 시간과 기록은 그대로다 */
-const scUrl = (n, min, lbl) => 'shortcuts://run-shortcut?name=' + enc(n) + (min != null ? '&input=text&text=' + enc(String(isFinite(+min) ? +min + 1 : min) + (lbl && scLbl() ? '|' + String(lbl).replace(/[|\n]/g, ' ').trim() : '')) : '');
-function runSc(k, min, lbl){
+/* 휴식 시간(2026년 12월 14일, 작가가 정함): 제대로 끝낼 때 부르는 단축어에 쉴 분을 넘긴다 — 단축어가 그 분 뒤에 「휴식 끝」 알람을 맞춘다.
+   세 앱(티켓 · 노트 · 대출증)이 함께 보는 localStorage 'sc.rest'(기기마다, 적은 적이 없으면 5, 0이면 넘기지 않는다). 쉴 분에는 1을 더하지 않고 이름도 붙이지 않는다(scUrl의 raw) */
+const scRest = () => { let v = 5; try{ const r = localStorage.getItem('sc.rest'); if (r != null && r !== '') v = Math.round(+r); }catch(e){} return v >= 1 && v <= 180 ? v : 0; };
+const scUrl = (n, min, lbl, raw) => 'shortcuts://run-shortcut?name=' + enc(n) + (min != null ? '&input=text&text=' + enc(String(isFinite(+min) && !raw ? +min + 1 : min) + (lbl && scLbl() ? '|' + String(lbl).replace(/[|\n]/g, ' ').trim() : '')) : '');
+function runSc(k, min, lbl, raw){
   const n = nm(S.dev.sc[k]); if (!n) return '';
-  try{ location.href = scUrl(n, min, lbl); }catch(e){ return ''; }
+  try{ location.href = scUrl(n, min, lbl, raw); }catch(e){ return ''; }
   return n;
 }
 
@@ -880,7 +885,7 @@ function finish(valid, why){
   c.end = Date.now(); c.state = 'done'; c.valid = valid; c.why = why || ''; c.used = Math.max(1, Math.round((c.end - c.at) / 60000));
   save(); draw(valid ? 'punch' : 'stamp'); play(valid ? 'punch' : 'stamp');
   /* 끝낼 때의 단축어(2026년 12월 2일, 작가가 정함): 개찰할 때 타이머와 함께 건 집중 모드를 푼다. 유효하게 끝내면 ‘티켓끝’, 일찍 끝내면 ‘끄기’(타이머를 끈다) — 한 번에 하나만 부를 수 있다 */
-  const r = runSc(valid ? 'end' : 'stop');
+  const r = valid ? runSc('end', scRest() || null, null, true) : runSc('stop');
   if (r) toast(valid ? `단축어 ‘${r}’을 불렀습니다.` : `단축어 ‘${r}’를 불렀습니다. 기기 타이머는 시계 앱에서 끄세요.`);
 }
 function file(){
@@ -946,6 +951,7 @@ document.addEventListener('input', e => {
   if (t.id === 'own'){ const n = Math.round(+t.value); if (n >= 1 && n <= 180){ d.min = n; store(); document.querySelectorAll('#kMin .key').forEach(k => k.setAttribute('aria-pressed', String(+k.dataset.v === n))); lcd(); } }
   else if (t.id === 'scGo' || t.id === 'scEnd' || t.id === 'scStop'){ S.dev.sc[{ scGo:'go', scEnd:'end', scStop:'stop' }[t.id]] = nm(t.value); store(); }
   else if (t.id === 'scLbl'){ try{ localStorage.setItem('sc.label', t.checked ? '1' : '0'); }catch(e){} }
+  else if (t.id === 'scRest'){ const n = Math.round(+t.value); if (t.value !== '' && n >= 0 && n <= 180){ try{ localStorage.setItem('sc.rest', String(n)); }catch(e){} } }
   else if (t.id === 'snd'){ S.dev.snd = t.checked; store(); }
   else if (/^bj(Url|Key|List)$/.test(t.id)){ S.dev.bj = S.dev.bj || {}; S.dev.bj[t.id.slice(2).toLowerCase()] = nm(t.value); store(); }
 });
@@ -964,7 +970,7 @@ document.addEventListener('change', e => {
     setInputs();
   }
 });
-function setInputs(){ S.cfg.mins.forEach((m, i) => $('#m' + i).value = m); $('#etcList').value = etcList().join(', '); $('#scGo').value = S.dev.sc.go; $('#scEnd').value = S.dev.sc.end; $('#scStop').value = S.dev.sc.stop; $('#snd').checked = !!S.dev.snd; $('#scLbl').checked = scLbl(); const b = S.dev.bj || {}; $('#bjUrl').value = b.url || ''; $('#bjKey').value = b.key || ''; $('#bjList').value = b.list || ''; }
+function setInputs(){ S.cfg.mins.forEach((m, i) => $('#m' + i).value = m); $('#etcList').value = etcList().join(', '); $('#scGo').value = S.dev.sc.go; $('#scEnd').value = S.dev.sc.end; $('#scStop').value = S.dev.sc.stop; $('#snd').checked = !!S.dev.snd; $('#scLbl').checked = scLbl(); $('#scRest').value = scRest(); const b = S.dev.bj || {}; $('#bjUrl').value = b.url || ''; $('#bjKey').value = b.key || ''; $('#bjList').value = b.list || ''; }
 
 /* 시간은 개찰한 시각에서 잰다 — 창을 닫았다 열어도, 화면이 꺼졌다 켜져도 이어진다 */
 setInterval(() => {
