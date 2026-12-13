@@ -304,6 +304,7 @@ button.t{white-space:nowrap}
   <h2>설 정</h2>
   <div class="row"><label for="fMin">타이머</label><input type="number" id="fMin" min="1" max="180" step="1" inputmode="numeric"> 분</div>
   <div class="row"><label for="fSound">타건음 · 마진벨 · 캐리지 리턴</label><input type="checkbox" id="fSound"></div>
+  <div class="row" id="rowPaper"><label for="fPaper">용지</label><select id="fPaper"><option value="a5">A5</option><option value="a4">A4</option></select></div>
   <p class="hint">첫 글자를 치면 시간이 흐릅니다. 시간이 다 되면 소리와 알림으로 알리고, 종이는 잠그지 않습니다. 이미 흐르는 시간은 바뀌지 않고 다음 종이부터 새 값으로 갑니다.<br><br>타건음을 꺼도 시간이 다 됐을 때의 소리는 울립니다.</p>
   <div class="actions"><button class="p" data-close>닫기</button></div>
 </div></div>
@@ -346,9 +347,14 @@ const sheet=$('#sheet'), desk=$('#desk'), paper=$('#paper'), ime=$('#ime');
    글은 메모리에만 있다. 기기에 남기는 것은 설정(gungri.cfg) — 타이머 분과 타건음 켬/끔(2026년 12월 14일, 작가가 정함).
    종이의 값(크기 · 줄 간격 · 종이가 올라오게 · 따옴표 굽히기)은 타자기의 기본값으로 굳혔다. */
 const CFGKEY='gungri.cfg';
-const CFG={size:17,lh:1.9,sound:true,hold:true,smart:true,min:15};
-try{ const c=JSON.parse(localStorage.getItem(CFGKEY)||'null'); if(c&&+c.min>=1&&+c.min<=180) CFG.min=Math.round(+c.min); if(c&&c.sound===false) CFG.sound=false; }catch(e){}
-function saveCFG(){ try{ localStorage.setItem(CFGKEY,JSON.stringify({min:CFG.min,sound:CFG.sound})); }catch(e){} }
+const CFG={size:17,lh:1.9,sound:true,hold:true,smart:true,min:15,paper:'a5'};
+/* 용지(2026년 12월 14일, 작가가 정함) — 설정에서 A5(기본) · A4. 화면 종이의 너비와 높이만 바꾼다(인쇄는 없다).
+   아이폰은 고르는 칸을 감춘다 — 화면이 좁아 어느 쪽이든 화면 너비의 편집창이다. */
+const PHONE=/iPhone|iPod/.test(navigator.userAgent||'');
+function applyPaper(){ const a4=CFG.paper==='a4'; document.documentElement.style.setProperty('--pgw',a4?'21cm':'14.8cm'); document.documentElement.style.setProperty('--pgh',a4?'29.7cm':'21cm'); }
+try{ const c=JSON.parse(localStorage.getItem(CFGKEY)||'null'); if(c&&+c.min>=1&&+c.min<=180) CFG.min=Math.round(+c.min); if(c&&c.sound===false) CFG.sound=false; if(c&&c.paper==='a4') CFG.paper='a4'; }catch(e){}
+applyPaper();
+function saveCFG(){ try{ localStorage.setItem(CFGKEY,JSON.stringify({min:CFG.min,sound:CFG.sound,paper:CFG.paper})); }catch(e){} }
 const S={id:null,cells:[],cur:0,anchor:null,comp:'',lastTyped:null,insMode:false,dirty:false,chain:null,floor:0,pasteOK:false,memo:false};
 let composing=false;   /* 한글 조합 중 — iOS는 isComposing을 못 믿는다 */
 let SID=Date.now().toString(36)+Math.random().toString(36).slice(2,6);   /* 이 종이의 id — 보내는 줄의 id에 쓴다 */
@@ -992,20 +998,22 @@ function lineEdge(dir){
 }
 
 /* ── 자판 ─────────────────────────────────────────── */
+const veilOn=()=>!!document.querySelector('.veil.on');   /* 창이 떠 있는 동안에는 종이에 글자를 받지 않는다 */
 ime.addEventListener('compositionstart',()=>{ composing=true; S.comp=''; S.chain=null; });
 ime.addEventListener('compositionupdate',e=>{
-  if(!canType()){ S.comp=''; return; }
+  if(veilOn()||!canType()){ S.comp=''; return; }
   S.comp=(e.data||'').normalize('NFC'); if(S.comp) beginSession(); render(true); markTyping();
 });
 ime.addEventListener('compositionend',e=>{
   composing=false;
   S.comp=''; const d=(e.data||'').normalize('NFC'); ime.value='';
-  if(d) insertText(d,true); else render(true);
+  if(d&&!veilOn()) insertText(d,true); else render(true);
 });
 ime.addEventListener('input',e=>{
   if(composing||e.isComposing) return;
   const v=ime.value; if(!v) return;
   ime.value='';
+  if(veilOn()) return;
   insertText(v,false);
 });
 ime.addEventListener('paste',e=>{
@@ -1124,7 +1132,7 @@ async function copyPlain(cells){
 }
 
 /* ── 겹창 ─────────────────────────────────────────── */
-function open(id){ closeAll(); $(id).classList.add('on'); }
+function open(id){ closeAll(); $(id).classList.add('on'); ime.blur(); }   /* 창이 떠 있는 동안 친 글자가 종이에 들어가 시간이 흐르지 않게 */
 function closeAll(){ document.querySelectorAll('.veil.on').forEach(v=>v.classList.remove('on')); ime.focus(); }
 document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',closeAll));
 document.querySelectorAll('.veil').forEach(v=>v.addEventListener('mousedown',e=>{ if(e.target===v) closeAll(); }));
@@ -1413,16 +1421,18 @@ function newPaper(){
   clearInterval(T.iv); T.start=0; T.end=0; T.min=0; T.done=false; T.iv=null;
   SENT={}; SID=uid(); W.start=null; TK.id=''; TK.pending=false; TK.done=false;
   drawWork(); drawTime(); render(true); ime.focus();
+  openWorks('start');
 }
 $('#bNew').addEventListener('click',newPaper);
-$('#bSet').addEventListener('click',()=>{ $('#fMin').value=CFG.min; $('#fSound').checked=CFG.sound; open('#vSet'); });
+$('#bSet').addEventListener('click',()=>{ $('#fMin').value=CFG.min; $('#fSound').checked=CFG.sound; $('#fPaper').value=CFG.paper; $('#rowPaper').style.display=PHONE?'none':''; open('#vSet'); });
+$('#fPaper').addEventListener('change',e=>{ CFG.paper=e.target.value==='a4'?'a4':'a5'; saveCFG(); applyPaper(); render(false); });
 $('#fSound').addEventListener('change',e=>{ CFG.sound=e.target.checked; saveCFG(); if(CFG.sound) click(); });
 $('#fMin').addEventListener('input',e=>{ const v=Math.round(+e.target.value); if(v>=1&&v<=180){ CFG.min=v; saveCFG(); drawTime(); } });
 $('#bHelp').addEventListener('click',()=>open('#vHelp'));
 
 /* ── 켜기 ─────────────────────────────────────────── */
 drawWork(); drawTime(); render(true); ime.focus();
-pullWorks();
+openWorks('start');   /* 열 때(와 새 종이를 끼울 때) 작품부터 고른다 — 필요 없으면 「꼬리표 없이」(2026년 12월 14일, 작가가 정함) */
 window.addEventListener('resize',()=>render(false));
 if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>render(false));
 })();
