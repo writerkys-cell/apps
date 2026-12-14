@@ -484,7 +484,12 @@ function borrowBooks(){ return borrowingBooks().concat(returnedBooks()); }
 /* 도서관 자리를 적는 칸 옆의 검색 링크(2026년 12월 14일, 작가가 정함) — 고양시도서관 통합 검색. 새 창으로 연다 */
 const LIB_FIND='https://www.goyanglib.or.kr/center/menu/10003/program/30001/searchSimple.do';
 const LIB_FIND_Q='https://www.goyanglib.or.kr/center/menu/10003/program/30001/searchResultList.do?searchType=SIMPLE&searchKeyword=';   /* 결과 화면은 검색어를 주소로 받는다(searchSimple.do는 받지 않는다) */
-const libFindLink=t=>{ const k=String(t||'').replace(/\s+/g,' ').trim();
+/* 지은이 칸에서 맨 앞 이름 하나만: 쉼표 · 가운뎃점 · 빗금 · 괄호 · 「외」 · 「지음/옮김/엮음…」 앞에서 끊는다(옮긴이까지 붙으면 결과가 안 나온다) */
+function firstAuthor(a){ let v=String(a||'').replace(/\s+/g,' ').trim(); if(!v) return '';
+  v=v.split(/[,，、;·ㆍ\/|(\[]/)[0].trim();
+  v=v.replace(/\s+(지음|지은이|저|著|글|옮김|옮긴이|역|엮음|편|편저|그림|외)(\s.*)?$/,'').trim();
+  return v; }
+const libFindLink=(t,a)=>{ const k=[String(t||'').replace(/\s+/g,' ').trim(),firstAuthor(a)].filter(Boolean).join(' ');
   return `<a href="${k?LIB_FIND_Q+encodeURIComponent(k):LIB_FIND}" target="_blank" rel="noopener" style="color:var(--deep);text-decoration:underline;text-underline-offset:3px;white-space:nowrap"${k?` title="‘${esc(k)}’으로 찾은 결과가 열립니다"`:''}>고양시도서관에서 찾기 ↗</a>`; };
 function hasLibs(b){ return !!(b&&Array.isArray(b.libs)&&b.libs.length); }
 function libLine(l){ return [l&&l.n,l&&l.c].filter(Boolean).join(' · '); }
@@ -829,7 +834,7 @@ function vAdd(){
     <div class="field"><label>펴낸곳</label><input type="text" id="f-pub" value="${esc(d.publisher)}"><div class="sugg" id="f-pub-sugg"></div></div>
     <div class="field" style="max-width:200px"><label>총 쪽수</label><input type="number" inputmode="numeric" id="f-total" value="${esc(String(d.total||''))}" placeholder="비워둬도 됩니다"></div>
     ${dupWarning(d.title)}
-    <div class="hint" id="f-find" style="margin-top:14px"${d.title.trim()?'':' hidden'}>${d.title.trim()?libFindLink(d.title):''} · 도서관에 있으면 아래에 적습니다.</div>
+    <div class="hint" id="f-find" style="margin-top:14px"${d.title.trim()?'':' hidden'}>${d.title.trim()?libFindLink(d.title,d.author):''} · 도서관에 있으면 아래에 적습니다.</div>
     <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:8px">
       <div class="field" style="flex:1;min-width:150px;margin:0"><label>도서관 · 있으면</label><input type="text" id="f-ln" list="f-ln-names" value="${esc(d.libName||'')}" placeholder="예: 마두도서관"><datalist id="f-ln-names">${libNames().map(n=>`<option value="${esc(n)}">`).join('')}</datalist></div>
       <div class="field" style="flex:1;min-width:150px;margin:0"><label>청구기호</label><input type="text" id="f-lc" value="${esc(d.libCall||'')}" placeholder="예: 443.1-와68ㅊ2" autocapitalize="off" autocorrect="off" spellcheck="false"></div></div>
@@ -873,7 +878,7 @@ function vAdd(){
     ${d.borrowed?'':`<div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px">
       <div class="field" style="flex:1;min-width:150px;margin:0"><label>도서관 · 있으면</label><input type="text" id="f-ln" list="f-ln-names" value="${esc(d.libName||'')}" placeholder="예: 마두도서관"><datalist id="f-ln-names">${libNames().map(n=>`<option value="${esc(n)}">`).join('')}</datalist></div>
       <div class="field" style="flex:1;min-width:150px;margin:0"><label>청구기호</label><input type="text" id="f-lc" value="${esc(d.libCall||'')}" placeholder="예: 443.1-와68ㅊ2" autocapitalize="off" autocorrect="off" spellcheck="false"></div></div>
-      <div class="hint">${libFindLink(d.title)} · 이 책이 가까운 도서관에도 있으면 적습니다. 자리를 비우고 도서관만 적으면 <b>도서관에 있는 책</b>으로 담깁니다. 둘 다 적으면 <b>빼도 되는 책</b>에 오릅니다. 다른 도서관은 담은 뒤 책을 펼쳐 「도서관 자리」에서 더합니다.</div>`}
+      <div class="hint">${libFindLink(d.title,d.author)} · 이 책이 가까운 도서관에도 있으면 적습니다. 자리를 비우고 도서관만 적으면 <b>도서관에 있는 책</b>으로 담깁니다. 둘 다 적으면 <b>빼도 되는 책</b>에 오릅니다. 다른 도서관은 담은 뒤 책을 펼쳐 「도서관 자리」에서 더합니다.</div>`}
     ${saveBtns}`;
   return `<div style="max-width:560px">${summary()}${step2}${step3}</div>`;
 }
@@ -909,7 +914,7 @@ function bindAdd(){
   Object.keys(map).forEach(id=>{
     const e=document.getElementById(id); if(!e) return;
     e.addEventListener('input',()=>{ draft[map[id]]=e.value; const b=document.getElementById('btn-step1'); if(b) b.disabled=!draft.title.trim();
-      if(id==='f-title'){ const f=document.getElementById('f-find'), t=draft.title.trim(); if(f){ f.hidden=!t; f.innerHTML=t?libFindLink(t)+' · 도서관에 있으면 아래에 적습니다.':''; } } });
+      if(id==='f-title'||id==='f-author'){ const f=document.getElementById('f-find'), t=draft.title.trim(); if(f){ f.hidden=!t; f.innerHTML=t?libFindLink(t,draft.author)+' · 도서관에 있으면 아래에 적습니다.':''; } } });
     e.addEventListener('keydown',ev=>{ if(ev.key!=='Enter'||ev.isComposing) return; ev.preventDefault();
       if(id==='f-title') document.getElementById('f-author').focus();
       else if(id==='f-author') document.getElementById('f-pub').focus();
@@ -926,7 +931,7 @@ function bindAdd(){
     l.addEventListener('keydown',ev=>{ if(ev.key==='Enter'&&!ev.isComposing){ev.preventDefault();addSave(true);} });
     l.focus(); }
   else if(draft.step===1&&!draft.title){ const t=document.getElementById('f-title'); if(t) t.focus(); }
-  attachSuggest('f-author',()=>fieldValues('author'),v=>draft.author=v);
+  attachSuggest('f-author',()=>fieldValues('author'),v=>{ draft.author=v; const f=document.getElementById('f-find'), t=draft.title.trim(); if(f&&t) f.innerHTML=libFindLink(t,v)+' · 도서관에 있으면 아래에 적습니다.'; });
   attachSuggest('f-pub',()=>fieldValues('publisher'),v=>draft.publisher=v);
   attachSuggest('f-loc',()=>locations().map(l=>l[0]),v=>draft.location=v);
   attachSuggest('f-lib',()=>fieldValues('library'),v=>draft.library=v);
@@ -1262,7 +1267,7 @@ function libBlock(b){
       <div class="field" style="flex:1;min-width:140px;margin:0"><label>도서관</label><input type="text" id="lb-name" list="lb-names" value="${esc(libLast)}" placeholder="예: 마두도서관"><datalist id="lb-names">${libNames().map(n=>`<option value="${esc(n)}">`).join('')}</datalist></div>
       <div class="field" style="flex:1;min-width:140px;margin:0"><label>청구기호</label><input type="text" id="lb-call" placeholder="예: 443.1-와68ㅊ2" autocapitalize="off" autocorrect="off" spellcheck="false" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();addLib('${b.id}')}"></div>
       <button onclick="addLib('${b.id}')">더하기</button></div>
-    <div class="hint">${libFindLink(b.title)} · 도서관마다 한 줄씩 적습니다. ${b.location?'집의 자리도 있으니 「빼도 되는 책」에 오릅니다 — 꽂을 자리가 없을 때 「서가에서 뺀다」.':'집의 자리가 없으면 「도서관에 있는 책」으로 남습니다 — 다시 읽을 때 「빌림」.'}</div></div>`;
+    <div class="hint">${libFindLink(b.title,b.author)} · 도서관마다 한 줄씩 적습니다. ${b.location?'집의 자리도 있으니 「빼도 되는 책」에 오릅니다 — 꽂을 자리가 없을 때 「서가에서 뺀다」.':'집의 자리가 없으면 「도서관에 있는 책」으로 남습니다 — 다시 읽을 때 「빌림」.'}</div></div>`;
 }
 function addLib(id){
   const b=book(id), n=(document.getElementById('lb-name')||{}).value||'', c=(document.getElementById('lb-call')||{}).value||''; if(!b) return;
