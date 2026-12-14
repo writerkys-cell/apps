@@ -400,6 +400,8 @@ ol.list.pend li .body{color:var(--ink-soft)}
 #shPj .pjrow{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .6rem}
 #shPj .pjrow label{white-space:nowrap}
 #shPj select{font:inherit;font-size:.9rem;border:1px solid var(--seal-soft);border-radius:4px;padding:.15rem .4rem;color:var(--seal);background:transparent;max-width:100%}
+#shPj input[type=text]{font:inherit;font-size:.9rem;border:1px solid var(--seal-soft);border-radius:4px;padding:.15rem .4rem;color:var(--ink);background:transparent;flex:1 1 9rem;min-width:0}
+#shPj .pjrow .more{font-size:.8rem;color:var(--seal);border-bottom:1px dotted var(--seal-soft);padding:0;white-space:nowrap}
 #shPj .hint{flex-basis:100%;font-size:.78rem;color:var(--ink-faint)}
 #shPj .pjstat{font-size:.78rem;color:var(--ink-faint);letter-spacing:.04em;margin:0 0 .5rem}
 #shPj .kids{border:1px solid var(--rule);border-radius:6px;padding:.45rem .8rem .5rem;font-size:.9rem;line-height:1.75}
@@ -2561,7 +2563,7 @@ const canHang = t => !!t && !t.rep && !t.gam && !deskFree(t) && t.kind !== 'read
 const booksFor = p => p ? S.tasks.filter(x => x.kind === 'read' && x.forPj === p.id) : [];
 const forOpts = t => S.tasks.filter(x => x.id !== t.id && !x.done && !x.rep && !x.pj && PAID_K[x.kind]);
 const PAID_K = {write:1, rev:1, lecture:1, etc:1};
-function pjFinish(t){
+function pjFinish(t, when){   // when — 끝낸 뒤에 매단 일은 끝낸 그때로 적는다(2026년 12월 14일)
   const p = pjOf(t); if(!p || t.rep) return;
   const subs = [];
   (t.note || '').split('\n').forEach(l => {
@@ -2570,7 +2572,7 @@ function pjFinish(t){
     if(lg){ if(!lg[2].startsWith(CL)) subs.push(`    ${lg[1]} · ${lg[2]}`); }
     else if(!TS_RE.test(s) && !END_RE.test(s)) subs.push('    ' + s);
   });
-  const at = logStamp(Date.now()), body = (p.note || '').replace(/\s+$/, '');
+  const at = logStamp(when || Date.now()), body = (p.note || '').replace(/\s+$/, '');
   p.note = (body ? body + '\n' : '') + [`— ${at} · 끝냄: ${t.text.replace(/\s+/g, ' ').trim()}`, ...subs].join('\n');
   t.pjFin = at;
 }
@@ -2585,6 +2587,25 @@ function pjUnfinish(t){
   }
   delete t.pjFin;
 }
+/* 2026년 12월 14일(작가가 정함): 일을 하다가, 또는 끝낸 뒤에야 「이건 큰 일의 한 걸음이었다」고 알게 된다.
+   · pjSet — 매달기 · 떼기 · 옮기기를 한 곳에서. 이미 끝낸 일을 매달면 되살리지 않고 그 자리에서 「끝냄」 덩어리를 프로젝트 페이지에 올린다(끝낸 그때로). 떼거나 옮기면 옛 덩어리를 걷는다.
+   · pjMake — 이름만으로 새 프로젝트(할일)를 만든다. 이름표 · 마감은 그 페이지에서.
+   · 방점의 페이지(끝낸 일의 페이지에서도)와 마당의 페이지 창(쪽지 pj)이 함께 쓴다 */
+function pjSet(t, p){
+  if(!t) return;
+  if(t.pjFin) pjUnfinish(t);
+  if(p) t.pj = p.id; else delete t.pj;
+  if(p && t.done && !t.echo && !t.rep) pjFinish(t, t.doneAt ? Date.parse(t.doneAt) || 0 : 0);
+}
+function pjMake(name, id){
+  const text = String(name || '').replace(/\s+/g, ' ').trim(); if(!text) return null;
+  const same = S.tasks.find(x => canProj(x) && normTitle(x.text) === normTitle(text));   // 같은 이름의 일이 이미 있으면 그 일을 쓴다
+  if(same) return same;
+  const p = {id:String(id || uid()), text, url:'', note:'', kind:'', done:false, doneAt:null, createdAt:now()};
+  S.tasks.unshift(p);
+  return p;
+}
+const pjTask = () => { if(!sheet) return null; const id = sheet.ro ? sheet.row && sheet.row.id : sheet.id; return id ? byId(id) : null; };   // 페이지의 진짜 일(끝낸 일의 페이지는 사본으로 열린다)
 function pjLeftNote(t){   // 프로젝트를 끝냈는데 매달린 일이 남았으면 알린다. 남은 일은 그대로 둔다
   const n = kidsOf(t).length;
   if(n) setTimeout(() => toast(`「${t.text}」에 매달린 일 ${n}개가 남았습니다 · 목록에 그대로 둡니다`), 900);
@@ -2646,13 +2667,13 @@ function pjSheetCore(t){
   if(t.kind === 'read') return '';                                                   // 책은 매달지 않는다(12/11)
   const opts = S.tasks.filter(x => x.id !== t.id && canProj(x));
   const cur = pjOf(t);
-  if(!opts.length && !cur) return '';
+  if(sheet && sheet.pjNew) return `<div class="pjrow"><label for="shPjNew">새 프로젝트</label><input id="shPjNew" type="text" placeholder="큰 일의 이름" autocomplete="off"><button type="button" class="more" data-pjnew="ok">만들어 매달기</button><button type="button" class="more" data-pjnew="no">그만두기</button><span class="hint">이 이름의 일이 생기고 이 일이 거기에 매달립니다${t.done ? ' · 이 일의 페이지가 그 프로젝트 페이지로 올라갑니다' : ''}. 이름표 · 마감은 그 페이지에서 고칩니다.</span></div>`;
   /* 2026년 12월 11일(작가가 정함): 티켓의 일(쓰기 · 개정 · 강연 · 기타)과 책은 걸음을 걸어야만 「오늘」에 오르니, 걸음이 아직 없어도 「프로젝트」 묶음에 둔다 */
   const isPro = x => hasKids(x) || !!PAID_K[x.kind] || x.kind === 'read';
   const pros = opts.filter(isPro), rest = opts.filter(x => !isPro(x));
   const o = x => `<option value="${x.id}"${cur && cur.id === x.id ? ' selected' : ''}>${esc(x.text)}</option>`;
   const hint = !cur ? '' : cur.kind === 'read' && !t.kind ? `제목을 누르면 대출증이 「${esc(cur.text)}」을 고른 채 열립니다 · 하루 분량을 했으면 「오늘」에서 체크` : PAID_K[cur.kind] && !PAID_K[t.kind] ? `티켓은 「${esc(cur.text)}」에서 끊습니다 · 시간이 그 장부에 쌓입니다` : '';
-  return `<div class="pjrow"><label for="shPjSel">프로젝트</label><select id="shPjSel"><option value="">없음</option>${cur && cur.done ? `<option value="${cur.id}" selected>${esc(cur.text)} · 끝냄</option>` : ''}${pros.length ? `<optgroup label="프로젝트">${pros.map(o).join('')}</optgroup>` : ''}${rest.length ? `<optgroup label="다른 일">${rest.map(o).join('')}</optgroup>` : ''}</select>${hint ? `<span class="hint">${hint}</span>` : ''}</div>`;
+  return `<div class="pjrow"><label for="shPjSel">프로젝트</label><select id="shPjSel"><option value="">없음</option>${cur && cur.done ? `<option value="${cur.id}" selected>${esc(cur.text)} · 끝냄</option>` : ''}${pros.length ? `<optgroup label="프로젝트">${pros.map(o).join('')}</optgroup>` : ''}${rest.length ? `<optgroup label="다른 일">${rest.map(o).join('')}</optgroup>` : ''}<option value="__new">새 프로젝트 만들기…</option></select>${hint ? `<span class="hint">${hint}</span>` : ''}</div>`;
 }
 document.addEventListener('change', e => {
   if(!e.target || e.target.id !== 'shForSel' || !sheet) return;
@@ -2663,15 +2684,34 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('change', e => {
   if(!e.target || e.target.id !== 'shPjSel' || !sheet) return;
-  const t = byId(sheet.id); if(!t) return;
+  const t = pjTask(); if(!t) return;
+  if(e.target.value === '__new'){ sheet.pjNew = true; renderSheet(); const i = $('#shPjNew'); if(i) i.focus(); return; }
   const v = e.target.value, p = v ? byId(v) : null;
   if(p && (!canProj(p) || !canHang(t))){ toast('그 일에는 매달 수 없습니다'); renderSheet(); return; }
-  if(p){ t.pj = p.id; toast(`「${p.text}」에 매달았습니다`); } else { delete t.pj; toast('프로젝트에서 뗐습니다'); }
+  pjSet(t, p);
+  toast(p ? `「${p.text}」에 매달았습니다${t.pjFin ? ' · 페이지를 올렸습니다' : ''}` : '프로젝트에서 뗐습니다');
   commit();
 });
+function pjNewGo(){
+  const t = pjTask(), i = $('#shPjNew'); if(!t || !i) return;
+  const name = i.value.replace(/\s+/g, ' ').trim();
+  if(!name){ i.focus(); return; }
+  if(!canHang(t)){ toast('이 일은 매달 수 없습니다'); return; }
+  if(normTitle(name) === normTitle(t.text)){ toast('이 일과 다른 이름을 적어 주세요'); i.focus(); return; }
+  const p = pjMake(name); if(!p || p.id === t.id) return;
+  pjSet(t, p); delete sheet.pjNew;
+  toast(`「${p.text}」을 만들고 매달았습니다${t.pjFin ? ' · 페이지를 올렸습니다' : ''}`);
+  commit();
+}
+document.addEventListener('keydown', e => {
+  if(!e.target || e.target.id !== 'shPjNew' || e.isComposing) return;
+  if(e.key === 'Enter'){ e.preventDefault(); pjNewGo(); }
+  else if(e.key === 'Escape' && sheet){ e.preventDefault(); e.stopPropagation(); delete sheet.pjNew; renderSheet(); }
+}, true);
 document.addEventListener('click', e => {
   if(!sheet || !e.target.closest) return;
   const g = e.target.closest('[data-pgo]'); if(g && g.closest('#shPj')){ openSheet(g.dataset.pgo); return; }
+  const nw = e.target.closest('[data-pjnew]'); if(nw){ if(nw.dataset.pjnew === 'ok') pjNewGo(); else { delete sheet.pjNew; renderSheet(); } return; }
   if(e.target.closest('[data-pkopen]')){ sheet.kidsOpen = !sheet.kidsOpen; renderSheet(); }
 });
 // 목록 거르기
@@ -2945,7 +2985,8 @@ function renderSheet(){
   se.textContent = stat; se.style.display = stat ? '' : 'none';
   let pe = $('#shPj');
   if(!pe){ pe = document.createElement('div'); pe.id = 'shPj'; $('#shBody').before(pe); }
-  pe.innerHTML = sheet.ro ? '' : pjSheetHtml(d);
+  { const real = sheet.ro && d.id ? byId(d.id) : null;   // 끝낸 일의 페이지(매듭 전)에서도 프로젝트를 고른다(2026년 12월 14일)
+    pe.innerHTML = !sheet.ro ? pjSheetHtml(d) : real && real.done && !real.echo && !hasKids(real) ? pjSheetHtml(real) : ''; }
   if(!sheet.ro && (hasKids(d) || booksFor(d).length || d.kind === 'read')) pjTimesPull();
   if(!sheetEdit){
     $('#shBody').innerHTML = d.note
@@ -4153,6 +4194,20 @@ async function pullActs(){
           const L = String(r.text).replace(/\r/g, '').split('\n').map(x => x.trim()).filter(Boolean), v = L[0] || '', dl = datedLine(v);
           if(dl){ dl.more = L.slice(1); addDated(t, dl); } else t.note = appendLine(t.note, L.join('\n'));
           n++;
+        }
+      }else if(r.kind === 'pj'){
+        /* 마당의 페이지 창에서 고른 프로젝트(2026년 12월 14일, 작가가 정함): target = 일 id, text = {"p": 프로젝트 일 id("" = 떼기), "n": 새 프로젝트 이름(그 id의 일이 없을 때만 만든다)} */
+        let o = null; try{ o = JSON.parse(r.text); }catch(e){}
+        const t = byId(r.target);
+        if(t && o && typeof o === 'object'){
+          const pid = String(o.p || '');
+          if(!pid){ if(t.pj){ pjSet(t, null); n++; } }
+          else if(canHang(t)){
+            let p = byId(pid), made = false;
+            if(!p && o.n && normTitle(o.n) !== normTitle(t.text)){ p = pjMake(o.n, pid); made = !!p; }
+            if(p && p.id !== t.id && canProj(p)){ if(t.pj !== p.id || (t.done && !t.pjFin)) pjSet(t, p); n++; }
+            else if(made) n++;
+          }
         }
       }else if(r.kind === 'bookdone'){
         // 서가의 완독(2026년 12월 11일, 작가가 정함): text {"b": 서가 책 id} — 그 책을 건 읽기 일(책 프로젝트)을 끝낸다. 매단 걸음은 그대로(남았으면 알림)

@@ -221,6 +221,12 @@ dialog.pgd::backdrop{background:rgba(37,34,29,.45)}
 .pgd .old:empty::before{content:"페이지가 비어 있습니다.";color:#8b9099}
 .pgd .old .nw{color:#1d2a47}
 .pgd textarea{width:100%;box-sizing:border-box;min-height:84px;font:inherit;font-size:15px;line-height:1.55;border:1.2px solid #b9c4d2;border-radius:6px;padding:8px 10px;background:#fff;color:#1d2a47;resize:vertical}
+.pgd .pj{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:13px;color:#4d5562;margin:0 0 8px}
+.pgd .pj:empty{display:none}
+.pgd .pj label{white-space:nowrap}
+.pgd .pj select,.pgd .pj input{font:inherit;font-size:13px;border:1.2px solid #b9c4d2;border-radius:6px;padding:3px 8px;background:#fff;color:#1d2a47;min-width:0;max-width:100%;flex:1 1 160px}
+.pgd .pj button{font:inherit;font-size:13px;border:1.2px solid #1d2a47;border-radius:6px;padding:3px 10px;background:#fff;color:#1d2a47;cursor:pointer;white-space:nowrap}
+.pgd .pj .w{flex-basis:100%;font-size:12px;color:#6f7885;word-break:keep-all}
 .pgd .hint{font-size:12px;color:#6f7885;margin:5px 0 0;word-break:keep-all}
 .pgd .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
 .pgd .acts button{font:inherit;font-size:14px;border:1.2px solid #1d2a47;border-radius:6px;padding:5px 14px;background:#fff;color:#1d2a47;cursor:pointer}
@@ -649,6 +655,7 @@ button:focus-visible,.keybtn:focus-visible{outline:3px solid #2a4a86;outline-off
 </dialog>
 <dialog class="pgd" id="pgd" aria-labelledby="pgdT">
   <h2 id="pgdT"></h2>
+  <div class="pj" id="pgdPj"></div>
   <div class="old" id="pgdOld"></div>
   <textarea id="pgdIn" placeholder="이 일에 대해 적습니다. 지금 날짜와 시각이 앞에 붙어 방점의 페이지에 들어갑니다."></textarea>
   <p class="hint">한 번에 적은 줄은 줄바꿈 그대로 지금 때의 한 기록으로 들어가고, 적으면 창이 닫힙니다. 「12/13까지 …」처럼 할 일의 날짜를 적어도 됩니다. 맥에서는 ⌘+엔터로도 적습니다.</p>
@@ -918,7 +925,7 @@ $('#haruIn').addEventListener('keydown', e => {
    나오는 일은 사이의 mine과 같게: 끝내지 않았고, 미결 · 새 표시 · 글감 처리하기가 아니고, 태그가 없거나 오늘 차례인 반복 일(기본 루틴 여섯은 빼고) */
 const SAI_KEY = 'madang.sai';
 const objOr = v => v && typeof v === 'object' ? v : {};
-let SAIS = (() => { const o = lsJson(SAI_KEY) || {}; return { off: objOr(o.off), on: objOr(o.on), mark: objOr(o.mark), prev: objOr(o.prev), urg: objOr(o.urg), rday: objOr(o.rday) }; })();   // rday — 아침 말의 「반복 일」에서 그날 하루만 넣은 반복 일 {id:{day, at}}(2026년 12월 11일)   // urg — 방점 칸의 「오늘」로 넣은 급한 일 {id:{t, at, day}}(2026년 12월 11일)
+let SAIS = (() => { const o = lsJson(SAI_KEY) || {}; return { off: objOr(o.off), on: objOr(o.on), mark: objOr(o.mark), prev: objOr(o.prev), urg: objOr(o.urg), rday: objOr(o.rday), pjm: objOr(o.pjm) }; })();   // rday — 아침 말의 「반복 일」에서 그날 하루만 넣은 반복 일 {id:{day, at}}(2026년 12월 11일)   // urg — 방점 칸의 「오늘」로 넣은 급한 일 {id:{t, at, day}}(2026년 12월 11일)
 /* 2026년 12월 7일 (작가가 정함 — 같은 날 다시): 체크한 일은 줄 그은 채 그날 동안 남는다(아래로). 다시 누르면 되살린다.
    SAIS.on = 되살리며 다시 고른 일 {id: 때}(표 sai의 hl로 올린다), SAIS.mark = 방점이 받기 전까지의 덧씌움 {id:{on, day, at}}, SAIS.prev = 반복 일을 끝내기 전의 repLast {id:{day, p}}(그날 동안 — 풀 때 돌려준다) — 기본 루틴 칸의 AMS.mark와 같은 법 */
 let SAIV = { doc: null, at: 0, none: false }, saiBusy = false;
@@ -1002,6 +1009,7 @@ function saiGo(t, app){
 /* 걸음의 프로젝트 이름(2026년 12월 11일, 작가가 정함) — 제목 아래에 작게. 아침 말에서 방점에 가는 중인 걸음은 pjTitle */
 function saiPjName(t){
   if (!t || t.rep) return '';
+  const pm = pjPend(t); if (pm) return pm.p ? pjNameOf(pm.p) || String(pm.n || '').trim() : '';   // 페이지 창에서 방금 고른 프로젝트(방점이 받기 전)
   if (!t.pj) return String(t.pjTitle || '').trim();
   const { T } = amTasks(), p = T && T.find(x => String(x.id) === String(t.pj));
   return p ? String(p.text || '').trim() : String(t.pjTitle || '').trim();
@@ -1155,10 +1163,71 @@ $('#saiList').addEventListener('change', e => {
 const PGS = {};
 const pgLines = t => String((t && t.note) || '').replace(/\s+$/, '').split('\n');
 function pgBtn(t){ return `<button type="button" class="pgb${String(t.note || '').trim() ? ' has' : ''}" data-pg="${esc(String(t.id))}" title="페이지에 적기" aria-label="${esc(String(t.text || '').trim())} — 페이지에 적기"></button>`; }   // 함수 선언 — drawSai가 이 줄보다 먼저 불릴 수 있다
-let pgId = '';
+let pgId = '', pgNew = false;
+/* ── 페이지 창의 「프로젝트」 칸(2026년 12월 14일, 작가가 정함) ──
+   작가는 방점의 일을 오늘 칸에서 한다. 하다가(또는 체크한 뒤에) 「이건 큰 일의 한 걸음이었다」고 알게 되면 여기서 프로젝트를 고르거나 새로 만든다.
+   방점에 쪽지 pj {target: 일 id, text: {"p": 프로젝트 일 id("" = 떼기), "n": 새 프로젝트 이름}} — 방점의 pullActs가 매달고, 끝낸 일이면 그 페이지를 프로젝트 페이지로 올린다.
+   매달 수 있는 일 · 프로젝트가 될 수 있는 일의 규칙은 방점의 canHang · canProj와 같다(바꾸면 함께). 방점이 받기 전에는 SAIS.pjm으로 고른 것을 보인다 */
+const PJ_PAID = { write:1, rev:1, lecture:1, etc:1 };
+const pjCanProj = x => !!x && !x.done && !x.rep && !x.gam && !x.echo && x.kind !== 'free' && !x.pj;
+const pjCanHang = (t, T) => !!t && !t.rep && !t.gam && !t.echo && t.kind !== 'free' && t.kind !== 'read' && !T.some(x => x && !x.done && String(x.pj || '') === String(t.id));
+function pjPend(t){   // 방점이 아직 받지 않은, 여기서 고른 프로젝트. 방점의 자료가 같아졌거나 사흘이 지나면 버린다
+  const id = String(t.id), m = SAIS.pjm[id]; if (!m) return null;
+  if (String(t.pj || '') === String(m.p || '') || Date.now() - (+m.at || 0) > 3 * 86400000){ delete SAIS.pjm[id]; lsSet(SAI_KEY, SAIS); return null; }
+  return m;
+}
+function pjNameOf(pid){
+  const { T } = amTasks(), p = T && T.find(x => x && String(x.id) === String(pid)); if (p) return String(p.text || '').trim();
+  const k = Object.keys(SAIS.pjm).find(i => SAIS.pjm[i].p === pid && SAIS.pjm[i].n); return k ? String(SAIS.pjm[k].n) : '';
+}
+function pgPjHtml(t){
+  const { T } = amTasks(); if (!T || !pjCanHang(t, T)) return '';
+  if (pgNew) return `<label for="pgdPjNew">새 프로젝트</label><input id="pgdPjNew" type="text" placeholder="큰 일의 이름" autocomplete="off"><button type="button" data-pj="ok">만들어 매달기</button><button type="button" data-pj="no">그만두기</button><span class="w">이 이름의 일이 방점에 생기고 이 일이 거기에 매달립니다${t.done ? '. 이 일의 페이지가 그 프로젝트 페이지로 올라갑니다' : ''}. 이름표 · 마감은 방점에서 고칩니다.</span>`;
+  const pm = pjPend(t), cur = String(pm ? pm.p || '' : t.pj || '');
+  const opts = T.filter(x => x && String(x.id) !== String(t.id) && pjCanProj(x) && !(SAIS.pjm[String(x.id)] && SAIS.pjm[String(x.id)].p));   // 방금 매단(방점에 가는 중인) 일은 프로젝트로 고르지 않는다
+  const kid = {}; T.forEach(x => { if (x && x.pj) kid[String(x.pj)] = 1; });
+  const isPro = x => kid[String(x.id)] || PJ_PAID[x.kind || ''] || x.kind === 'read';
+  const o = (id, nm) => `<option value="${esc(id)}"${cur === id ? ' selected' : ''}>${esc(nm)}</option>`;
+  const made = {}; Object.keys(SAIS.pjm).forEach(i => { const m = SAIS.pjm[i]; if (m.p && m.n && !T.some(x => x && String(x.id) === m.p)) made[m.p] = m.n; });   // 여기서 만들어 방점에 가는 중인 프로젝트
+  const pros = opts.filter(isPro).map(x => o(String(x.id), String(x.text || '').trim())).concat(Object.keys(made).map(id => o(id, made[id] + ' · 방점에 가는 중')));
+  const rest = opts.filter(x => !isPro(x)).map(x => o(String(x.id), String(x.text || '').trim()));
+  const lost = cur && !opts.some(x => String(x.id) === cur) && !made[cur] ? o(cur, (pjNameOf(cur) || '프로젝트') + ' · 끝냄') : '';
+  return `<label for="pgdPjSel">프로젝트</label><select id="pgdPjSel"><option value="">없음</option>${lost}${pros.length ? `<optgroup label="프로젝트">${pros.join('')}</optgroup>` : ''}${rest.length ? `<optgroup label="다른 일">${rest.join('')}</optgroup>` : ''}<option value="__new">새 프로젝트 만들기…</option></select>${pm ? '<span class="w">방점에 가는 중입니다.</span>' : ''}`;
+}
+function pgPjSet(pid, name){
+  const { T } = amTasks(), t = T && T.find(x => String(x.id) === pgId); if (!t) return;
+  if (!canSend()){ toast('열쇠 꾸러미에 미래 열쇠가 없어 보내지 못합니다'); pgDraw(); return; }
+  const nm = name || (SAIS.pjm[Object.keys(SAIS.pjm).find(i => SAIS.pjm[i].p === pid && SAIS.pjm[i].n) || ''] || {}).n || '';
+  SAIS.pjm[pgId] = { p: pid, ...(nm ? { n: nm } : {}), at: Date.now() }; lsSet(SAI_KEY, SAIS);
+  amSend('pj', pgId, JSON.stringify({ p: pid, ...(nm ? { n: nm } : {}) }));
+  pgNew = false; pgDraw(); drawSai();
+  toast(!pid ? '프로젝트에서 뗐습니다' : name ? `「${name}」을 만들고 매달았습니다` : `「${pjNameOf(pid) || '프로젝트'}」에 매달았습니다`);
+}
+function pgPjNewGo(){
+  const i = $('#pgdPjNew'); if (!i) return;
+  const name = oneLine(i.value); if (!name){ i.focus(); return; }
+  const { T } = amTasks(), norm = s => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const t = T && T.find(x => String(x.id) === pgId); if (!t) return;
+  if (norm(name) === norm(t.text)){ toast('이 일과 다른 이름을 적어 주세요'); i.focus(); return; }
+  const same = T.find(x => x && String(x.id) !== pgId && pjCanProj(x) && norm(x.text) === norm(name));   // 같은 이름의 일이 있으면 그 일에
+  if (same){ pgPjSet(String(same.id)); return; }
+  pgPjSet('pj-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name);
+}
+$('#pgdPj').addEventListener('change', e => {
+  if (e.target.id !== 'pgdPjSel') return;
+  if (e.target.value === '__new'){ pgNew = true; pgDraw(); const i = $('#pgdPjNew'); if (i) i.focus(); return; }
+  pgPjSet(e.target.value);
+});
+$('#pgdPj').addEventListener('click', e => { const b = e.target.closest('[data-pj]'); if (!b) return; e.stopPropagation(); if (b.dataset.pj === 'ok') pgPjNewGo(); else { pgNew = false; pgDraw(); } });
+$('#pgdPj').addEventListener('keydown', e => {
+  if (e.target.id !== 'pgdPjNew' || e.isComposing) return;
+  if (e.key === 'Enter'){ e.preventDefault(); pgPjNewGo(); }
+  else if (e.key === 'Escape'){ e.preventDefault(); pgNew = false; pgDraw(); }
+});
 function pgDraw(){
   const { T } = amTasks(), t = T && T.find(x => String(x.id) === pgId); if (!t) return;
   $('#pgdT').textContent = String(t.text || '').trim();
+  $('#pgdPj').innerHTML = pgPjHtml(t);
   const L = pgLines(t).filter(l => l.trim()), note = L.join('\n');
   const mine = (PGS[pgId] || []).filter(x => !note.includes(x.body));
   PGS[pgId] = mine;
@@ -1167,7 +1236,7 @@ function pgDraw(){
   $('#pgdOld').scrollTop = $('#pgdOld').scrollHeight;
 }
 function pgOpen(id){
-  pgId = id; $('#pgdIn').value = ''; pgDraw();
+  pgId = id; pgNew = false; $('#pgdIn').value = ''; pgDraw();
   if (!$('#pgdT').textContent) return;
   $('#pgd').showModal(); $('#pgdIn').focus();
 }
