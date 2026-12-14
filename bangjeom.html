@@ -1377,7 +1377,7 @@ async function loadWriteGoal(){
   if(!pb){ G.write = null; G.err.write = '보태기 연결 없음'; return; }
   const {key} = dayRange();
   try{
-    const kv = await restGet(pb, 'botaegi_kv?select=id,data&id=in.(days,works,sabaek,fomo)');
+    const kv = await restGet(pb, 'botaegi_kv?select=id,data&id=in.(days,works,sabaek,fomo,scriv)');
     const get = id => ((kv || []).find(x => x.id === id) || {}).data || null;
     const days = get('days'), works = get('works'), sb = get('sabaek');
     G.fomo = get('fomo');
@@ -1386,7 +1386,8 @@ async function loadWriteGoal(){
        타이핑이 days 줄에 올리는 bon(날짜 → 본고에서 늘어난 글자)과 bonSince(따로 적기 시작한 날)를 읽는다. 오늘이 bonSince부터면 chars = 본고, mat = 그 밖(초고 + 4baek).
        bonSince가 아직 없으면(타이핑의 옛 판) 전처럼 chars에 모두 담고 mat은 null — 화면도 전처럼 "초고 N매" */
     const bs = days && days.bonSince, split = !!bs && key >= bs, bon = split ? (+(days.bon && days.bon[key]) || 0) : 0;
-    const chars = split ? bon : all, mat = split ? all - bon : null;
+    const scv = +((get('scriv') || {}).adv || {})[key] || 0;   // 2026년 12월 15일 — 스크리브너에서 쓴 글자(맥의 scrivcount가 올리는 scriv 줄)를 더한다. 시작의 loadWrite와 같은 셈
+    const chars = (split ? bon : all) + scv, mat = split ? all - bon : null;
     let pages = 0, rev = false;
     (Array.isArray(works) ? works : []).forEach(w => {
       if(!w || !Array.isArray(w.rev_log)) return;
@@ -1871,6 +1872,7 @@ function freePickOpen(am){
 // 카드의 「단축어 실행 · 오전타이핑」 · 「단축어 실행 · 프리라이팅」 — 단축어를 바로 돌리지 않고 고르는 창을 먼저 띄운다
 document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('#actSc[data-pick]'); if(!a) return; e.preventDefault();
   if(a.dataset.pick === 'geul'){ const am = AM.find(x => x.geul); if(am) freePickOpen(am); } else { const am = AM.find(x => x.pick); if(am) tpPickOpen(am); } });
+const geulJari = () => { let v = ''; try{ v = localStorage.getItem('geul.jari') || ''; }catch(e){} return v === 'taiping' ? 'taiping' : 'scriv'; };   // 쓰는 자리(2026년 12월 15일) — 다리 · 티켓과 같은 열쇠
 function goTask(id){
   const t = byId(id); if(!goable(t)) return;
   if(t.gam){ callApp(appUrl('dari.html'), 'dari'); return; }   // 글감 처리하기: 다리를 연다(2026년 12월 8일 — 정리는 흐름에서 빠졌다)
@@ -1897,6 +1899,16 @@ function goTask(id){
   const k = t.kind || '', ref = t.ref && t.ref.id;
   if(k === 'write' || k === 'bon' || k === 'gae'){   // 쓰기(2026년 12월 2일) — 책상에 그 글만 띄운다. 거기서 프리·초고 가운데 고른다
     if(t.ref && !t.ref.id){ try{ if(linkGeulNames()) commit(); }catch(e){} }
+    /* 2026년 12월 15일(작가가 정함 — 타이핑 자리에 스크리브너를 넣어 견주어 본다): 쓰는 자리가 스크리브너면 타이핑 대신 이 일에 붙인 링크(스크리브너의 원고 폴더)를 연다.
+       쓰는 자리는 같은 브라우저의 localStorage 'geul.jari'('scriv' 기본 · 'taiping') — 다리의 설정에서 바꾼다. 티켓도 같은 열쇠를 읽는다. 타이핑으로 가는 아래 길은 그대로 두었다 */
+    if(geulJari() === 'scriv'){
+      if(!t.url){ toast('이 쓰기 일에 붙인 링크가 없습니다 · 제목 뒤에 스크리브너 원고 폴더의 링크를 띄어 적으면 제목을 눌러 엽니다'); return; }
+      const u = showUrl(t.url);
+      if(isTouchApple && /^(x-scrivener-item|scrivener):/i.test(u)){ toast('스크리브너 링크는 맥에서 열립니다'); return; }
+      if(/^https?:/i.test(u)) window.open(u, '_blank', 'noopener');
+      else { const a = document.createElement('a'); a.href = u; document.body.appendChild(a); a.click(); a.remove(); }
+      return;
+    }
     /* 2026년 12월 8일(작가가 정함, 개편 5단계): 책상이 아니라 타이핑의 진행 탭 — 글 이름으로 그 초고 작품을 찾는다. 아이폰에서는 아이폰용 타이핑 */
     if(/iPhone|iPod/.test(navigator.userAgent)){ callApp(appUrl('taiping-phone.html'), 'taiping'); return; }
     callApp(appUrl('taiping.html') + '#' + enc('진행') + '=' + enc(t.ref && nmS(t.ref.name) ? nmS(t.ref.name) : nmS(t.text)) + (t.ref && t.ref.id ? '&' + enc('진행id') + '=' + enc(t.ref.id) : ''), 'taiping'); return; }

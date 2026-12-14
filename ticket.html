@@ -533,7 +533,7 @@ function keys(){
   $('#gKind').hidden = d.main !== 'todo';
   $('#hWork').textContent = d.main === 'todo' ? '할 일' : '작품';
   $('#kKind').innerHTML = Object.keys(TODO).map(k => `<button class="key" data-act="sub" data-v="${k}" aria-pressed="${d.sub === k}" ${dis}>${TODO[k]}</button>`).join('');
-  const small = w => { if (CX.kind === 'write') return nm((S.W[w.key] || {}).genre) || '종류는 처음 끊을 때 정합니다';
+  const small = w => { if (CX.kind === 'write') return [nm((S.W[w.key] || {}).genre) || '종류는 처음 끊을 때 정합니다', geulJari() === 'scriv' && !w.url ? '방점에 붙인 링크가 없습니다' : ''].filter(Boolean).join(' · ');
     const a = tks(w.key); return a.length ? `${a.filter(t => !t.manual).length}장, ${dur(sumUsed(a))}` : CX.kind !== 'lecture' && !w.url ? '방점에 붙인 링크가 없습니다' : ''; };
   $('#kWork').innerHTML = CX.list.length ? CX.list.map((w, i) => { const sm = small(w); return `<button class="key" data-act="work" data-i="${i}" aria-pressed="${CX.key === w.key}" ${dis}>${esc(w.name)}${sm ? `<small>${esc(sm)}</small>` : ''}</button>`; }).join('')
     : CX.kind === 'write' ? '<p class="none">방점에 끝내지 않은 쓰기 일이 없습니다. 새 작품은 방점에서 쓰기 일로 넣습니다.</p>'
@@ -805,21 +805,28 @@ function openApp(url, app){
    아이폰에서는 큰 타이핑 화면이 맞지 않아 아이폰용 타이핑(taiping-phone.html)을 연다 */
 const tpUrl = c => DEV === 'iphone' ? new URL('taiping-phone.html', location.href).href : new URL('taiping.html', location.href).href + '#' + enc('진행') + '=' + enc(c.src || c.work);
 /* 제목을 누르면 열리는 곳(작가가 정함): 글쓰기 → 타이핑의 진행 탭(12/8까지는 책상의 그 글) · 강연 → 강연 원고 앱(어느 강연인지는 거기서 고른다) · 개정·기타 → 방점의 그 일에 붙인 링크(스크리브너) */
+/* 2026년 12월 15일(작가가 정함 — 타이핑 자리에 스크리브너를 넣어 견주어 본다): 쓰는 자리가 스크리브너면 글쓰기 표도 개정 · 기타처럼 방점의 그 일에 붙인 링크(스크리브너의 원고 폴더)를 연다.
+   쓰는 자리는 같은 브라우저의 localStorage 'geul.jari'('scriv' 기본 · 'taiping') — 다리의 설정에서 바꾼다. 방점도 같은 열쇠를 읽는다. 타이핑으로 가는 길(tpUrl)은 그대로 두었다 */
+const geulJari = () => { let v = ''; try{ v = localStorage.getItem('geul.jari') || ''; }catch(e){} return v === 'taiping' ? 'taiping' : 'scriv'; };
+const toTp = c => (c.kind || 'write') === 'write' && geulJari() === 'taiping';
+const isScv = u => /^(x-scrivener-item|scrivener):/i.test(u);
 const linkOf = c => { const t = (bjTasks() || []).find(t => t && String(t.id) === String(c.tid)); return nm((t && t.url) || c.url); };   // 표를 끊은 뒤에 방점에서 붙인 링크도 읽는다
 const isWeb = u => /^https?:/i.test(u);
 function whereTo(c){
   const k = c.kind || 'write';
-  if (k === 'write') return DEV === 'iphone' ? '아이폰용 타이핑이 열립니다.' : `타이핑의 진행 탭에서 「${c.src || c.work}」이 열립니다.`;
+  if (toTp(c)) return DEV === 'iphone' ? '아이폰용 타이핑이 열립니다.' : `타이핑의 진행 탭에서 「${c.src || c.work}」이 열립니다.`;
+  if (k === 'write'){ const u = linkOf(c); return !u ? '방점의 이 일에는 링크가 없어 아무것도 열리지 않습니다. 스크리브너 원고 폴더의 링크를 붙여 두면 열립니다.' : isScv(u) && DEV !== 'mac' ? '스크리브너 링크는 맥에서만 열립니다. 여기서는 시간만 흐릅니다.' : '방점에서 이 일에 붙인 스크리브너 링크가 열립니다.'; }
   if (k === 'lecture') return '강연 원고 앱이 열립니다. 어느 강연인지는 거기서 고릅니다.';
   return linkOf(c) ? '방점에서 이 일에 붙인 링크가 열립니다.' : '방점의 이 일에는 링크가 없어 아무것도 열리지 않습니다.';
 }
 function openTarget(){
   const c = S.cur; if (!c) return;
   const k = c.kind || 'write';
-  if (k === 'write'){ openApp(tpUrl(c), 'taiping'); return; }
+  if (toTp(c)){ openApp(tpUrl(c), 'taiping'); return; }
   if (k === 'lecture'){ openApp('lecture.html', 'lecture'); return; }
   const u = linkOf(c);
   if (!u){ toast('방점의 이 일에 링크가 없습니다. 방점에서 링크를 붙이면 제목을 눌러 엽니다.'); return; }
+  if (isScv(u) && DEV !== 'mac'){ toast('스크리브너 링크는 맥에서만 열립니다.'); return; }
   if (isWeb(u)) window.open(u, '_blank', 'noopener');
   else { const a = document.createElement('a'); a.href = u; document.body.appendChild(a); a.click(); a.remove(); }
 }

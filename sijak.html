@@ -662,9 +662,9 @@ let Werr='', Rerr='', Terr='';
 async function loadWrite(k){
   if(!btOn()){ W=null; Werr='setup'; return; }
   try{
-    const kv=await rest(cfg.bt,'botaegi_kv?select=id,data&id=in.(days,works,sabaek)');
+    const kv=await rest(cfg.bt,'botaegi_kv?select=id,data&id=in.(days,works,sabaek,scriv)');
     const get=id=>{ const x=(kv||[]).find(x=>x.id===id); return x&&x.data||null; };
-    const days=get('days'), works=get('works'), sb=get('sabaek');
+    const days=get('days'), works=get('works'), sb=get('sabaek'), sc=get('scriv');
     const tp=days&&days.adv||null, sa=sb&&sb.adv||null;
     let adv=null, advAll=null;
     if(tp||sa){ adv={}; [tp,sa].forEach(m=>Object.keys(m||{}).forEach(d=>{ adv[d]=(+adv[d]||0)+(+m[d]||0); })); }
@@ -674,8 +674,13 @@ async function loadWrite(k){
        W.advAll은 가르기 전의 합(초고 + 본고 + 4baek) — 오늘의 재료 = advAll − 본고. bonSince가 없으면(타이핑의 옛 판) 전과 같다 */
     const bon=days&&days.bon||null, bonSince=days&&days.bonSince||'';
     if(adv&&bonSince){ advAll=adv; adv={}; Object.keys(advAll).forEach(d=>{ if(d>=bonSince){ const b=+(bon&&bon[d])||0; if(b) adv[d]=b; } else adv[d]=advAll[d]; }); }
-    const first=[days&&days.first, sb&&sb.first].filter(Boolean).sort()[0]||'';
-    W={adv, advAll, bonSince, advTp:tp, advSb:sa, sbOn:!!sb, since:days&&days.since||'', first, works:Array.isArray(works)?works:null, at:Date.now()};   /* works: 타이핑의 작품 줄 — 프로젝트 탭과 개정 쪽수가 읽는다 */
+    /* 2026년 12월 15일(작가가 정함) — 스크리브너에서 쓴 글자를 더한다. 맥의 ~/writerKYS/scrivcount/count.py가 드롭박스 Apps/Scrivener의 모든 프로젝트에서
+       원고 폴더의 글자를 세어 scriv 줄에 올린다(adv: 날짜 → 프로젝트마다 그날 늘어난 글자의 합, 줄어든 프로젝트는 0). 타이핑의 숫자에 그대로 더하므로
+       타이핑으로 돌아가도 고칠 것이 없다 */
+    const sv=sc&&sc.adv||null;
+    if(sv){ adv=adv||{}; Object.keys(sv).forEach(d=>{ const v=+sv[d]||0; if(!v) return; adv[d]=(+adv[d]||0)+v; if(advAll) advAll[d]=(+advAll[d]||0)+v; }); }
+    const first=[days&&days.first, sb&&sb.first, sc&&sc.first].filter(Boolean).sort()[0]||'';
+    W={adv, advAll, bonSince, advTp:tp, advSb:sa, advSc:sv, scriv:sc, sbOn:!!sb, since:days&&days.since||'', first, works:Array.isArray(works)?works:null, at:Date.now()};   /* works: 타이핑의 작품 줄 — 프로젝트 탭과 개정 쪽수가 읽는다 */
     Werr='';
   }catch(er){ Werr=er.message||'불러오지 못했습니다'; }
 }
@@ -903,6 +908,7 @@ function renderToday(){
     const split=!!(W.bonSince&&k>=W.bonSince), matT=split?((W.advAll&&+W.advAll[k])||0)-advT:0, sgn=n=>(n>0?'+':'')+n.toLocaleString('ko-KR')+'자';
     if(split){ if(advT) bits.push(sgn(advT)); }   /* 2026년 12월 4일(작가가 정함) — 재료(옛 초고) 표시를 뺐다. 타이핑의 저장 값 '본고'를 이제 「초고」라고 부른다. 세는 것은 그대로(bon) */
     else if(advT) bits.push((advT>0?'+':'')+advT.toLocaleString('ko-KR')+'자'+(tpT&&tpT!==advT?' · 그 가운데 타이핑 '+(tpT/200).toFixed(1)+'매':''));
+    { const byP=W.scriv&&W.scriv.by&&W.scriv.by[k]; if(byP) Object.keys(byP).forEach(n=>bits.push('스크리브너 「'+esc(n)+'」 '+sgn(+byP[n]||0))); }   /* 2026년 12월 15일 — 스크리브너 프로젝트마다 오늘 늘어난 글자 */
     rv.list.forEach(x=>bits.push('『'+esc(x.title)+'』 '+x.to+'쪽까지 고쳤습니다'));
     let sub=bits.length?bits.join(' · '):'아직 쓰지 않았습니다';
     if(!W.sbOn&&!split) sub+=' · <span class="empty">4baek의 분량이 아직 올라오지 않았습니다(4baek을 한 번 열어 주세요)</span>';
