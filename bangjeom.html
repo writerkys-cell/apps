@@ -815,11 +815,6 @@ end $$;</pre>
     <div class="btns"><button id="btnSql">복사하기</button></div>
   </section>
 
-  <section>
-    <h2>글감 처리하기</h2>
-    <p>목록에 <b>글감 처리하기</b>라는 줄을 하나 둡니다. 끝나지 않는 일이라 「계속」만 있고, 누르면 목록 끝으로 갑니다. 제목을 누르면 다리(dari)에 기다리는 글감이 있으면 다리가, 없으면 정리가 열립니다. 정리를 여는 브라우저(맥)에서는 옆에 다리에서 기다리는 글감, 정리의 아이디어와 카드의 수가 보입니다. 추천하지는 않으니 수를 보고 점을 찍어 합니다(목록 맨 위의 점도 이 줄은 비켜 갑니다).</p>
-    <div class="btns"><button id="btnGam"></button></div>
-  </section>
 
   <section>
     <h2>백업</h2>
@@ -1283,6 +1278,15 @@ function dropOldKeys(){
   S.tasks.forEach(t => { if(t && t.kind === 'free' && !t.done && (t.dot || t.rootDot || t.today)){ delete t.dot; delete t.rootDot; delete t.today; had = true; } });
   // 2026년 12월 11일(작가가 정함) — 책(읽기 일)은 독립된 프로젝트다. 글 프로젝트에 매달려 있던 읽기 일은 매달기를 풀고 「어느 글을 위한 책」(forPj)으로 옮긴다 — 조사 시간은 그대로 그 글에 잡힌다
   S.tasks.forEach(t => { if(t && t.kind === 'read' && t.pj){ t.forPj = t.pj; delete t.pj; had = true; } });
+  /* 2026년 12월 14일(작가가 정함):
+     · 한 번 일이 걸린 일은 프로젝트로 남는다(wasPj) — 걸린 일을 다 끝내 매듭지어도 목록 위 「프로젝트」 줄에 보인다.
+     · 「글감 처리하기」 줄(gam)을 없앴다 — 다리의 글감은 마당 「글감」 탭이 보인다. 남아 있는 줄은 볼 때마다 걷는다.
+     · 목록의 「프리라이팅」 줄을 한 번 걷는다(S.cut1214) — 프리라이팅은 노트 · 궁리에서 한다. 그 뒤에 같은 이름으로 다시 적은 일은 건드리지 않는다 */
+  { const by = {}; S.tasks.forEach(t => { if(t) by[t.id] = t; });
+    S.tasks.forEach(t => { const p = t && t.pj && by[t.pj]; if(p && !p.wasPj){ p.wasPj = true; had = true; } }); }
+  { const cut = S.tasks.filter(t => t && !t.done && (t.gam || (!S.cut1214 && /^\s*프리\s*라이팅\s*$/.test(String(t.text || '')))));
+    if(cut.length){ const ids = new Set(cut.map(t => t.id)); S.tasks = S.tasks.filter(t => !ids.has(t.id)); S.tasks.forEach(x => { if(x.pj && ids.has(x.pj)) delete x.pj; }); ids.forEach(id => { delete S.skip[id]; }); if(S.pick && ids.has(S.pick.id)) S.pick = null; had = true; }
+    if(!S.cut1214){ S.cut1214 = 1; had = true; } }
   try{ if(linkGeulNames()) had = true; }catch(e){}
   if(S.v !== 4){ S.v = 4; had = true; }
   return had;
@@ -2250,7 +2254,6 @@ function render(){
   if(rootDot()){ commit(); return; }        // 맨 위의 점이 옮겨졌으면 저장(서버에도)하고 다시 그린다. 두 번째에는 바뀔 것이 없다
   if(dropOldKeys() | fillKindUrls()) LS.set('bangjeom.state', JSON.stringify(S));
   if(!S.frees){ try{ syncFrees(); LS.set('bangjeom.state', JSON.stringify(S)); }catch(e){} }   // 프리 대장을 처음 만든다(저장만 — 올리기는 다음 commit 때 함께)
-  { const g = $('#btnGam'); if(g) g.textContent = S.tasks.some(isGam) ? '「글감 처리하기」 줄 없애기' : '「글감 처리하기」 줄 만들기'; }
   renderAmOff();
   renderGoals();
   renderStage();
@@ -2594,7 +2597,10 @@ function pjUnfinish(t){
 function pjSet(t, p){
   if(!t) return;
   if(t.pjFin) pjUnfinish(t);
+  const old = t.pj && (!p || p.id !== t.pj) ? byId(t.pj) : null;
   if(p) t.pj = p.id; else delete t.pj;
+  if(old && old.wasPj && !hasKids(old)) delete old.wasPj;   // 잘못 매달았다가 뗀 것이면 프로젝트 표시도 걷는다
+  if(p) p.wasPj = true;
   if(p && t.done && !t.echo && !t.rep) pjFinish(t, t.doneAt ? Date.parse(t.doneAt) || 0 : 0);
 }
 function pjMake(name, id){
@@ -2669,7 +2675,7 @@ function pjSheetCore(t){
   const cur = pjOf(t);
   if(sheet && sheet.pjNew) return `<div class="pjrow"><label for="shPjNew">새 프로젝트</label><input id="shPjNew" type="text" placeholder="큰 일의 이름" autocomplete="off"><button type="button" class="more" data-pjnew="ok">만들어 매달기</button><button type="button" class="more" data-pjnew="no">그만두기</button><span class="hint">이 이름의 일이 생기고 이 일이 거기에 매달립니다${t.done ? ' · 이 일의 페이지가 그 프로젝트 페이지로 올라갑니다' : ''}. 이름표 · 마감은 그 페이지에서 고칩니다.</span></div>`;
   /* 2026년 12월 11일(작가가 정함): 티켓의 일(쓰기 · 개정 · 강연 · 기타)과 책은 걸음을 걸어야만 「오늘」에 오르니, 걸음이 아직 없어도 「프로젝트」 묶음에 둔다 */
-  const isPro = x => hasKids(x) || !!PAID_K[x.kind] || x.kind === 'read';
+  const isPro = x => hasKids(x) || !!x.wasPj || !!PAID_K[x.kind] || x.kind === 'read';
   const pros = opts.filter(isPro), rest = opts.filter(x => !isPro(x));
   const o = x => `<option value="${x.id}"${cur && cur.id === x.id ? ' selected' : ''}>${esc(x.text)}</option>`;
   const hint = !cur ? '' : cur.kind === 'read' && !t.kind ? `제목을 누르면 대출증이 「${esc(cur.text)}」을 고른 채 열립니다 · 하루 분량을 했으면 「오늘」에서 체크` : PAID_K[cur.kind] && !PAID_K[t.kind] ? `티켓은 「${esc(cur.text)}」에서 끊습니다 · 시간이 그 장부에 쌓입니다` : '';
@@ -2719,16 +2725,16 @@ const LF_KEY = 'bangjeom.lf';
 let LF = LS.get(LF_KEY) || '';
 // 목록을 프로젝트로 걸러 두었으면 그 프로젝트(2026년 12월 13일, 작가가 정함 — 그때 적는 일은 모두 거기에 매달린다)
 const lfProj = () => { if(!LF.startsWith('p:')) return null; const p = byId(LF.slice(2)); return p && canProj(p) ? p : null; };
-const LF_K = [['write','쓰기'], ['rev','개정'], ['lecture','강연'], ['etc','기타'], ['read','읽기'], ['ask','요구'], ['todo','할일'], ['rep','반복']];
-const lfBucket = t => t.rep ? 'rep' : (t.kind && t.kind !== 'idea' && KINDS[t.kind] ? t.kind : 'todo');
+const LF_K = [['write','쓰기'], ['rev','개정'], ['lecture','강연'], ['etc','기타'], ['read','읽기'], ['todo','할일'], ['rep','반복']];   // 「요구」 단추는 2026년 12월 14일에 뺐다(작가가 정함) — 요구 일은 「할일」에 센다
+const lfBucket = t => t.rep ? 'rep' : (t.kind && t.kind !== 'idea' && t.kind !== 'ask' && KINDS[t.kind] ? t.kind : 'todo');
 function lfHead(live, info){
-  const pros = live.filter(t => kidsOf(t).length);
+  const pros = live.filter(t => !t.pj && (t.wasPj || kidsOf(t).length));   // 한 번 일이 걸린 프로젝트는 걸린 일이 없어도 남는다(2026년 12월 14일, 작가가 정함)
   if(LF.startsWith('p:') && !pros.some(t => 'p:' + t.id === LF)) LF = '';
   if(LF.startsWith('k:') && !LF_K.some(([k]) => 'k:' + k === LF)) LF = '';
   const n = k => live.filter(t => lfBucket(t) === k).length;
   const b = (v, lab, c, cls) => `<button type="button" data-lf="${v}" class="${LF === v ? 'sel' : ''}${!c && v ? ' zero' : ''}${cls || ''}">${esc(lab)}<i>${c}</i></button>`;
   return `<span class="flt">${b('', '모두', live.length)}${LF_K.map(([k, lab]) => b('k:' + k, lab, n(k))).join('')}</span>`
-    + (pros.length ? `<span class="flt pj"><span class="lab">프로젝트</span>${pros.map(p => b('p:' + p.id, p.text, kidsOf(p).length)).join('')}</span>` : '')
+    + (pros.length ? `<span class="flt pj"><span class="lab">프로젝트</span>${pros.map(p => b('p:' + p.id, p.text, kidsOf(p).length).replace(' zero', '')).join('')}</span>` : '')
     + (info ? `<span class="info">${info}</span>` : '');
 }
 
@@ -2836,7 +2842,7 @@ function renderFresh(){
 }
 
 // 새 표시가 붙은 일에 보이는 태그 단추 다섯(2026년 11월 26일). 쓰기·읽기는 고를 것(작품·책)을 묻는 칸이 줄 아래에 펼쳐진다. tagPick = {id, kind}
-const TAG_BTNS = [['write','쓰기'], ['rev','개정'], ['lecture','강연'], ['etc','기타'], ['read','읽기'], ['ask','요구'], ['todo','할일']];   // 앞의 넷이 돈을 받는 일(티켓으로 간다)
+const TAG_BTNS = [['write','쓰기'], ['rev','개정'], ['lecture','강연'], ['etc','기타'], ['read','읽기'], ['todo','할일']];   // 앞의 넷이 돈을 받는 일(티켓으로 간다)
 const GO_TIP = {write:'누르면 타이핑의 진행 탭에서 그 글의 초고가 열립니다(글 이름이 타이핑의 초고 작품 이름과 같아야 합니다)', free:'누르면 typewriter에 이 문제의 종이가 끼워집니다', read:'누르면 서가의 읽기 탭이 열립니다', lecture:'누르면 강연 원고(lecture)가 열립니다', rev:'누르면 붙여 둔 링크(스크리브너의 개정 폴더)가 열립니다', etc:'누르면 붙여 둔 링크가 열립니다', idea:'누르면 다리(dari)로 보내고 끝낸 일이 됩니다', '':'누르면 링크가 열립니다'};
 let tagPick = null;
 // 새 글 이름 칸 — 적는 동안 목록이 다시 그려져도 적던 이름이 남게 tagPick.name에 적어 둔다. Enter는 「새 글로 걸기」
@@ -3748,11 +3754,7 @@ $('#btnSql').onclick = async () => {
   try{ await navigator.clipboard.writeText($('#sql').textContent); toast('복사했습니다'); }
   catch(e){ toast('직접 선택해 복사하세요'); }
 };
-$('#btnGam').onclick = () => {
-  const on = S.tasks.some(isGam);
-  if(on && !confirm('목록에서 「글감 처리하기」 줄을 없앱니까?\n\n그 줄의 페이지에 적은 것도 함께 없어집니다.')) return;
-  setGam(!on); toast(on ? '「글감 처리하기」 줄을 없앴습니다' : '목록 끝에 「글감 처리하기」를 만들었습니다');
-};
+/* 「글감 처리하기」 줄 만들기 · 없애기 단추는 2026년 12월 14일에 뺐다(작가가 정함) — dropOldKeys가 남은 줄을 걷는다 */
 $('#btnExport').onclick = () => {
   const b = new Blob([JSON.stringify(S,null,2)],{type:'application/json'});
   const a = document.createElement('a');
