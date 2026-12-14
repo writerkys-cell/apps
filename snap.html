@@ -217,15 +217,20 @@ async function rest(path, opt){
   const t = await r.text(); return t ? JSON.parse(t) : null;
 }
 
-/* ── 작품 목록(타이핑이 올린 botaegi_kv works) ── */
+/* ── 작품 목록(타이핑이 올린 botaegi_kv works + 스크리브너 프로젝트) ── */
+/* 2026년 12월 15일(작가가 정함 — 타이핑 자리에 스크리브너를 넣어 견주어 본다): 스크리브너 프로젝트도 작품 꼬리표로 고른다.
+   맥의 ~/writerKYS/scrivcount가 올리는 botaegi_kv의 scriv 줄(projs: 프로젝트 이름 → 글자)에서 이름을 읽는다. id는 'scv:'+이름(타이핑의 작품 id가 아니다 — 다리는 이름으로 그 작품의 글감 폴더를 찾는다).
+   writerKYS는 꼬리표 없는 글감이 가는 프로젝트라 목록에 넣지 않는다. 타이핑에 같은 이름의 작품이 있으면 타이핑 것 하나만. 스크리브너 프로젝트가 위에 온다 */
+const scvWorks = (sc, have) => { const k = v => String(v || '').replace(/\s+/g, '').toLowerCase(), seen = new Set(have.map(w => k(w.name))); return Object.keys((sc && sc.projs) || {}).filter(n => nm(n) && n !== 'writerKYS' && !seen.has(k(n))).sort().map(n => ({ id: 'scv:' + n, name: nm(n) })); };
 async function pullWorks(){
   const c = btConf(); if (!c) return;
   try{
-    const r = await fetch(c.url + '/rest/v1/botaegi_kv?select=data&id=eq.works', { headers:{ apikey: c.key, Authorization: 'Bearer ' + c.key }, cache:'no-store' });
+    const r = await fetch(c.url + '/rest/v1/botaegi_kv?select=id,data&id=in.(works,scriv)', { headers:{ apikey: c.key, Authorization: 'Bearer ' + c.key }, cache:'no-store' });
     if (!r.ok) return;
-    const rows = await r.json(), d = rows && rows[0] && rows[0].data;
-    if (!Array.isArray(d)) return;
-    S.works = d.filter(w => w && w.id && nm(w.title) && w.kind === '본고' && !w.done).map(w => ({ id: String(w.id), name: nm(w.title) }));
+    const rows = await r.json(), row = id => ((Array.isArray(rows) ? rows : []).find(x => x && x.id === id) || {}).data, d = row('works'), sc = row('scriv');
+    if (!Array.isArray(d) && !sc) return;
+    const tp = (Array.isArray(d) ? d : []).filter(w => w && w.id && nm(w.title) && w.kind === '본고' && !w.done).map(w => ({ id: String(w.id), name: nm(w.title) }));
+    S.works = scvWorks(sc, tp).concat(tp);
     S.worksAt = Date.now();
     if (S.work && !S.works.some(w => w.id === S.work)) S.work = '';
     store(); drawTags();
@@ -498,7 +503,7 @@ function stat(){
 function drawTags(){
   const all = [{ id:'', name:'작품 없음' }].concat(S.works);
   $('#tags').innerHTML = all.map(w => `<button type="button" data-work="${esc(w.id)}" aria-pressed="${w.id === S.work}">${esc(w.name)}</button>`).join('')
-    + (S.works.length ? '' : `<span class="none">${btConf() ? (S.worksAt ? '진행 중인 초고 작품이 없습니다' : '작품 목록을 받는 중') : '작품 목록은 설정의 다시 연결이 있어야 보입니다'}</span>`);
+    + (S.works.length ? '' : `<span class="none">${btConf() ? (S.worksAt ? '스크리브너 프로젝트도, 타이핑의 초고 작품도 없습니다' : '작품 목록을 받는 중') : '작품 목록은 설정의 다시 연결이 있어야 보입니다'}</span>`);
   const w = S.works.find(x => x.id === S.work);
   $('#hint').textContent = w ? `「${w.name}」 꼬리표를 달아 다리로 보냅니다. 다리에서 키우면 그 작품으로 갑니다.` : '다리로 보냅니다.';
 }

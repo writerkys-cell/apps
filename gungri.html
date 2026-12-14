@@ -1349,14 +1349,19 @@ async function drToken(c){
    목록 = 타이핑이 올린 botaegi_kv의 works 줄에서 kind '본고'(화면의 「초고」) · 끝나지 않은 작품(snap과 같다. 읽기만).
    W.start = 쓰기 전에 붙인 꼬리표 → 시간이 다 되면 티켓에 더하고, 다리로 보내는 문장에 붙는다.
    시작한 뒤에는 바꾸지 못한다. 꼬리표 없이 시작했으면 「다리로」를 누를 때 고른다(그때는 티켓에 더하지 않는다). */
+/* 2026년 12월 15일(작가가 정함 — 타이핑 자리에 스크리브너를 넣어 견주어 본다): 스크리브너 프로젝트도 작품 꼬리표로 고른다.
+   맥의 ~/writerKYS/scrivcount가 올리는 botaegi_kv의 scriv 줄(projs: 프로젝트 이름 → 글자)에서 이름을 읽는다. id는 'scv:'+이름(타이핑의 작품 id가 아니다 — 다리는 이름으로 그 작품의 글감 폴더를 찾는다).
+   writerKYS는 꼬리표 없는 글감이 가는 프로젝트라 목록에 넣지 않는다. 타이핑에 같은 이름의 작품이 있으면 타이핑 것 하나만. 스크리브너 프로젝트가 위에 온다(snap과 같다) */
+const scvWorks=(sc,have)=>{ const k=v=>String(v||'').replace(/\s+/g,'').toLowerCase(), seen=new Set(have.map(w=>k(w.name))); return Object.keys((sc&&sc.projs)||{}).filter(n=>nm(n)&&n!=='writerKYS'&&!seen.has(k(n))).sort().map(n=>({id:'scv:'+n,name:nm(n)})); };
 const W={list:[],got:false,err:'',start:null,mode:''};
 async function pullWorks(){
   const c=btConf(); if(!c){ W.err='이 기기에 타이핑 연결이 없어 작품 목록을 받지 못했습니다. 마당이나 타이핑을 이 브라우저에서 한 번 열어 주세요.'; return; }
   try{
-    const r=await fetch(c.url+'/rest/v1/botaegi_kv?select=data&id=eq.works',{headers:{apikey:c.key,Authorization:'Bearer '+c.key},cache:'no-store'});
+    const r=await fetch(c.url+'/rest/v1/botaegi_kv?select=id,data&id=in.(works,scriv)',{headers:{apikey:c.key,Authorization:'Bearer '+c.key},cache:'no-store'});
     if(!r.ok){ W.err='작품 목록을 받지 못했습니다 (HTTP '+r.status+')'; return; }
-    const rows=await r.json(), d=rows&&rows[0]&&rows[0].data;
-    W.list=(Array.isArray(d)?d:[]).filter(w=>w&&w.id&&nm(w.title)&&w.kind==='본고'&&!w.done).map(w=>({id:String(w.id),name:nm(w.title)}));
+    const rows=await r.json(), row=id=>((Array.isArray(rows)?rows:[]).find(x=>x&&x.id===id)||{}).data, d=row('works');
+    const tp=(Array.isArray(d)?d:[]).filter(w=>w&&w.id&&nm(w.title)&&w.kind==='본고'&&!w.done).map(w=>({id:String(w.id),name:nm(w.title)}));
+    W.list=scvWorks(row('scriv'),tp).concat(tp);
     W.got=true; W.err='';
   }catch(e){ W.err='연결이 없어 작품 목록을 받지 못했습니다.'; }
   finally{ if($('#vWork').classList.contains('on')) drawWorks(); }
@@ -1370,7 +1375,7 @@ function drawWorks(){
   for(const w of W.list) h+='<button type="button" data-w="'+esc(w.id)+'"'+(!send&&W.start&&W.start.id===w.id?' class="cur"':'')+'>'+esc(w.name)+'</button>';
   h+='<button type="button" class="none" data-w="">'+(send?'글감으로 보내기':'글감')+'</button>';
   $('#works').innerHTML=h;
-  $('#workHint').textContent=(W.list.length?'':(W.err||(W.got?'타이핑에 쓰고 있는 초고 작품이 없습니다.':'작품 목록을 받는 중입니다…'))+' ')
+  $('#workHint').textContent=(W.list.length?'':(W.err||(W.got?'스크리브너 프로젝트도, 타이핑의 초고 작품도 없습니다.':'작품 목록을 받는 중입니다…'))+' ')
     +(send?'고른 작품의 꼬리표를 달아 다리로 보냅니다. 지금 붙이는 꼬리표는 티켓에 시간을 더하지 않습니다.'
           :'쓰기 전에 고르면, 시간이 다 됐을 때 티켓의 그 작품 장부에 타이머 시간을 더하고 다리로 보내는 문장에 꼬리표를 붙입니다.');
 }
@@ -1520,7 +1525,7 @@ function phWorksDraw(){
   for(const w of W.list) h+='<button type="button" data-w="'+esc(w.id)+'"'+(phSel&&phSel.id===w.id?' class="cur"':'')+'>'+esc(w.name)+'</button>';
   h+='<button type="button" data-w=""'+(phSel?'':' class="cur"')+'>글감</button>';
   $('#phWorks').innerHTML=h;
-  $('#phWorkHint').textContent=W.list.length?'작품을 고르면 시간이 지난 뒤 티켓의 그 작품에 타이머 시간을 더하고, 다리로 보내는 글감에 꼬리표가 붙습니다.':(W.err||(W.got?'타이핑에 쓰고 있는 초고 작품이 없습니다.':'작품 목록을 받는 중입니다…'));
+  $('#phWorkHint').textContent=W.list.length?'작품을 고르면 시간이 지난 뒤 티켓의 그 작품에 타이머 시간을 더하고, 다리로 보내는 글감에 꼬리표가 붙습니다.':(W.err||(W.got?'스크리브너 프로젝트도, 타이핑의 초고 작품도 없습니다.':'작품 목록을 받는 중입니다…'));
 }
 function phDraw(){
   $('#phA').style.display=PH?'none':''; $('#phB').style.display=PH?'':'none';
