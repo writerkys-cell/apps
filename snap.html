@@ -140,7 +140,7 @@ dialog .acts button{border:1px solid var(--ink);border-radius:8px;padding:.35rem
      data = 다리의 글감 모양 {id, seed, base, baseAt, draft:'', at, origin:'snap', title?, work?:{id,name}}. 제목은 다리의 제목 칸(m.title) — 비우면 다리가 첫 문장의 앞부분을 쓴다.
      그래서 넣는 순간 다리 · 노트 · 「오늘」이 받을 때 보인다(쪽지를 거치지 않는다). 다리의 글감 모양을 바꾸면 여기도.
    · 작품 꼬리표: 다시 프로젝트의 botaegi_kv 'works' 줄(타이핑이 올린다)에서 kind '본고'(화면의 「초고」) · 끝나지 않은 작품. 꼬리표가 있으면 다리의 「인박스로」가 타이핑의 그 작품 인박스로 보낸다.
-   · 넣은 것: 이 기기에 적어 둔다(snap.v1 items). 올리지 못한 것은 남겨 두었다가 연결되면 올린다.
+   · 넣은 것: 이 기기에 적어 둔다(snap.v1 items). 올리지 못한 것은 남겨 두었다가 연결되면 올린다. 다른 기기에서 넣은 것은 다리의 표에서 읽어 온다(12월 14일 — pullOthers).
      줄을 누르면 위의 칸에 다시 올라와 「고쳐 넣기」 — 밖에서 몇 번이든 고친다(12월 11일). 올릴 때 다리의 줄을 먼저 읽어 그 위에 제목 · 내용 · 꼬리표만 덮는다.
      다리가 그 글감을 글쓰기 화면에서 열면 data.openedAt을 남긴다 — 그러면 여기서는 더 고치지 않고 목록에서 뺀다(다리의 글감은 그대로). 다리에서 보내거나 지운 것도 뺀다.
      고친 것을 올리기 전에 다리에서 이미 열렸으면 덮지 않고 「다리에서 이미 열었습니다」 — 고친 글은 복사하도록 남긴다.
@@ -312,9 +312,9 @@ async function flush(){
 /* 다리의 줄을 읽어 넣은 것의 형편을 붙인다 — 다리에 있음 · 보냄 · 지움 */
 async function pull(){
   const ids = S.items.filter(x => x.up && !x.del && !x.clash).slice(0, 60).map(x => PRE + x.id);
-  if (!ids.length || !readSess() || !mrConf()) { stat(); return; }
+  if (!readSess() || !mrConf()) { stat(); return; }
   try{
-    const rows = await rest('jeongri?select=id,updated_at,sent:data->sentAt,gone:data->deleted,opened:data->openedAt&id=in.(' + ids.map(encodeURIComponent).join(',') + ')');
+    const rows = !ids.length ? [] : await rest('jeongri?select=id,updated_at,sent:data->sentAt,gone:data->deleted,opened:data->openedAt&id=in.(' + ids.map(encodeURIComponent).join(',') + ')');
     const by = {}; (rows || []).forEach(r => by[String(r.id).slice(PRE.length)] = r);
     /* 다리에서 열었거나 보냈거나 지운 것은 여기서 뺀다 — 다리의 글감은 그대로. 고친 것을 아직 못 올렸으면 남겨 두고 flush가 가린다 */
     S.items = S.items.filter(x => { const r = by[x.id]; if (!r) return true; if (!(r.opened || r.sent || r.gone)){ x.st = 'in'; return true; }
@@ -326,12 +326,32 @@ async function pull(){
         clearForm();
       }
       return false; });
+    await pullOthers();
     S.items = S.items.filter((x, i) => i < 200);
     if (S.edit && !editing()) clearForm();
     store(); drawList();
     if (!statErr) statMsg = '';
   }catch(e){ statMsg = '다리를 읽지 못했습니다 · ' + e.message; statErr = true; }
   stat();
+}
+/* ── 다른 기기에서 넣은 것도 받는다(2026년 12월 14일, 작가가 정함) ──
+   넣은 것은 기기마다 적어 두어(snap.v1) 아이폰에서 넣은 것이 맥의 스냅에는 없었다. 글은 이미 다리의 표에 있으므로 거기서 읽는다:
+   스냅에서 넣었고(origin 'snap', id 'dari-sn…') 다리에서 아직 열지도 보내지도 지우지도 않은 줄, 새것부터 60줄.
+   · 여기에 없는 줄은 더한다(올린 것으로 — up = u = updated_at).
+   · 여기에도 있는 줄은 표의 것이 더 새롭고, 여기서 고쳐 아직 못 올린 것이 아니고, 지금 고치는 중이 아니면 표의 글로 바꾼다(다른 기기에서 고친 것).
+   여기서 지워 아직 못 올린 것(del)은 건드리지 않는다. 새 저장 자리는 없다. pull이 부른다 */
+async function pullOthers(){
+  const rows = await rest('jeongri?select=id,data,updated_at&id=like.' + encodeURIComponent(PRE + 'sn') + '*&data->>origin=eq.snap&data->>openedAt=is.null&data->>sentAt=is.null&data->>deleted=is.null&order=updated_at.desc&limit=60');
+  let n = 0;
+  (rows || []).forEach(r => {
+    const id = String(r.id).slice(PRE.length), d = r.data, at = Number(r.updated_at) || 0;
+    if (!d || typeof d !== 'object' || d.deleted || d.openedAt || d.sentAt || !(d.base || d.seed || d.title)) return;
+    const x = S.items.find(i => i.id === id);
+    if (!x){ S.items.push({ id, data: Object.assign({}, d, { id }), u: at, up: at, st: 'in' }); n++; return; }
+    if (x.del || x.clash || x.up < x.u || S.edit === id || at <= x.u) return;
+    x.data = Object.assign({}, d, { id }); x.u = x.up = at; x.st = 'in';
+  });
+  if (n) S.items.sort((a, b) => ((b.data && b.data.at) || b.u || 0) - ((a.data && a.data.at) || a.u || 0));   // 처음 적은 때 차례(새것이 위)
 }
 function removeItem(id){
   const x = S.items.find(i => i.id === id); if (!x) return;
