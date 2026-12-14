@@ -325,7 +325,7 @@ let SOLO=location.hash==='#solo';
 let view=(SOLO||location.hash==='#read'||matchMedia('(max-width:600px)').matches)?'read':'home',openId=null,listTab='best',q='',sq='',shown=PAGE,cmp=null,editId=null,composing=false;
 let openShelves=new Set(), homeOpen=false, pageFor=null;
 let draft=blankDraft();
-function blankDraft(loc){ return {title:'',author:'',publisher:'',total:'',category:null,ref:false,gift:false,received:today(),borrowed:false,library:'',due:'',location:loc||'',step:1}; }
+function blankDraft(loc){ return {title:'',author:'',publisher:'',total:'',category:null,ref:false,gift:false,received:today(),borrowed:false,library:'',due:'',location:loc||'',libName:'',libCall:'',step:1}; }
 
 /* ── 저장 ── */
 function load(){
@@ -362,9 +362,20 @@ function normBook(b){
     if(typeof b.page!=='number') b.page=0;
     if(!b.pageAt) b.pageAt='';
     if(typeof b.total!=='number') b.total=0;
+    if(b.nr&&b.category!=='next') delete b.nr;   /* nr — 아직 견주지 않은 읽을 책(2026년 12월 14일) */
+    if(!Array.isArray(b.libs)) b.libs=[];        /* libs — 도서관 자리 [{n:도서관, c:청구기호, at:적은 날}] (같은 날) */
   return b;
 }
+/* 아직 견주지 않은 읽을 책(nr)은 늘 읽을 책 순서의 맨 뒤에 둔다 — 그래야 견준 책의 순위가 nr 책 때문에 밀리지 않는다.
+   (2026년 12월 14일, 작가가 정함: 담을 때는 견주지 않고, 읽고 싶어진 그때 「읽고 싶다」로 견준다) */
+function nrTail(){
+  const ids=S.order.next; if(!ids.length) return;
+  const nr=new Set(S.books.filter(b=>b.nr&&b.category==='next').map(b=>b.id)); if(!nr.size) return;
+  const a=ids.filter(x=>!nr.has(x)), z=ids.filter(x=>nr.has(x));
+  if(z.length) S.order.next=a.concat(z);
+}
 function save(){
+  nrTail();
   const sig=JSON.stringify(S.order);
   if(sig!==orderSig){ S.orderUpdated=new Date().toISOString(); orderSig=sig; }
   localStorage.setItem(KEY,JSON.stringify({books:S.books,order:S.order,lastLocation:S.lastLocation,orderUpdated:S.orderUpdated,tomb:S.tomb}));
@@ -465,6 +476,26 @@ function isLate(b){ return borrowedNow(b)&&!!b.due&&b.due<today(); }
 function borrowingBooks(){ return live().filter(borrowedNow).sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')||a.title.localeCompare(b.title,'ko')); }
 function returnedBooks(){ return S.books.filter(b=>b.borrowed&&b.returnedAt&&!b.discarded).sort((a,b)=>(b.returnedAt||'').localeCompare(a.returnedAt||'')||(b.updated||'').localeCompare(a.updated||'')); }
 function borrowBooks(){ return borrowingBooks().concat(returnedBooks()); }
+/* ── 도서관 자리 (2026년 12월 14일, 작가가 정함) ──
+   책을 모두 가지고 있을 필요가 없다. 가까운 도서관에 있는 책은 도서관 이름과 청구기호(b.libs — 여러 곳)를 적어 두고,
+   · 집의 자리가 비어 있으면 「도서관에 있는 책」(inLib) — 기록과 순위는 그대로 남고, 다시 읽을 때 「빌림」.
+   · 집의 자리도 있으면 「빼도 되는 책」(spareBooks) — 꽂을 자리가 없을 때 여기서 골라 「서가에서 뺀다」(toLib).
+   빌려 온 곳을 적는 b.library(지금 빌린 도서관)와는 다른 칸이다. */
+/* 도서관 자리를 적는 칸 옆의 검색 링크(2026년 12월 14일, 작가가 정함) — 고양시도서관 통합 검색. 새 창으로 연다 */
+const LIB_FIND='https://www.goyanglib.or.kr/center/menu/10003/program/30001/searchSimple.do';
+const LIB_FIND_Q='https://www.goyanglib.or.kr/center/menu/10003/program/30001/searchResultList.do?searchType=SIMPLE&searchKeyword=';   /* 결과 화면은 검색어를 주소로 받는다(searchSimple.do는 받지 않는다) */
+const libFindLink=t=>{ const k=String(t||'').replace(/\s+/g,' ').trim();
+  return `<a href="${k?LIB_FIND_Q+encodeURIComponent(k):LIB_FIND}" target="_blank" rel="noopener" style="color:var(--deep);text-decoration:underline;text-underline-offset:3px;white-space:nowrap"${k?` title="‘${esc(k)}’으로 찾은 결과가 열립니다"`:''}>고양시도서관에서 찾기 ↗</a>`; };
+function hasLibs(b){ return !!(b&&Array.isArray(b.libs)&&b.libs.length); }
+function libLine(l){ return [l&&l.n,l&&l.c].filter(Boolean).join(' · '); }
+function libsText(b){ return hasLibs(b)? b.libs.map(libLine).join(' / ') : ''; }
+function inLib(b){ return hasLibs(b)&&!b.location&&!borrowedNow(b)&&!b.discarded&&!b.held&&!b.binAt&&!b.jar; }
+function libBooks(){ const k=b=>(b.libs[0].n||'')+'\u0001'+locKey(b.libs[0].c||''); return live().filter(inLib).sort((a,b)=>k(a).localeCompare(k(b),'ko')||a.title.localeCompare(b.title,'ko')); }
+/* 빼도 되는 책: 순위 밖 → 순위 없는 책 → 순위가 낮은 책 차례 */
+function spareBooks(){ const k=b=>outOfRank(b)?0:!rankOf(b)?1:2;
+  return live().filter(b=>hasLibs(b)&&!!b.location&&!inBin(b)&&!b.borrowed).sort((a,b)=>k(a)-k(b)||rankOf(b)-rankOf(a)||a.title.localeCompare(b.title,'ko')); }
+function libNames(){ const m=new Map(); S.books.forEach(b=>{ (b.libs||[]).forEach(l=>{ const v=(l.n||'').trim(); if(v) m.set(v,(m.get(v)||0)+1); }); const v=(b.library||'').trim(); if(v) m.set(v,(m.get(v)||0)+1); });
+  return [...m.entries()].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'ko')).map(e=>e[0]); }
 /* 한 줄·코멘트가 남은 책. 렌더할 때마다 한 번 만든다. */
 let TRACE=null;
 function traces(){ if(TRACE) return TRACE; const m=new Map();
@@ -472,8 +503,8 @@ function traces(){ if(TRACE) return TRACE; const m=new Map();
     const o=m.get(x.bookId)||m.set(x.bookId,{l:0,m:0}).get(x.bookId); o[k]++; }); return TRACE=m; }
 function hasTrace(b){ return traces().has(b.id); }
 function traceText(b){ const t=traces().get(b.id); if(!t) return ''; return [t.l?'한 줄 '+t.l:'',t.m?'코멘트 '+t.m:''].filter(Boolean).join(' · '); }
-function homeless(){ return live().filter(b=>!b.location&&!(b.borrowed&&b.returnedAt)).sort((a,b)=>(b.added||'').localeCompare(a.added||'')); }
-function rankOf(b){ return b.category&&!b.discarded&&!b.held? S.order[b.category].indexOf(b.id)+1 : 0; }
+function homeless(){ return live().filter(b=>!b.location&&!(b.borrowed&&b.returnedAt)&&!hasLibs(b)).sort((a,b)=>(b.added||'').localeCompare(a.added||'')); }
+function rankOf(b){ return b.category&&!b.discarded&&!b.held&&!b.nr? S.order[b.category].indexOf(b.id)+1 : 0; }
 /* 폐기 판단: 순위 밖으로 밀려난 책은 판단을 기다린다. 폐기(처분)하면 폐기 서가로, 자료로 두면 제자리에 라벨(keep)만 붙는다. */
 function nextMax(){ return R.settings.nextMax||100; }
 function graceDays(){ return R.settings.grace??30; }
@@ -485,10 +516,10 @@ function outOfRank(b){
 }
 function inGrace(b){ const g=graceDays(); if(!g||!b.added) return false; return daysBetween(b.added.slice(0,10),today())<g; }
 /* 읽을 책(읽기 대기)은 자리가 없어도 판단을 기다린다(2026년 11월 19일 — 자리 없는 읽을 책은 정상이다). 읽는 중인 책과 자료는 묻지 않는다. */
-function isWaiting(b){ return outOfRank(b)&&!b.borrowed&&!isRef(b)&&!(b.page>0)&&(!!b.location||b.category==='next')&&!inGrace(b); }
+function isWaiting(b){ return outOfRank(b)&&!b.borrowed&&!isRef(b)&&!(b.page>0)&&(!!b.location||b.category==='next')&&!inGrace(b)&&!inLib(b); }
 /* 기록: 순위 밖으로 밀려난, 가지고 있지 않은 책 가운데 한 줄·코멘트를 남겼거나 빌려 읽은 책. 지우지 않고 남긴다. */
-function isRecord(b){ return outOfRank(b)&&!b.location&&!borrowedNow(b)&&(b.borrowed||hasTrace(b))&&(b.category!=='next'||b.borrowed); }
-function isRemovable(b){ return outOfRank(b)&&!b.location&&!b.borrowed&&!hasTrace(b)&&!inGrace(b)&&b.category!=='next'; }
+function isRecord(b){ return outOfRank(b)&&!b.location&&!borrowedNow(b)&&(b.borrowed||hasTrace(b))&&(b.category!=='next'||b.borrowed)&&!hasLibs(b); }
+function isRemovable(b){ return outOfRank(b)&&!b.location&&!b.borrowed&&!hasTrace(b)&&!inGrace(b)&&b.category!=='next'&&!hasLibs(b); }
 function recordBooks(){ return live().filter(isRecord).sort((a,b)=>(a.category==='best'?0:1)-(b.category==='best'?0:1)||rankOf(a)-rankOf(b)); }
 const locKey=l=>(l||'').replace(/\d+/g,n=>n.padStart(4,'0'));
 let skipQ=(()=>{ try{ return JSON.parse(localStorage.getItem('seoga.skip'))||{}; }catch(e){ return {}; } })();
@@ -509,14 +540,17 @@ function stateLabel(b){
   if(b.discarded) return `<span class="tagdot d-none"></span>폐기함${b.discardedAt?' · '+esc(b.discardedAt):''}`;
   if(b.held) return `<span class="tagdot d-none"></span>보류${b.heldAt?' · '+esc(b.heldAt):''}${b.heldPage?' · '+b.heldPage+'쪽에서':''}`;
   if(!b.category) return '<span class="tagdot d-none"></span>'+(b.ref?'자료 · 순위 없음':'분류 미정');
+  if(b.nr) return `<span class="tagdot ${CAT[b.category].dot}"></span>${CAT[b.category].name} · 아직 견주지 않음`;
   return `<span class="tagdot ${CAT[b.category].dot}"></span>${CAT[b.category].name} ${rankOf(b)}위`;
 }
 function badges(b,rank){
   let s='';
   if(isReading(b)) s+='<span class="badge b-read">읽는 중</span>';
   if(b.gift) s+='<span class="badge b-gift">증정본</span>';
+  if(b.nr&&b.category==='next'&&!b.discarded&&!b.held&&!inBin(b)) s+='<span class="badge b-gone">견주지 않음</span>';
   if(isRef(b)) s+='<span class="badge b-ref">자료</span>';
   if(b.borrowed) s+=`<span class="badge b-lib">${b.returnedAt?'빌려 읽음':'빌린 책'}</span>`;
+  if(inLib(b)) s+='<span class="badge b-lib">도서관</span>';
   if(b.discarded) s+='<span class="badge b-gone">폐기함</span>';
   else if(b.held) s+='<span class="badge b-gone">보류</span>';
   else if(inBin(b)) s+='<span class="badge b-cand">폐기 서가</span>';
@@ -528,7 +562,7 @@ function badges(b,rank){
 /* 검색: 제목·지은이·펴낸곳·자리에 더해 한 줄과 코멘트도 본다. 읽기 기록은 검색 한 번에 한 번만 훑는다. 색인은 책별 {t:글, x:기록}. */
 let NIDX=null;
 function noteIndex(){ const m=new Map(); R.reads.forEach(x=>{ if(x.gone) return; const t=x.kind==='read'?x.memory:(x.kind==='mark'||x.kind==='scan')?x.text:''; if(!t) return; (m.get(x.bookId)||m.set(x.bookId,[]).get(x.bookId)).push({t,x}); }); return m; }
-function matches(b,k){ if(!k) return true; if([b.title,b.author,b.publisher,b.location,b.library].some(v=>(v||'').toLowerCase().includes(k))) return true;
+function matches(b,k){ if(!k) return true; if([b.title,b.author,b.publisher,b.location,b.library,libsText(b)].some(v=>(v||'').toLowerCase().includes(k))) return true;
   if(!NIDX) NIDX=noteIndex(); return (NIDX.get(b.id)||[]).some(e=>e.t.toLowerCase().includes(k)); }
 /* 검색어를 굵게. k가 없으면 그냥 이스케이프. */
 function hl(t,k){ t=t||''; if(!k) return esc(t).replace(/\n/g,'<br>'); const lo=t.toLowerCase(), out=[]; let i=0;
@@ -543,8 +577,9 @@ function noteHitsHTML(b,k){ if(!k||!NIDX) return ''; const hs=(NIDX.get(b.id)||[
 function removeFromOrder(id){ for(const c of['best','next']) S.order[c]=S.order[c].filter(x=>x!==id); }
 /* 견줄 상대에서 빼는 책: 자료로 정한 책(keep)은 맨 뒤로, 읽기 대기 견주기에서는 읽는 중인 책(쪽이 적힌 책)을 맨 앞으로 따로 둔다. */
 function cmpSplit(cat,ids){ const pre=[], list=[], post=[];
-  ids.forEach(x=>{ const o=book(x); if(o&&o.keep) post.push(x); else if(o&&cat==='next'&&o.page>0) pre.push(x); else list.push(x); });
-  return {pre,list,post}; }
+  const nrs=[];
+  ids.forEach(x=>{ const o=book(x); if(o&&o.nr) nrs.push(x); else if(o&&o.keep) post.push(x); else if(o&&cat==='next'&&o.page>0) pre.push(x); else list.push(x); });
+  return {pre,list,post:post.concat(nrs)}; }
 function startCompare(id){
   const b=book(id); if(!b||!b.category||b.discarded||b.held) return false;
   const cat=b.category, {pre,list,post}=cmpSplit(cat,S.order[cat].filter(x=>x!==id));
@@ -555,7 +590,9 @@ function answer(better){ const mid=(cmp.lo+cmp.hi)>>1; if(better) cmp.hi=mid; el
   if(cmp.lo>=cmp.hi) finishCompare(cmp.lo); else render(); }
 function finishCompare(pos){
   const {id,cat,list,pre,post}=cmp;
-  S.order[cat]=pre.concat(list.slice(0,pos),id,list.slice(pos),post); cmp=null; save();
+  S.order[cat]=pre.concat(list.slice(0,pos),id,list.slice(pos),post); cmp=null;
+  { const o=book(id); if(o&&o.nr){ delete o.nr; touch(o); } }
+  save();
   let m=CAT[cat].name+' '+(pos+1)+'번째에 놓았습니다';
   if(pre.length+pos+1>(cat==='best'?BEST_MAX:nextMax())) m+=' · 순위 밖이라 판단을 기다리게 됩니다';
   toast(m);
@@ -564,7 +601,7 @@ function finishCompare(pos){
 }
 function cancelCompare(){
   const {id,cat,list,pre,post}=cmp; S.order[cat]=pre.concat(list,id,post); cmp=null; delete S._queue; save();
-  toast('맨 아래에 두었습니다. 나중에 견주기로 자리를 정할 수 있습니다');
+  toast(book(id)&&book(id).nr?'견주지 않은 책으로 그대로 두었습니다':'맨 아래에 두었습니다. 나중에 견주기로 자리를 정할 수 있습니다');
   view='list'; listTab=cat; shown=PAGE; render(true);
 }
 function nextQueued(){
@@ -801,7 +838,7 @@ function vAdd(){
       <button class="choice ${d.category===''&&d.ref?'on':''}" data-c="ref" onclick="pickCat('ref')">자료</button>
       <button class="choice ${d.category===''&&!d.ref?'on':''}" data-c="undecided" onclick="pickCat('')">아직 정하지 않음</button>
     </div>
-    <div class="hint">읽은 책은 자리를 정해 <b>베스트</b> 견주기에, 읽을 책은 자리 없이 <b>읽기 대기</b> 견주기에 들어갑니다. <b>자료</b>는 언젠가 읽을 책 — 읽지 않은 채 자리를 정해 두고, 견주기에는 들지 않습니다.</div>
+    <div class="hint">읽은 책은 자리를 정해 <b>베스트</b> 견주기에 들어갑니다. 읽을 책은 <b>견주지 않고</b> 담깁니다 — 나중에 그 책을 보다가 읽고 싶어지면 「읽고 싶다」를 눌러 그때 견줍니다. <b>자료</b>는 언젠가 읽을 책 — 읽지 않은 채 자리를 정해 두고, 견주기에는 들지 않습니다.</div>
     <div style="margin-top:18px">
       <button class="toggle ${d.gift?'on':''}" onclick="toggleGift()"><span class="box"></span>증정본으로 받은 책</button>
       ${d.gift?`<div class="field" style="margin-top:12px;max-width:220px"><label>받은 날짜</label><input type="date" id="f-recv" value="${esc(d.received)}"></div>`:''}
@@ -828,6 +865,10 @@ function vAdd(){
       <div class="sugg" id="f-loc-sugg"></div>
       ${rec.length?`<div class="recent">${rec.map(l=>`<button onclick="setLoc(this.textContent)">${esc(l)}</button>`).join('')}</div>`:''}
       <div class="hint">${d.borrowed?'빌린 책을 집에서 두는 곳입니다. 비워도 됩니다.':noLoc?'읽을 책을 꽂아 둔 서가와 칸입니다. 읽으려 할 때 바로 찾습니다. 비워도 담깁니다.':'남기기로 한 책을 꽂을 서가와 칸입니다. 비워두면 <b>자리 없는 책</b>으로 담깁니다.'}</div></div>
+    ${d.borrowed?'':`<div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px">
+      <div class="field" style="flex:1;min-width:150px;margin:0"><label>도서관 · 있으면</label><input type="text" id="f-ln" list="f-ln-names" value="${esc(d.libName||'')}" placeholder="예: 마두도서관"><datalist id="f-ln-names">${libNames().map(n=>`<option value="${esc(n)}">`).join('')}</datalist></div>
+      <div class="field" style="flex:1;min-width:150px;margin:0"><label>청구기호</label><input type="text" id="f-lc" value="${esc(d.libCall||'')}" placeholder="예: 443.1-와68ㅊ2" autocapitalize="off" autocorrect="off" spellcheck="false"></div></div>
+      <div class="hint">${libFindLink(d.title)} · 이 책이 가까운 도서관에도 있으면 적습니다. 자리를 비우고 도서관만 적으면 <b>도서관에 있는 책</b>으로 담깁니다. 둘 다 적으면 <b>빼도 되는 책</b>에 오릅니다. 다른 도서관은 담은 뒤 책을 펼쳐 「도서관 자리」에서 더합니다.</div>`}
     ${saveBtns}`;
   return `<div style="max-width:560px">${summary()}${step2}${step3}</div>`;
 }
@@ -871,6 +912,9 @@ function bindAdd(){
   const r=document.getElementById('f-recv'); if(r) r.addEventListener('input',()=>draft.received=r.value);
   const fl=document.getElementById('f-lib'); if(fl) fl.addEventListener('input',()=>draft.library=fl.value);
   const fd=document.getElementById('f-due'); if(fd) fd.addEventListener('input',()=>draft.due=fd.value);
+  { const a=document.getElementById('f-ln'), c=document.getElementById('f-lc');
+    if(a) a.addEventListener('input',()=>draft.libName=a.value);
+    if(c){ c.addEventListener('input',()=>draft.libCall=c.value); c.addEventListener('keydown',ev=>{ if(ev.key==='Enter'&&!ev.isComposing){ev.preventDefault();addSave(true);} }); } }
   const l=document.getElementById('f-loc');
   if(l){ l.addEventListener('input',()=>draft.location=l.value);
     l.addEventListener('keydown',ev=>{ if(ev.key==='Enter'&&!ev.isComposing){ev.preventDefault();addSave(true);} });
@@ -900,26 +944,30 @@ function addSave(again,readIt){
   const b={id:uid(),title:d.title.trim(),author:d.author.trim(),publisher:d.publisher.trim(),
     category:d.category,ref:!!d.ref&&!d.category,gift:d.gift,received:d.gift?(d.received||today()):'',location:d.location.trim(),
     borrowed:!!d.borrowed,library:d.borrowed?d.library.trim():'',due:d.borrowed?(d.due||''):'',returnedAt:'',
-    discarded:false,toDiscard:false,discardedAt:'',page:0,pageAt:'',total:Math.max(0,parseInt(d.total,10)||0),added:now,updated:now,note:''};
+    discarded:false,toDiscard:false,discardedAt:'',page:0,pageAt:'',total:Math.max(0,parseInt(d.total,10)||0),added:now,updated:now,note:'',libs:[]};
+  { const ln=(d.libName||'').trim(), lc=(d.libCall||'').trim(); if(ln||lc) b.libs.push({n:ln,c:lc,at:today()}); }
+  if(b.category==='next') b.nr=true;   /* 읽을 책은 견주지 않고 담는다 — 읽고 싶어진 그때 「읽고 싶다」로 */
   S.books.push(b);
   if(b.location) S.lastLocation=b.location;
   const cat=b.category, loc=b.location;
   if(cat) S.order[cat].push(b.id);
   save();
   draft=blankDraft(again?loc:'');
-  if(cat){ const list=S.order[cat].filter(x=>x!==b.id);
+  if(cat&&!b.nr){ const list=S.order[cat].filter(x=>x!==b.id);
     if(list.length){ S.order[cat]=list; startCompare(b.id); return; } }
-  toast('담았습니다'+(loc?' · '+loc:(b.borrowed?'':' · 자리 없음'))+(b.borrowed?' · '+libText(b):''));
+  toast('담았습니다'+(loc?' · '+loc:(b.borrowed?'':hasLibs(b)?' · 도서관에 있는 책':' · 자리 없음'))+(b.borrowed?' · '+libText(b):'')+(b.nr?' · 견주기는 읽고 싶을 때':''));
   if(!again) view='home';
   render();
 }
 
 /* 목록 */
-const TABS=[['best','베스트'],['next','다음 읽을 책'],['gift','증정본'],['ref','자료'],['borrow','빌린 책'],['undecided','미정'],['none','자리 없음'],['wait','판단 대기'],['bin','폐기 서가'],['remove','지울 책'],['hold','보류'],['record','기록'],['gone','폐기함']];
+const TABS=[['best','베스트'],['next','다음 읽을 책'],['gift','증정본'],['ref','자료'],['borrow','빌린 책'],['both','빼도 되는 책'],['lib','도서관에 있는 책'],['undecided','미정'],['none','자리 없음'],['wait','판단 대기'],['bin','폐기 서가'],['remove','지울 책'],['hold','보류'],['record','기록'],['gone','폐기함']];
 function tabList(c){
   if(c==='gift') return gifts();
   if(c==='ref') return refs();
   if(c==='borrow') return borrowBooks();
+  if(c==='both') return spareBooks();
+  if(c==='lib') return libBooks();
   if(c==='record') return recordBooks();
   if(c==='undecided') return undecided();
   if(c==='none') return homeless();
@@ -955,7 +1003,10 @@ function listBody(){
       + (z.length?`<h2 class="sec subhead">반납한 책 ${z.length}권</h2><div class="rows">${z.map(b=>rowHTML(b,null,true)).join('')}</div>`:''); }
   return (searching?`<p class="note" style="margin:0 0 10px">모든 책에서 ${total}권을 찾았습니다.</p>`:'')
     + (!searching&&listTab==='record'?`<p class="note" style="margin:0 0 12px">순위 밖으로 밀려난, 가지고 있지 않은 책 가운데 한 줄·코멘트를 남겼거나 빌려 읽은 책입니다. 지우지 않고 남깁니다.</p>`:'')
-    + `<div class="rows">${part.map((b,i)=>rowHTML(b,ranked?i+1:null,!ranked)).join('')}</div>`
+    + (!searching&&listTab==='both'?`<p class="note" style="margin:0 0 12px">집에도 꽂혀 있고 도서관 자리도 적힌 책입니다. 꽂을 자리가 없을 때 여기서 골라 펼치고 「서가에서 뺀다」를 누릅니다. 순위 밖 → 순위 없는 책 → 순위가 낮은 책 차례입니다.</p>`:'')
+    + (!searching&&listTab==='lib'?`<p class="note" style="margin:0 0 12px">가지고 있지 않고 도서관 자리만 적힌 책입니다. 기록과 순위는 그대로입니다. 다시 읽을 때 펼쳐서 「빌림」.</p>`:'')
+    + (!searching&&listTab==='next'&&list.some(b=>b.nr)?`<p class="note" style="margin:0 0 12px">아직 견주지 않은 책 ${list.filter(b=>b.nr).length}권은 순위 없이 아래에 모입니다. 책을 펼쳐 「읽고 싶다」를 누르면 그때 견줍니다.</p>`:'')
+    + `<div class="rows">${part.map((b,i)=>rowHTML(b,ranked&&!b.nr?i+1:null,!ranked)).join('')}</div>`
     + (total>part.length?`<div class="rowbtns"><button class="ghost" onclick="shown+=PAGE;refreshList()">${
         Math.min(PAGE,total-part.length)}권 더 보기 · 남은 ${total-part.length}권</button></div>`:'')
     + (!searching&&listTab==='bin'&&dueBooks().length?`<div class="rowbtns"><button class="ghost" onclick="outAll()">폐기 서가에 7일 넘게 있는 ${dueBooks().length}권 모두 내놓았다</button></div>`:'')
@@ -985,13 +1036,14 @@ function rowHTML(b,rank,showState){
   if(inBin(b)) meta.push(daysBetween(b.binAt,today())+'일째'+(b.prevLocation?' · 원래 자리 '+esc(b.prevLocation):''));
   if(b.borrowed) meta.push(`<span${isLate(b)?' style="color:var(--seal)"':''}>${esc(libText(b))}${b.returnedAt?' · '+esc(mdLabel(b.returnedAt))+' 반납':''}${isLate(b)?' · 반납일 지남':''}</span>`);
   if(isRecord(b)&&traceText(b)) meta.push(traceText(b));
+  if(hasLibs(b)&&!b.discarded) meta.push('도서관 '+esc(libsText(b)));
   if(b.held&&b.heldReason) meta.push(esc(b.heldReason));
   if(scanDueText(b)) meta.push(scanDueText(b));
   return `<div class="row${cls}" data-id="${b.id}" onclick="toggle('${b.id}')">
     <div class="rank">${rank?rank:`<span class="tagdot ${dot}" style="margin:0"></span>`}</div>
     <div><div class="title">${esc(b.title)}${badges(b,rank)}</div>
       <div class="meta">${meta.filter(Boolean).join('&nbsp;&nbsp;·&nbsp;&nbsp;')}</div></div>
-    <div class="${b.location?'place':'place none'}">${b.location?esc(b.location):(b.discarded?'폐기':b.held?'보류':b.borrowed&&b.returnedAt?'반납':b.borrowed?'빌린 책':isRecord(b)?'기록':'자리 없음')}</div>
+    <div class="${b.location?'place':'place none'}">${b.location?esc(b.location):(b.discarded?'폐기':b.held?'보류':inLib(b)?'도서관':b.borrowed&&b.returnedAt?'반납':b.borrowed?'빌린 책':isRecord(b)?'기록':'자리 없음')}</div>
   </div>${k?noteHitsHTML(b,k):''}${open?detailHTML(b):''}`;
 }
 /* 한 줄: 읽기 기록마다 남긴 한 줄을 책별로 모은다 */
@@ -1156,27 +1208,29 @@ function detailHTML(b){
       <button onclick="unBin('${b.id}')">되살리기</button>
       <button onclick="edit('${b.id}')">고치기</button>${linesBtn(b)}${marksBtn(b)}${markAddBtn(b)}</div>${linesBlock(b)}${marksBlock(b)}${markAddBlock(b)}</div>`;
   return `<div class="detail">${sideBlock(b)}
-    <div class="meta">${stateLabel(b)}${b.gift?' · 증정본'+(b.received?' '+esc(b.received)+' 받음':''):''} · ${b.location?esc(b.location):(b.borrowed?'집에 둔 자리 없음':'자리 없음')}${b.page?' · '+b.page+'쪽까지':''}${b.borrowed?'<br>'+esc(libText(b))+(b.returnedAt?' · '+esc(mdLabel(b.returnedAt))+' 반납':'')+(isLate(b)?' · 반납일 지남':''):''}${isRecord(b)&&traceText(b)?'<br>기록 · '+traceText(b):''}${b.note?'<br>'+esc(b.note):''}</div>
+    <div class="meta">${stateLabel(b)}${b.gift?' · 증정본'+(b.received?' '+esc(b.received)+' 받음':''):''} · ${b.location?esc(b.location):(b.borrowed?'집에 둔 자리 없음':'자리 없음')}${b.page?' · '+b.page+'쪽까지':''}${b.borrowed?'<br>'+esc(libText(b))+(b.returnedAt?' · '+esc(mdLabel(b.returnedAt))+' 반납':'')+(isLate(b)?' · 반납일 지남':''):''}${isRecord(b)&&traceText(b)?'<br>기록 · '+traceText(b):''}${hasLibs(b)?'<br>도서관 자리 · '+esc(libsText(b)):''}${b.note?'<br>'+esc(b.note):''}</div>
     <div class="acts">
-      ${b.category?`<button onclick="reRank('${b.id}')">견주기</button>`:''}
+      ${inLib(b)?`<button onclick="borrowLib('${b.id}')" style="border-color:var(--deep);color:var(--deep)" title="도서관에서 빌려 왔을 때 — 빌린 책으로 적습니다">빌림</button>`:''}
+      ${b.category?`<button onclick="reRank('${b.id}')"${b.nr?' style="border-color:var(--seal);color:var(--seal)" title="읽을 책들과 견주어 순위에 넣습니다"':''}>${b.nr?'읽고 싶다':'견주기'}</button>`:''}
       <button onclick="askPage('${b.id}')">${b.page?'쪽 고치기':'쪽 적기'}</button>
       ${b.category!=='best'?`<button onclick="moveTo('${b.id}','best')">읽은 책으로</button>`:''}
       ${b.category!=='next'?`<button onclick="moveTo('${b.id}','next')">읽을 책으로</button>`:''}
       ${!b.borrowed||borrowedNow(b)?`<button onclick="toBang('${b.id}')" title="방점에 이 책을 건 읽기 일을 만듭니다 · 대출증에 뜹니다">방점으로${b.bjAt?' · '+esc(mdLabel(b.bjAt))+' 보냄':''}</button>`:''}
       ${b.category?`<button onclick="moveTo('${b.id}','')">분류 미루기</button>`:''}
-      ${borrowedNow(b)&&b.category==='best'?`<button onclick="returnBook('${b.id}')">반납했다</button>`:''}
+      ${borrowedNow(b)&&(b.category==='best'||hasLibs(b))?`<button onclick="returnBook('${b.id}')">반납했다</button>`:''}
+      <button onclick="toggleLibs('${b.id}')" title="이 책이 있는 도서관과 청구기호">${libFor===b.id?'도서관 자리 접기':'도서관 자리'+(hasLibs(b)?' '+b.libs.length:'')}</button>
       ${b.borrowed?`<button onclick="unBorrow('${b.id}')">빌린 책 표시 떼기</button>`:`<button class="gift" onclick="toggleGiftOn('${b.id}')">${b.gift?'증정본 표시 떼기':'증정본으로 표시'}</button>`}
       ${isRef(b)?`<button onclick="toggleRef('${b.id}')">자료 표시 떼기</button>`:''}
       ${isWaiting(b)?`<button onclick="keepBook('${b.id}')">자료</button>`:''}
       <button onclick="edit('${b.id}')">고치기</button>
-      ${(b.location||isWaiting(b))&&!b.borrowed?`<button class="warn" onclick="toBin('${b.id}')">폐기</button>`:''}
+      ${hasLibs(b)&&b.location&&!b.borrowed?`<button class="warn" onclick="toLib('${b.id}')" title="책을 내보내고 도서관 자리만 남깁니다 · 기록과 순위는 그대로">서가에서 뺀다</button>`:(b.location||isWaiting(b))&&!b.borrowed?`<button class="warn" onclick="toBin('${b.id}')">폐기</button>`:''}
       <button class="warn" onclick="startHold('${b.id}')">${borrowedNow(b)?'보류 · 반납':'보류'}</button>
       ${linesBtn(b)}${marksBtn(b)}${markAddBtn(b)}
       <button class="warn" onclick="del('${b.id}')">${isRemovable(b)?'목록에서 지우기':'지우기'}</button>
-    </div>${linesBlock(b)}${marksBlock(b)}${markAddBlock(b)}</div>`;
+    </div>${libBlock(b)}${linesBlock(b)}${marksBlock(b)}${markAddBlock(b)}</div>`;
 }
 function toggle(id){ openId=openId===id?null:id; if(view==='list') refreshList(); else render(); }
-function reRank(id){ removeFromOrder(id); if(!startCompare(id)){ save(); toast('견줄 상대가 아직 없습니다'); render(); } }
+function reRank(id){ removeFromOrder(id); if(!startCompare(id)){ const o=book(id); if(o&&o.nr){ delete o.nr; touch(o); } save(); toast(o&&o.category==='next'?'읽을 책 순위의 첫 책이 되었습니다':'견줄 상대가 아직 없습니다'); render(); } }
 function moveTo(id,cat){
   const b=book(id); if(cat==='best'){ b.page=0; b.pageAt=''; }
   b.category=cat; touch(b); removeFromOrder(id); save();
@@ -1191,8 +1245,49 @@ function toggleGiftOn(id){
   else { b.gift=true; b.received=b.received||today(); toast('증정본으로 표시했습니다 · '+b.received); }
   touch(b); save(); render();
 }
+let libFor=null, libLast='';
+function libRedraw(){ if(view==='list') refreshList(); else render(); }
+function toggleLibs(id){ libFor=libFor===id?null:id; libRedraw(); if(libFor) setTimeout(()=>{ const e=document.getElementById(libLast?'lb-call':'lb-name'); if(e) e.focus(); },30); }
+function libBlock(b){
+  if(libFor!==b.id) return '';
+  return `<div style="margin-top:12px;border-top:1px dashed var(--line);padding-top:10px">
+    ${hasLibs(b)?`<ul style="list-style:none;padding:0;margin:0 0 10px">${b.libs.map((l,i)=>`<li style="padding:3px 0"><b style="font-weight:400">${esc(libLine(l))}</b>${l.at?`<span class="meta" style="margin-left:8px">${esc(mdLabel(l.at))} 적음</span>`:''} <button class="linkish" onclick="dropLib('${b.id}',${i})">지우기</button></li>`).join('')}</ul>`:''}
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+      <div class="field" style="flex:1;min-width:140px;margin:0"><label>도서관</label><input type="text" id="lb-name" list="lb-names" value="${esc(libLast)}" placeholder="예: 마두도서관"><datalist id="lb-names">${libNames().map(n=>`<option value="${esc(n)}">`).join('')}</datalist></div>
+      <div class="field" style="flex:1;min-width:140px;margin:0"><label>청구기호</label><input type="text" id="lb-call" placeholder="예: 443.1-와68ㅊ2" autocapitalize="off" autocorrect="off" spellcheck="false" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();addLib('${b.id}')}"></div>
+      <button onclick="addLib('${b.id}')">더하기</button></div>
+    <div class="hint">${libFindLink(b.title)} · 도서관마다 한 줄씩 적습니다. ${b.location?'집의 자리도 있으니 「빼도 되는 책」에 오릅니다 — 꽂을 자리가 없을 때 「서가에서 뺀다」.':'집의 자리가 없으면 「도서관에 있는 책」으로 남습니다 — 다시 읽을 때 「빌림」.'}</div></div>`;
+}
+function addLib(id){
+  const b=book(id), n=(document.getElementById('lb-name')||{}).value||'', c=(document.getElementById('lb-call')||{}).value||''; if(!b) return;
+  const nn=n.replace(/\s+/g,' ').trim(), cc=c.replace(/\s+/g,' ').trim();
+  if(!nn){ toast('도서관 이름을 적어 주세요'); const e=document.getElementById('lb-name'); if(e) e.focus(); return; }
+  if(!Array.isArray(b.libs)) b.libs=[];
+  if(b.libs.some(l=>l.n===nn&&l.c===cc)){ toast('이미 적은 도서관 자리입니다'); return; }
+  b.libs.push({n:nn,c:cc,at:today()}); libLast=nn; touch(b); delete skipQ[id]; saveSkip(); save();
+  toast('도서관 자리 · '+[nn,cc].filter(Boolean).join(' · ')); libRedraw();
+}
+function dropLib(id,i){ const b=book(id); if(!b||!hasLibs(b)||!b.libs[i]) return; const l=b.libs.splice(i,1)[0]; touch(b); save(); toast('도서관 자리를 지웠습니다 · '+libLine(l)); libRedraw(); }
+/* 서가에서 뺀다: 폐기 서가를 거치지 않는다. 집의 자리만 비우고 책은 「도서관에 있는 책」으로 남긴다(분류 · 순위 · 기록 그대로) */
+function toLib(id,force){
+  const b=book(id); if(!b||!hasLibs(b)||!b.location) return;
+  if(!force&&!confirm('‘'+b.title+'’을 서가에서 뺍니다.\n\n도서관 자리 · '+libsText(b)+'\n\n책은 「도서관에 있는 책」으로 남고 기록과 순위는 그대로입니다.')) return;
+  if(!force&&needScan(b)){ askScan(id,'lib'); return; }
+  const prev=b.location; b.location=''; b.prevLocation=''; b.outAt=today(); touch(b); delete skipQ[id]; saveSkip(); save(); openId=null; libFor=null;
+  toast('서가에서 뺐습니다 · '+prev+'에서 꺼내세요 · 도서관에 있는 책으로 남습니다'); render();
+}
+/* 빌림: 도서관에 있는 책을 빌려 왔다. 지금 있는 빌린 책 흐름(반납일 · 반납했다)으로 잇는다 */
+function borrowLib(id){
+  const b=book(id); if(!b||!hasLibs(b)) return;
+  let i=0;
+  if(b.libs.length>1){ const v=prompt('어느 도서관에서 빌렸나요? 번호를 적습니다.\n\n'+b.libs.map((l,k)=>(k+1)+'. '+libLine(l)).join('\n'),'1'); if(v===null) return; i=Math.min(b.libs.length,Math.max(1,parseInt(v,10)||1))-1; }
+  const d=prompt('반납일 · 예 '+plusDays(14),plusDays(14)); if(d===null) return;
+  b.borrowed=true; b.library=b.libs[i].n||''; b.due=/^\d{4}-\d{2}-\d{2}$/.test(d.trim())?d.trim():''; b.returnedAt=''; touch(b); save(); openId=null;
+  toast('빌림 · '+libText(b)); render();
+}
 function toBin(id,force){
   const b=book(id); if(!b) return;
+  if(hasLibs(b)&&b.location&&!b.borrowed){ toLib(id,force); return; }   /* 도서관 자리가 적힌 책은 폐기 서가를 거치지 않는다 */
   if(!force&&!refOK(b,'폐기 서가로 옮길까요')) return;
   if(!force&&needScan(b)){ askScan(id,'bin'); return; }
   b.prevLocation=b.location; b.location=binName(); b.binAt=today(); b.keep=false;
@@ -1205,9 +1300,11 @@ function keepBook(id){ const b=book(id); if(!b) return;
 function unKeep(id){ const b=book(id); b.keep=false; touch(b); save(); toast('자료 표시를 뗐습니다 · 다시 판단을 기다립니다'); render(); }
 function judgeLater(id){ skipQ[id]=new Date().toISOString(); saveSkip(); render(); }
 function saveSkip(){ Object.keys(skipQ).forEach(k=>{ const b=book(k); if(!b||!isWaiting(b)) delete skipQ[k]; }); try{ localStorage.setItem('seoga.skip',JSON.stringify(skipQ)); }catch(e){} }
-function doDiscard(b){ b.discarded=true; b.discardedAt=today(); b.toDiscard=false; b.keep=false; b.binAt=''; b.location=''; touch(b); removeFromOrder(b.id); }
+function doDiscard(b){
+  if(hasLibs(b)){ b.binAt=''; b.location=''; b.prevLocation=''; b.outAt=today(); if(b.category==='next') b.nr=true; touch(b); if(b.category&&!S.order[b.category].includes(b.id)) S.order[b.category].push(b.id); return 'lib'; }   /* 폐기 서가에 있는 동안 도서관 자리를 적은 책: 폐기함으로 가지 않고 도서관에 있는 책으로 남는다 */
+  b.discarded=true; b.discardedAt=today(); b.toDiscard=false; b.keep=false; b.binAt=''; b.location=''; touch(b); removeFromOrder(b.id); }
 function outOne(id,force){ const b=book(id); if(!b) return; if(!force&&!refOK(b,'내놓은 것으로 적을까요')) return; if(!force&&needScan(b)){ askScan(id,'out'); return; }
-  doDiscard(b); save(); openId=null; toast('내놓았습니다 · 폐기함에 기록이 남습니다'); render(); }
+  const how=doDiscard(b); save(); openId=null; toast(how==='lib'?'내놓았습니다 · 도서관에 있는 책으로 남습니다':'내놓았습니다 · 폐기함에 기록이 남습니다'); render(); }
 function outAll(){ const all=dueBooks(), list=all.filter(b=>!b.ref); if(!all.length) return;
   /* 자료 책은 한꺼번에 내놓지 않는다 — 하나씩 내놓으며 다시 본다 */
   if(!list.length){ alert('남은 '+all.length+'권은 모두 자료 책입니다. 하나씩 펼쳐서 내놓으세요.'); return; }
@@ -1237,7 +1334,7 @@ function scanSheetHTML(){
   const b=book(scanAsk.id); if(!b) return '';
   const ms=markItems(b.id).filter(x=>x.kind==='mark'), todo=ms.filter(x=>x.page>0), nopg=ms.filter(x=>!x.page);
   const pages=[...new Set(todo.map(x=>x.page))].sort((a,z)=>a-z);
-  const label={bin:'폐기 서가로 옮기기',hold:'보류하기',out:'내놓기',none:'닫기'}[scanAsk.after]||'닫기';
+  const label={bin:'폐기 서가로 옮기기',hold:'보류하기',out:'내놓기',lib:'서가에서 빼기',none:'닫기'}[scanAsk.after]||'닫기';
   const li=pg=>{ const xs=todo.filter(x=>x.page===pg); return `<li><div class="lr">${pg}쪽${xs.length>1?' · 코멘트 '+xs.length+'개':''}</div>
       <div class="lt">${xs.map(x=>esc(x.text).replace(/\n/g,'<br>')).join('<br>')}</div>
       <div class="la"><button class="linkish" onclick="scanPage(${pg})">이 쪽 스캔하기</button></div></li>`; };
@@ -1269,6 +1366,7 @@ function scanProceed(noScan){
   if(a.after==='bin') toBin(a.id,true);
   else if(a.after==='hold'){ holdId=a.id; doHold(true,a.reason); }
   else if(a.after==='out') outOne(a.id,true);
+  else if(a.after==='lib') toLib(a.id,true);
 }
 /* 줄과 알림에 붙는 표시 */
 function scanDueText(b){ return needScan(b)&&(inBin(b)||b.held)?`<span style="color:var(--seal)">스캔할 코멘트 ${unscanned(b).length}개</span>`:''; }
@@ -1319,7 +1417,7 @@ function unHold(id){
 function returnBook(id){
   const b=book(id); if(!b||!borrowedNow(b)) return;
   b.returnedAt=today(); b.location=''; touch(b); save(); openId=null;
-  toast('반납 · '+(b.library||'도서관')+' · 기록으로 남습니다'); render();
+  toast('반납 · '+(b.library||'도서관')+(hasLibs(b)?' · 도서관에 있는 책으로 돌아갑니다':' · 기록으로 남습니다')); render();
 }
 function unBorrow(id){
   const b=book(id); if(!b) return;
@@ -1360,7 +1458,7 @@ function reorderAll(cat){
 /* 자리 */
 function vShelf(){
   const locs=locations();
-  if(!locs.length&&!homeless().length) return `<div class="empty" style="border:none">아직 자리가 없습니다.</div>`;
+  if(!locs.length&&!homeless().length&&!libBooks().length) return `<div class="empty" style="border:none">아직 자리가 없습니다.</div>`;
   return `<div class="search"><input type="text" id="sq" value="${esc(sq)}" placeholder="자리·자리 없음·폐기함에서 책 찾기">
       <button class="linkish" id="sqclear" onclick="sq='';render()" ${sq?'':'hidden'}>지우기</button></div>
     <div class="rowbtns" style="margin:0 0 10px">
@@ -1378,7 +1476,7 @@ function shelfBody(){
   const held=searching?heldBooks().filter(b=>matches(b,k)):[];
   const rec=searching?recordBooks().filter(b=>matches(b,k)):[];
   const ret=searching?live().filter(b=>b.borrowed&&b.returnedAt&&!isRecord(b)&&matches(b,k)):[];
-  let found=none.length+gone.length+held.length+rec.length+ret.length; groups.forEach(g=>found+=g.items.length);
+  let found=none.length+gone.length+held.length+rec.length+ret.length+live().filter(b=>inLib(b)&&matches(b,k)).length; groups.forEach(g=>found+=g.items.length);
   if(searching&&!found) return `<div class="empty">‘${esc(sq)}’와 맞는 책이 어느 자리에도 없습니다.</div>`;
   const li=b=>`<li onclick="findBook('${b.id}')"><span class="tagdot ${b.category?CAT[b.category].dot:'d-none'}"></span>${esc(b.title)}${badges(b)}<span class="m"> ${esc(b.author||'')}</span></li>`;
   const bar=items=>{
@@ -1400,6 +1498,13 @@ function shelfBody(){
   groups.forEach(g=>{ if(searching&&!g.items.length) return;
     out+=block(g.name,esc(g.name),g.items, searching?`${g.items.length}권 찾음 · 모두 ${g.count}권`:`${g.count}권`,
       live().filter(b=>b.location===g.name)); });
+  { const lbs=live().filter(b=>inLib(b)&&matches(b,k)), names=[...new Set(lbs.flatMap(b=>b.libs.map(l=>l.n||'도서관')))].sort((a,b)=>a.localeCompare(b,'ko'));
+    names.forEach(nm=>{ const call=b=>((b.libs.find(l=>(l.n||'도서관')===nm)||{}).c||'');
+      const items=lbs.filter(b=>b.libs.some(l=>(l.n||'도서관')===nm)).sort((a,b)=>locKey(call(a)).localeCompare(locKey(call(b)),'ko')||a.title.localeCompare(b.title,'ko'));
+      const key='__lib__'+nm, open=searching||openShelves.has(key);
+      out+=`<div class="shelfrow" onclick="toggleShelf('${esc(key).replace(/'/g,'&#39;')}')">
+        <div class="sname"><span class="mark">${open?'−':'+'}</span>도서관 · ${esc(nm)}</div>${bar(items)}<div class="n">${items.length}권${searching?' 찾음':''}</div></div>
+      ${open?`<div class="shelf-body"><ul>${items.map(b=>`<li onclick="findBook('${b.id}')"><span class="tagdot ${b.category?CAT[b.category].dot:'d-none'}"></span>${call(b)?`<span class="m" style="margin-right:8px">${esc(call(b))}</span>`:''}${esc(b.title)}<span class="m"> ${esc(b.author||'')}</span></li>`).join('')}</ul></div>`:''}`; }); }
   if(none.length) out+=block('__none__','자리 없음',none, searching?`${none.length}권 찾음`:`${homeless().length}권`,none);
   if(ret.length) out+=block('__ret__','빌려 읽음',ret,`${ret.length}권 찾음`,ret);
   if(held.length) out+=block('__hold__','보류',held,`${held.length}권 찾음`,held);
@@ -1412,7 +1517,7 @@ function toggleShelf(k){ openShelves.has(k)?openShelves.delete(k):openShelves.ad
 function allShelves(on){ openShelves=new Set(on?locations().map(l=>l[0]).concat('__none__'):[]); refreshShelf(); }
 function findBook(id){
   const b=book(id); view='list'; q='';
-  listTab = b.discarded?'gone' : b.held?'hold' : (b.category || 'undecided');
+  listTab = b.discarded?'gone' : b.held?'hold' : (b.category || (inLib(b)?'lib':'undecided'));
   shown=PAGE; openId=id; render(true);
   const idx=tabList(listTab).findIndex(x=>x.id===id);
   if(idx>=shown){ shown=Math.ceil((idx+1)/PAGE)*PAGE; refreshList(); }
@@ -2042,6 +2147,7 @@ function reconcile(){
     S.order[c]=S.order[c].filter(id=>{ const b=book(id); if(!b||b.discarded||b.held||b.binAt||b.category!==c||seen.has(id)) return false; seen.add(id); return true; });
     S.books.forEach(b=>{ if(!b.discarded&&!b.held&&!b.binAt&&b.category===c&&!seen.has(b.id)){ S.order[c].push(b.id); seen.add(b.id); } });
   }
+  nrTail();
 }
 async function pushDirty(inner){
   if(!SB) return;
