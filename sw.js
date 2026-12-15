@@ -6,9 +6,11 @@
    · 글꼴(구글): 저장본을 먼저 쓰고 뒤에서 새로 받는다.
    · 그 밖(수파베이스, 글감통 서버 localhost, 라이브러리): 손대지 않는다. 기록을 쌓아 두었다가 올리는 것은 앱마다의 일이다.
    · CORE: 한 앱만 열어도 함께 받아 두는 화면들. 앱이 「fresh」를 보내면(한 시간에 한 번) 다시 받아 둔다.
+   **이 이름(apps/sw.js)은 2026년 8월부터 옛 궁리(아이폰)와 강연 폰 앱(lecture-phone.html)이 쓰던 파일이다 — 12월 15일에 이 파일로 바뀌었다**(옛 것은 맥의 index/sw.js에 남아 있다).
    타이핑은 CORE에 넣지 않는다. 파일 이름을 바꾸거나 밖에서 쓸 앱이 늘면 CORE를 고친다. 저장본을 모두 버리려면 VER를 올린다. */
 const VER = 'v1', PAGES = 'apps-' + VER, FONTS = 'fonts-' + VER;
 const CORE = ['madang.html', 'ticket.html', 'daechul.html', 'note.html', 'sai.html', 'bangjeom.html', 'dari.html', 'manual.html', 'sijak.html', 'gungri.html',
+              'lecture-phone.html', 'lecture-phone-icon.png',   /* 강연 폰 앱 — 전부터 이 이름(sw.js)을 불러 인터넷 없는 강연장에서 열던 앱이다. 빼지 않는다 */
               'madang-icon.png', 'ticket-icon.png', 'bangjeom-icon.png'];
 const WAIT = 4000;
 
