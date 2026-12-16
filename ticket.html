@@ -348,6 +348,47 @@ const revName = n => /개정/.test(n) ? n : n + ' (개정)';   // 글쓰기 탭�
 /* 장부 이름: 개정 일은 이름에 '개정'이 없으면 ' 개정판'을 붙인다 — 같은 이름의 원래 작품 장부와 섞이지 않게 */
 const ledgerOf = (kind, name) => kind === 'rev' && !/개정/.test(name) ? name + ' 개정판' : name;
 
+/* ── 작품 코드(2026년 12월 16일, 작가가 정함) — 티켓 · snap · 다리에 같은 글 ──
+   작품은 이름이 아니라 스크리브너 파일 이름(코드)으로 알아본다: 방점의 쓰기 · 개정 일에 붙인 x-scrivener-item 링크 속의 「○○.scriv」.
+   방점에서 제목을 바꿔도 링크는 그대로라 같은 작품이다. 화면에는 방점의 지금 제목을 보인다. 적어 두는 이름(꼬리표 work.name)은 코드 그대로 — 글감 창 · 서가가 이름으로 견준다.
+   표: localStorage 'jakpum.v1' {rev, m:{코드열쇠:{c:코드, n:지금 제목, al:[지나온 제목의 열쇠]}}}. 방점의 목록에서 배우고(jakLearn), 끝난 일의 것도 남긴다.
+   writerKYS · 템플릿은 여러 글이 함께 쓰는 프로젝트라 코드로 보지 않는다 */
+const JAK_KEY = 'jakpum.v1';
+const jakNorm = v => String(v || '').normalize('NFC').replace(/\s+/g, '').toLowerCase();
+const jakCode = u => {
+  if (!/^(x-scrivener-item|scrivener):/i.test(String(u || '').trim())) return '';
+  let s = String(u); try{ s = decodeURIComponent(s); }catch(e){}
+  const m = /([^\/]+)\.scriv(?=[\/?#]|$)/i.exec(s.normalize('NFC')), c = m ? m[1].trim() : '';
+  return !c || c === 'writerKYS' || c === '템플릿' ? '' : c;
+};
+let JAK = null;
+function jakLoad(){ let o = null; try{ o = JSON.parse(localStorage.getItem(JAK_KEY) || 'null'); }catch(e){} JAK = o && o.m && typeof o.m === 'object' ? o : { rev:0, m:{} }; return JAK; }
+function jakLearn(tasks, rev){
+  if (!Array.isArray(tasks)) return false;
+  jakLoad(); if ((+rev || 0) < (+JAK.rev || 0)) return false;   // 이 기기의 방점이 뒤처져 있으면 옛 제목으로 되돌리지 않는다
+  const was = JSON.stringify(JAK), by = {};
+  tasks.forEach(t => { if (!t || t.echo || t.gam || !/^(write|bon|gae|rev)$/.test(t.kind || '')) return;
+    const c = jakCode(t.url); let n = String(t.text || '').replace(/\s+/g, ' ').trim(); if (t.kind === 'rev') n = n.replace(/\s*(\(개정\)|개정판)$/, '');
+    if (c && n) (by[jakNorm(c)] = by[jakNorm(c)] || []).push({ c, n, p: (t.done ? 4 : 0) + (t.kind === 'rev' ? 2 : 0) }); });
+  Object.keys(by).forEach(k => {   // 한 프로젝트에 일이 여럿이면: 끝내지 않은 쓰기 일, 그중 코드와 이름이 같은 것이 먼저
+    const b = by[k].sort((x, y) => (x.p + (jakNorm(x.n) === k ? 0 : 1)) - (y.p + (jakNorm(y.n) === k ? 0 : 1)))[0], o = JAK.m[k] || { al:[] }, a = jakNorm(b.n);
+    JAK.m[k] = { c: b.c, n: b.n, al: (o.al || []).filter(x => x !== a).concat(a).slice(-20) };
+    Object.keys(JAK.m).forEach(j => { if (j !== k && jakNorm(JAK.m[j].n) !== a) JAK.m[j].al = (JAK.m[j].al || []).filter(x => x !== a); });
+  });
+  JAK.rev = +rev || 0;
+  if (JSON.stringify(JAK) === was) return false;
+  try{ localStorage.setItem(JAK_KEY, JSON.stringify(JAK)); }catch(e){}
+  return true;
+}
+/* 이름(코드든 지금 제목이든 옛 제목이든) → 그 작품의 줄. 없으면 null */
+function jakOf(name){
+  const k = jakNorm(name); if (!k) return null; const m = (JAK || jakLoad()).m; if (m[k]) return m[k];
+  const ks = Object.keys(m), j = ks.find(x => jakNorm(m[x].n) === k) || ks.find(x => (m[x].al || []).includes(k));
+  return j ? m[j] : null;
+}
+const jakKey = name => { const j = jakOf(name); return jakNorm(j ? j.c : name); };   // 견줄 때
+const jakName = name => { const j = jakOf(name); return j ? j.n : String(name || ''); };   // 보일 때
+
 const KEY = 'ticket.v1';
 const blank = () => ({ v:1, cfg:{ mins:[5,20,40], at:0 }, T:{}, W:{}, cur:null, dev:{ sc:{ go:'티켓', wgo: DEV === 'mac' ? '' : '아이티켓', end:'티켓끝', stop:'끄기' }, snd:true, sel:{} } });
 let S = blank();
@@ -411,7 +452,7 @@ async function dcPull(){
 }
 function researchOf(name){
   const T = bjTasks() || []; if (!T.length) return 0;
-  const own = new Set(T.filter(t => t && !t.echo && ((WRITE[t.kind] && nm(t.ref && nm(t.ref.name) ? t.ref.name : t.text) === name) || (hasLed(t.kind) && ledgerOf(t.kind, nm(t.text)) === name))).map(t => String(t.id)));
+  const own = new Set(T.filter(t => t && !t.echo && ((WRITE[t.kind] || hasLed(t.kind)) && ledKey(t) === name)).map(t => String(t.id)));
   if (!own.size) return 0;
   const reads = new Set(T.filter(t => t && t.kind === 'read' && ((t.pj && own.has(String(t.pj))) || (t.forPj && own.has(String(t.forPj))))).map(t => String(t.id)));
   T.forEach(t => { if (t && t.pj && reads.has(String(t.pj))) reads.add(String(t.id)); });   // 2026년 12월 11일: 책은 독립된 프로젝트 — 글과는 forPj(「어느 글을 위한 책」)로 잇고, 그 책에 매단 하루 분량 걸음으로 빌린 시간도 센다(방점의 pjTimeText와 같다)
@@ -448,14 +489,40 @@ function bjTasks(){
   return st && Array.isArray(st.tasks) ? st.tasks : null;
 }
 const WRITE = { write:1, bon:1, gae:1 };   // 방점의 쓰기 태그(bon·gae는 합치기 전의 옛 일)
+/* 일 → 장부 이름. 장부의 열쇠는 처음 지은 이름 그대로 두고, 장부에 코드(W[열쇠].code)와 지금 제목(W[열쇠].nm)을 적는다(2026년 12월 16일, 작가가 정함).
+   제목이 바뀐 일은 그 코드가 적힌 장부로 간다 — 표와 받은 돈이 갈라지지 않는다. 바뀐 제목으로 이미 따로 쓰던 장부가 있거나, 그 장부 이름을 그대로 쓰는 다른 일이 있으면 건드리지 않는다.
+   개정은 같은 프로젝트를 써도 장부가 따로다. 할일(행사 · 회의 · 기타)은 전처럼 제목이 장부 이름 */
+const baseKey = t => WRITE[t.kind] ? nm(t.ref && nm(t.ref.name) ? t.ref.name : t.text) : ledgerOf(t.kind, nm(t.text));
+const codeTag = t => { const c = WRITE[t.kind] || t.kind === 'rev' ? jakNorm(jakCode(t.url)) : ''; return c && (t.kind === 'rev' ? 'rev:' : '') + c; };
+const liveT = t => !!(t && !t.done && !t.echo && !t.gam && nm(t.text));
+function ledKey(t){
+  const base = baseKey(t), code = codeTag(t); if (!code) return base;
+  if (S.W[base] && S.W[base].code === code) return base;
+  const led = Object.keys(S.W).find(k => S.W[k] && S.W[k].code === code);
+  if (!led || led === base || tks(base).length || paid(base) > 0) return base;
+  return (bjTasks() || []).some(x => liveT(x) && String(x.id) !== String(t.id) && baseKey(x) === led) ? base : led;
+}
+const ledName1 = t => t.kind === 'rev' ? ledgerOf('rev', nm(t.text)) : baseKey(t);
+const dispOf = key => nm((S.W[key] || {}).nm) || key;   // 장부에 보이는 이름 = 방점의 지금 제목
+/* 장부에 코드와 지금 제목을 적는다 — 기기 사이를 맞춘 뒤에만(다른 기기의 새 것을 덮지 않게) · 표를 끊을 때 */
+function stampCodes(){
+  let ch = false;
+  (bjTasks() || []).forEach(t => { if (!liveT(t)) return; const code = codeTag(t); if (!code) return;
+    const key = ledKey(t), w = S.W[key]; if (!w && !tks(key).length) return;
+    const p = {}; if (!(w && w.code) && !Object.values(S.W).some(x => x && x.code === code)) p.code = code;
+    if ((p.code || (w && w.code === code)) && dispOf(key) !== ledName1(t)) p.nm = ledName1(t);
+    if (Object.keys(p).length){ S.W[key] = Object.assign({}, w, p, { at: Date.now() }); ch = true; } });
+  if (ch) save();
+  return ch;
+}
 /* 작품 = 방점의 끝내지 않은 쓰기 일. 작품을 걸어 둔 일은 그 작품 이름으로 묶는다(책상의 한 줄과 같게). 방점의 차례 그대로.
    새 작품은 방점에서만 넣는다(2026년 12월 2일, 작가가 정함 — 티켓에 넣는 칸은 없앴다). 완성으로 표시한 작품은 내놓지 않는다 */
 function works(){
   const out = [], seen = new Set();
   const add = (key, tid, url, kind, name) => { key = nm(key); if (!key || seen.has(key)) return; seen.add(key); out.push({ name: nm(name) || key, key, tid, url: nm(url), kind: kind || 'write' }); };
   (bjTasks() || []).forEach(t => { if (!t || t.done || t.echo || t.gam || !nm(t.text)) return;
-    if (WRITE[t.kind]) add(t.ref && nm(t.ref.name) ? t.ref.name : t.text, String(t.id), t.url);
-    else if (t.kind === 'rev') add(ledgerOf('rev', nm(t.text)), String(t.id), t.url, 'rev', revName(nm(t.text))); });   // 방점의 개정 태그 — 글쓰기 탭에 「○○ (개정)」으로(12월 15일)
+    if (WRITE[t.kind]) add(ledKey(t), String(t.id), t.url, 'write', baseKey(t));
+    else if (t.kind === 'rev') add(ledKey(t), String(t.id), t.url, 'rev', revName(nm(t.text))); });   // 방점의 개정 태그 — 글쓰기 탭에 「○○ (개정)」으로(12월 15일)
   const c = S.cur && isWr(S.cur.kind) ? S.cur : null;
   if (c) add(c.work, c.tid || '', c.url, c.kind || 'write', c.src);
   return out.filter(w => !isFin(w.key) || (c && c.work === w.key));
@@ -508,8 +575,8 @@ function applyWant(last){
   wantTid = '';
   if (S.cur){ toast('표가 돌고 있어 지금 일을 그대로 둡니다.'); return; }
   const d = sel();
-  if (WRITE[t.kind]){ d.tab = 'write'; d.main = 'write'; d.work = nm(t.ref && nm(t.ref.name) ? t.ref.name : t.text); }
-  else if (t.kind === 'rev'){ d.tab = 'write'; d.main = 'write'; d.work = ledgerOf('rev', nm(t.text)); }
+  if (WRITE[t.kind]){ d.tab = 'write'; d.main = 'write'; d.work = ledKey(t); }
+  else if (t.kind === 'rev'){ d.tab = 'write'; d.main = 'write'; d.work = ledKey(t); }
   else if (TODO[t.kind]){ d.tab = 'todo'; d.main = 'todo'; d.sub = t.kind; d.pick[t.kind] = ledgerOf(t.kind, nm(t.text)); }
   else return;
   store(); draw();
@@ -520,13 +587,13 @@ async function pullBj(){
     const r = await fetch(c.url + '/rest/v1/bangjeom?id=eq.' + enc(c.list) + '&select=data', { headers:{ apikey:c.key, Authorization:'Bearer ' + c.key } });
     if (!r.ok) return;
     const j = await r.json(), d = j && j[0] && j[0].data;
-    if (d && Array.isArray(d.tasks)){ REMOTE = d; if (!typing()) draw(); applyWant(true); }
+    if (d && Array.isArray(d.tasks)){ REMOTE = d; jakLearn(d.tasks, d.rev); if (syncedAt) stampCodes(); if (!typing()) draw(); applyWant(true); }
   }catch(e){ /* 연결이 없으면 이 기기의 방점 그대로 */ }
 }
 
 /* ── 그리기 ── */
 function ticket(t, opt = {}){
-  const title = `${esc(t.work)}<i>행</i>`;
+  const title = `${esc(dispOf(t.work))}<i>행</i>`;
   return `<div class="tk ${cls(t.min)}${t.valid ? ' punched' : ''}${opt.fx ? ' ' + opt.fx : ''}">
     <div class="tk-in">
       <div class="r1"><span class="chip">${t.min}분권</span>${t.tr ? '<span class="chip tr">환승</span>' : ''}<span class="no">제${String(opt.no).padStart(4, '0')}호</span></div>
@@ -608,7 +675,7 @@ function workBlock(name, all1, i){
   const st = ts.filter(t => t.stuck).length; if (st) parts.push(`막힘 ${st}장`);
   if (man) parts.push(`${isDayKind(w.kind) ? '당일' : '표 없이'} ${dur(man)}`);
   const tot = sumUsed(all1), r = rateOf(name), show = ts.slice(-12);
-  return `<div class="work"><div class="hd"><h3>${esc(name)}${w.fin ? ' (완성)' : ''}</h3><button class="btn ghost sm" data-act="ledger" data-i="${i}">장부 보기</button></div>
+  return `<div class="work"><div class="hd"><h3>${esc(dispOf(name))}${w.fin ? ' (완성)' : ''}</h3><button class="btn ghost sm" data-act="ledger" data-i="${i}">장부 보기</button></div>
     <p>${parts.join(', ')}. 든 시간 ${dur(tot)}${r ? `, ${r.real ? '받은 돈' : '예상'} ${won(r.r * tot)}` : ''}${ts.length > show.length ? `. 최근 ${show.length}장만 보입니다` : ''}</p>
     ${show.length ? `<div class="fan">${show.map((t, k) => ticket(t, { no: ts.length - show.length + k + 1 })).join('')}</div>` : ''}</div>`;
 }
@@ -693,7 +760,7 @@ function ledger(name, kind){
       ${isFree(name) ? '' : `<div class="fee"><label for="fee">받은 돈</label><input id="fee" type="number" min="0" step="10000" inputmode="numeric" placeholder="이번에 받은 돈">원<button class="btn sm" data-act="fee">더한다</button></div>`}`;
   }
   $('#led').innerHTML = `<div class="paper">
-    <h2>${name == null ? '전체' : esc(name)}</h2><p class="sub">${name == null ? '모든 일의 장부' : esc(groupOf(name, TODO[ledKind]) || '종류 없음') + ' 장부' + (w.free ? ' · 돈 받지 않는 글' : '')}</p>${w.fin ? '<span class="fin">완성</span>' : ''}
+    <h2>${name == null ? '전체' : esc(dispOf(name))}</h2><p class="sub">${name == null ? '모든 일의 장부' : esc(groupOf(name, TODO[ledKind]) || '종류 없음') + ' 장부' + (w.free ? ' · 돈 받지 않는 글' : '')}</p>${w.fin ? '<span class="fin">완성</span>' : ''}
     ${cmp}
     <div class="sep"></div>
     ${head}
@@ -710,8 +777,7 @@ function ledger(name, kind){
    W[이름].finIds = 끝을 보낸 방점 일 id들, finDay = 표시한 날. 다른 기기와 함께 맞춘다 */
 function bjIdsOf(name, kind){
   return (bjTasks() || []).filter(t => t && !t.done && !t.echo && !t.gam && (kind === 'write'
-    ? WRITE[t.kind] && nm(t.ref && nm(t.ref.name) ? t.ref.name : t.text) === name
-    : t.kind === kind && ledgerOf(kind, nm(t.text)) === name)).map(t => String(t.id));
+    ? WRITE[t.kind] : t.kind === kind) && ledKey(t) === name).map(t => String(t.id));
 }
 function finToggle(name){
   const w = S.W[name] || {}, k = ledKind || w.kind || 'write', td = dayKey(Date.now());
@@ -833,7 +899,8 @@ const isWeb = u => /^https?:/i.test(u);
 /* 아이폰 · 아이패드의 글쓰기(2026년 12월 16일, 작가가 정함): 아이폰은 snap, 아이패드는 그 작품을 맨 위에 올린 다리를 이 창에서 연다(맥은 전처럼 스크리브너).
    마당 안에서 연 티켓이면 snap · 다리도 마당의 창에 열려 저장소를 함께 쓴다. 이름은 「○○ (개정)」 · 「○○ 개정판」에서 꼬리를 뗀다 */
 const penWr = c => TOUCH && isWr(c.kind || 'write') && !toTp(c);
-const penDest = c => DEV === 'iphone' ? 'snap.html' : 'dari.html#' + enc('작품') + '=' + enc(nm(c.src || c.work).replace(/\s*(\(개정\)|개정판)$/, ''));
+const penDest = c => { const n = nm(c.src || c.work).replace(/\s*(\(개정\)|개정판)$/, ''), k = jakCode(linkOf(c));   // 코드가 먼저, 그다음 이름 — snap은 그 꼬리표를 골라 두고 다리는 그 작품을 맨 위로
+  return (DEV === 'iphone' ? 'snap.html#' : 'dari.html#') + enc('작품') + '=' + enc([k, n].filter((x, i, a) => x && a.indexOf(x) === i).join('|')); };
 const penName = () => DEV === 'iphone' ? 'snap이' : '다리가';
 function whereTo(c){
   if (penWr(c)){ const wg = nm(S.dev.sc.wgo); return `개찰하면 ${wg ? `단축어(‘${wg}’)로 알람을 맞추고, ` : ''}${penName()} 열립니다.`; }
@@ -901,7 +968,7 @@ function issue(){
   const a = rtk(x.key), last = a[a.length - 1];
   S.cur = { id: uid(), work: x.key, src: x.name, kind: x.kind, url: x.it.url || '', tid: x.it.tid || '', stage: nm((S.W[x.key] || {}).genre) || x.stage, min: d.min, issued: Date.now(), at: 0, state: 'issued', prev: lastMemo(x.key),
     tr: !!(last && last.valid && Date.now() - last.end < 10 * 60000) };   // 유효한 표를 끝내고 10분 안에 같은 일을 다시 끊으면 환승
-  save(); draw('emerge'); play('issue');
+  save(); stampCodes(); draw('emerge'); play('issue');
 }
 function gate(){
   const c = S.cur; if (!c || c.state !== 'issued') return;
@@ -1049,7 +1116,7 @@ function merge(a, b){
   });
   return o;
 }
-let syncT = null, syncing = false, syncMsg = '';
+let syncT = null, syncing = false, syncMsg = '', syncedAt = 0;
 function syncSoon(){ clearTimeout(syncT); syncT = setTimeout(sync, 1500); }
 async function sync(){
   const c = conf();
@@ -1067,7 +1134,8 @@ async function sync(){
         body: JSON.stringify({ id: ROW, data: m, device: DEV, updated_at: new Date().toISOString() }) });
       if (!p.ok){ syncMsg = `올리기 실패 (HTTP ${p.status})`; return; }
     }
-    syncMsg = '기기 사이 맞춤 ' + hm(Date.now());
+    syncMsg = '기기 사이 맞춤 ' + hm(Date.now()); syncedAt = Date.now();
+    if (stampCodes() && !typing()) draw();
   }catch(e){ syncMsg = '연결이 없어 이 기기에만 적었습니다'; }
   finally{ syncing = false; stat(); }
 }

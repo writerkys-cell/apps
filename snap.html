@@ -217,22 +217,91 @@ async function rest(path, opt){
   const t = await r.text(); return t ? JSON.parse(t) : null;
 }
 
+/* ── 작품 코드(2026년 12월 16일, 작가가 정함) — 티켓 · snap · 다리에 같은 글 ──
+   작품은 이름이 아니라 스크리브너 파일 이름(코드)으로 알아본다: 방점의 쓰기 · 개정 일에 붙인 x-scrivener-item 링크 속의 「○○.scriv」.
+   방점에서 제목을 바꿔도 링크는 그대로라 같은 작품이다. 화면에는 방점의 지금 제목을 보인다. 적어 두는 이름(꼬리표 work.name)은 코드 그대로 — 글감 창 · 서가가 이름으로 견준다.
+   표: localStorage 'jakpum.v1' {rev, m:{코드열쇠:{c:코드, n:지금 제목, al:[지나온 제목의 열쇠]}}}. 방점의 목록에서 배우고(jakLearn), 끝난 일의 것도 남긴다.
+   writerKYS · 템플릿은 여러 글이 함께 쓰는 프로젝트라 코드로 보지 않는다 */
+const JAK_KEY = 'jakpum.v1';
+const jakNorm = v => String(v || '').normalize('NFC').replace(/\s+/g, '').toLowerCase();
+const jakCode = u => {
+  if (!/^(x-scrivener-item|scrivener):/i.test(String(u || '').trim())) return '';
+  let s = String(u); try{ s = decodeURIComponent(s); }catch(e){}
+  const m = /([^\/]+)\.scriv(?=[\/?#]|$)/i.exec(s.normalize('NFC')), c = m ? m[1].trim() : '';
+  return !c || c === 'writerKYS' || c === '템플릿' ? '' : c;
+};
+let JAK = null;
+function jakLoad(){ let o = null; try{ o = JSON.parse(localStorage.getItem(JAK_KEY) || 'null'); }catch(e){} JAK = o && o.m && typeof o.m === 'object' ? o : { rev:0, m:{} }; return JAK; }
+function jakLearn(tasks, rev){
+  if (!Array.isArray(tasks)) return false;
+  jakLoad(); if ((+rev || 0) < (+JAK.rev || 0)) return false;   // 이 기기의 방점이 뒤처져 있으면 옛 제목으로 되돌리지 않는다
+  const was = JSON.stringify(JAK), by = {};
+  tasks.forEach(t => { if (!t || t.echo || t.gam || !/^(write|bon|gae|rev)$/.test(t.kind || '')) return;
+    const c = jakCode(t.url); let n = String(t.text || '').replace(/\s+/g, ' ').trim(); if (t.kind === 'rev') n = n.replace(/\s*(\(개정\)|개정판)$/, '');
+    if (c && n) (by[jakNorm(c)] = by[jakNorm(c)] || []).push({ c, n, p: (t.done ? 4 : 0) + (t.kind === 'rev' ? 2 : 0) }); });
+  Object.keys(by).forEach(k => {   // 한 프로젝트에 일이 여럿이면: 끝내지 않은 쓰기 일, 그중 코드와 이름이 같은 것이 먼저
+    const b = by[k].sort((x, y) => (x.p + (jakNorm(x.n) === k ? 0 : 1)) - (y.p + (jakNorm(y.n) === k ? 0 : 1)))[0], o = JAK.m[k] || { al:[] }, a = jakNorm(b.n);
+    JAK.m[k] = { c: b.c, n: b.n, al: (o.al || []).filter(x => x !== a).concat(a).slice(-20) };
+    Object.keys(JAK.m).forEach(j => { if (j !== k && jakNorm(JAK.m[j].n) !== a) JAK.m[j].al = (JAK.m[j].al || []).filter(x => x !== a); });
+  });
+  JAK.rev = +rev || 0;
+  if (JSON.stringify(JAK) === was) return false;
+  try{ localStorage.setItem(JAK_KEY, JSON.stringify(JAK)); }catch(e){}
+  return true;
+}
+/* 이름(코드든 지금 제목이든 옛 제목이든) → 그 작품의 줄. 없으면 null */
+function jakOf(name){
+  const k = jakNorm(name); if (!k) return null; const m = (JAK || jakLoad()).m; if (m[k]) return m[k];
+  const ks = Object.keys(m), j = ks.find(x => jakNorm(m[x].n) === k) || ks.find(x => (m[x].al || []).includes(k));
+  return j ? m[j] : null;
+}
+const jakKey = name => { const j = jakOf(name); return jakNorm(j ? j.c : name); };   // 견줄 때
+const jakName = name => { const j = jakOf(name); return j ? j.n : String(name || ''); };   // 보일 때
+/* 방점의 목록을 읽어(읽기만) 제목을 배운다 — 같은 브라우저의 방점, 그다음 수파베이스의 방점 줄 */
+let jakAt = 0;
+function jakLocal(){ let s = null; try{ s = JSON.parse(localStorage.getItem('bangjeom.state') || 'null'); }catch(e){} return !!(s && jakLearn(s.tasks, s.rev)); }
+async function jakPull(c, force){
+  let ch = jakLocal();
+  if (c && (force || Date.now() - jakAt > 300000)){ jakAt = Date.now();
+    try{ const r = await fetch(c.url + '/rest/v1/bangjeom?id=eq.' + encodeURIComponent(c.list || 'bangjeom') + '&select=tasks:data->tasks,rev:data->rev', { headers:{ apikey:c.key, Authorization:'Bearer ' + c.key }, cache:'no-store' });
+      if (r.ok){ const j = await r.json(); if (j && j[0]) ch = jakLearn(j[0].tasks, j[0].rev) || ch; } }catch(e){ /* 지난번에 배운 것으로 */ } }
+  return ch;
+}
+const jakConf = () => { const m = mrConf(), c = lsJson('bangjeom.cfg') || {}; return m ? { url:m.url, key:m.key, list:nm(c.list) || 'bangjeom' } : null; };
+/* 티켓이 여는 주소 #작품=<코드|이름>(2026년 12월 16일, 작가가 정함) — 그 작품의 꼬리표를 골라 둔다. 목록에 없으면 「작품 없음」. 고치던 글이 있으면 건드리지 않는다.
+   목록을 새로 받은 뒤 한 번 더 찾고(want), 그 사이 작가가 손으로 고르면 그만둔다 */
+let want = null;
+function takeWork(){
+  let m = null; try{ m = /(?:^|&)작품=([^&]*)/.exec(decodeURIComponent(String(location.hash || '').replace(/^#/, '')).normalize('NFC')); }catch(e){}
+  if (!m) return; try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){}
+  want = m[1].split('|').map(nm).filter(Boolean);
+  if (S.mode !== 'dari'){ S.mode = 'dari'; drawMode(); }
+  if (!S.edit) S.work = '';
+  useWant(); store(); drawTags();
+}
+function useWant(){ if (!want || S.edit) return; for (const n of want){ const w = S.works.find(x => jakKey(x.name) === jakKey(n)); if (w){ S.work = w.id; return; } } }
+
 /* ── 작품 목록(타이핑이 올린 botaegi_kv works + 스크리브너 프로젝트) ── */
 /* 2026년 12월 15일(작가가 정함 — 타이핑 자리에 스크리브너를 넣어 견주어 본다): 스크리브너 프로젝트도 작품 꼬리표로 고른다.
    맥의 ~/writerKYS/scrivcount가 올리는 botaegi_kv의 scriv 줄(projs: 프로젝트 이름 → 글자)에서 이름을 읽는다. id는 'scv:'+이름(타이핑의 작품 id가 아니다 — 다리는 이름으로 그 작품의 글감 폴더를 찾는다).
    writerKYS는 꼬리표 없는 글감이 가는 프로젝트라 목록에 넣지 않는다. 타이핑에 같은 이름의 작품이 있으면 타이핑 것 하나만. 스크리브너 프로젝트가 위에 온다 */
 const scvWorks = (sc, have) => { const k = v => String(v || '').replace(/\s+/g, '').toLowerCase(), seen = new Set(have.map(w => k(w.name))); return Object.keys((sc && sc.projs) || {}).filter(n => nm(n) && n !== 'writerKYS' && !seen.has(k(n))).sort().map(n => ({ id: 'scv:' + n, name: nm(n) })); };
 async function pullWorks(){
-  const c = btConf(); if (!c) return;
+  if (await jakPull(jakConf())){ drawTags(); drawList(); }
+  const c = btConf(); if (!c){ useWant(); want = null; store(); drawTags(); return; }
   try{
     const r = await fetch(c.url + '/rest/v1/botaegi_kv?select=id,data&id=in.(works,scriv)', { headers:{ apikey: c.key, Authorization: 'Bearer ' + c.key }, cache:'no-store' });
     if (!r.ok) return;
     const rows = await r.json(), row = id => ((Array.isArray(rows) ? rows : []).find(x => x && x.id === id) || {}).data, d = row('works'), sc = row('scriv');
     if (!Array.isArray(d) && !sc) return;
     const tp = (Array.isArray(d) ? d : []).filter(w => w && w.id && nm(w.title) && w.kind === '본고' && !w.done).map(w => ({ id: String(w.id), name: nm(w.title) }));
-    S.works = scvWorks(sc, tp).concat(tp);
+    /* 같은 코드의 작품은 하나로 — 방점의 제목과 타이핑의 작품 이름이 같아도 스크리브너 것을 남긴다(12월 16일) */
+    const sv = scvWorks(sc, []), has = new Set(sv.map(w => jakKey(w.name))), was = S.works.find(w => w.id === S.work);
+    S.works = sv.concat(tp.filter(w => !has.has(jakKey(w.name))));
+    if (was && !S.works.some(w => w.id === S.work)){ const w = S.works.find(x => jakKey(x.name) === jakKey(was.name)); if (w) S.work = w.id; }
     S.worksAt = Date.now();
     if (S.work && !S.works.some(w => w.id === S.work)) S.work = '';
+    useWant(); want = null;
     store(); drawTags();
   }catch(e){ /* 지난번 목록으로 */ }
 }
@@ -502,10 +571,10 @@ function stat(){
 }
 function drawTags(){
   const all = [{ id:'', name:'작품 없음' }].concat(S.works);
-  $('#tags').innerHTML = all.map(w => `<button type="button" data-work="${esc(w.id)}" aria-pressed="${w.id === S.work}">${esc(w.name)}</button>`).join('')
+  $('#tags').innerHTML = all.map(w => `<button type="button" data-work="${esc(w.id)}" aria-pressed="${w.id === S.work}">${esc(jakName(w.name))}</button>`).join('')
     + (S.works.length ? '' : `<span class="none">${btConf() ? (S.worksAt ? '스크리브너 프로젝트도, 타이핑의 초고 작품도 없습니다' : '작품 목록을 받는 중') : '작품 목록은 설정의 다시 연결이 있어야 보입니다'}</span>`);
   const w = S.works.find(x => x.id === S.work);
-  $('#hint').textContent = w ? `「${w.name}」 꼬리표를 달아 다리로 보냅니다. 다리에서 키우면 그 작품으로 갑니다.` : '다리로 보냅니다.';
+  $('#hint').textContent = w ? `「${jakName(w.name)}」 꼬리표를 달아 다리로 보냅니다. 다리에서 키우면 그 작품으로 갑니다.` : '다리로 보냅니다.';
 }
 const ST = { in:['다리에 있음', 'in'], gone:['지움', ''] };
 const CLASH = { opened:'다리에서 이미 열었습니다', sent:'다리에서 이미 보냈습니다', gone:'다리에서 지웠습니다' };
@@ -514,7 +583,7 @@ function drawList(){
   const xs = S.items.filter(x => !(x.del && x.up >= x.u));
   $('#list').innerHTML = xs.length ? xs.slice(0, 50).map(x => {
     const wait = x.up < x.u, s = x.clash ? ['올리지 못함', 'wait'] : wait ? ['올리는 중', 'wait'] : S.edit === x.id ? ['고치는 중', 'in'] : ST[x.st] || ['', ''];
-    const d = x.data, w = d.work && d.work.name ? d.work.name : '작품 없음', op = x.clash ? openId === x.id : false;
+    const d = x.data, w = d.work && d.work.name ? jakName(d.work.name) : '작품 없음', op = x.clash ? openId === x.id : false;
     return `<li${S.edit === x.id ? ' class="on"' : ''}><button type="button" class="row" ${x.clash ? 'data-open' : 'data-edit'}="${esc(x.id)}"${x.clash ? ` aria-expanded="${op}"` : ''}><span class="t">${esc(titleOf(x))}</span><span class="s ${s[1]}">${esc(s[0])}</span></button>
       <div class="m">${esc(w)} · ${esc(when(d.at))}</div>
       ${x.clash ? `<div class="clash">${esc(CLASH[x.clash])} — 여기서 고친 것은 올리지 않았습니다. 눌러 펼쳐 복사하세요.</div>` : ''}
@@ -557,7 +626,7 @@ document.addEventListener('click', e => {
   if (e.target.closest('#pmList a')) return;   // 주소 — 링크가 연다
   const pe = e.target.closest('[data-pmed]'); if (pe){ pmEdit(pe.dataset.pmed); return; }
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.work != null && b.closest('#tags')){ S.work = b.dataset.work; store(); drawTags(); return; }
+  if (b.dataset.work != null && b.closest('#tags')){ S.work = b.dataset.work; want = null; store(); drawTags(); return; }
   if (b.id === 'go'){ put(); return; }
   if (b.dataset.mode){ S.mode = b.dataset.mode; store(); drawMode(); if (S.mode === 'pm'){ drawPm(); pmSync(); } return; }
   if (b.id === 'pmGo'){ pmAdd(); return; }
@@ -585,6 +654,7 @@ window.addEventListener('storage', e => { if (e.key === SESS_KEY){ stat(); flush
 
 if (S.edit && !editing()) S.edit = '';
 drawMode(); drawTags(); drawForm(); drawList(); drawGo(); fit(); stat(); drawPm();
+jakLocal(); drawTags(); drawList(); takeWork(); window.addEventListener('hashchange', takeWork);
 pullWorks(); flush().then(pull); pushPicks(); if (S.mode === 'pm' || Object.keys(S.pm.notes).length || Object.keys(S.pm.off).length) pmSync();
 </script>
 <script>

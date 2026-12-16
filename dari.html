@@ -912,7 +912,59 @@ var SCV_URL = "x-scrivener-item:///Users/gim-yeonsu/Library/CloudStorage/Dropbox
    주소 표: S.scvMap = [{name, url}] (이 브라우저에만 — 여는 것은 맥뿐이다), S.scvDef = 그 밖의 글감이 가는 폴더(없으면 SCV_URL). 이름은 빈칸을 빼고 견준다 */
 var JARI_KEY = "geul.jari";
 function jari(){ var v = ""; try{ v = localStorage.getItem(JARI_KEY) || ""; }catch(e){} return v === "taiping" ? "taiping" : "scriv"; }
-function wkKey(v){ return String(v || "").replace(/\s+/g, "").toLowerCase(); }
+/* ── 작품 코드(2026년 12월 16일, 작가가 정함) — 티켓 · snap · 다리에 같은 글 ──
+   작품은 이름이 아니라 스크리브너 파일 이름(코드)으로 알아본다: 방점의 쓰기 · 개정 일에 붙인 x-scrivener-item 링크 속의 「○○.scriv」.
+   방점에서 제목을 바꿔도 링크는 그대로라 같은 작품이다. 화면에는 방점의 지금 제목을 보인다. 적어 두는 이름(꼬리표 work.name)은 코드 그대로 — 글감 창 · 서가가 이름으로 견준다.
+   표: localStorage 'jakpum.v1' {rev, m:{코드열쇠:{c:코드, n:지금 제목, al:[지나온 제목의 열쇠]}}}. 방점의 목록에서 배우고(jakLearn), 끝난 일의 것도 남긴다.
+   writerKYS · 템플릿은 여러 글이 함께 쓰는 프로젝트라 코드로 보지 않는다 */
+const JAK_KEY = 'jakpum.v1';
+const jakNorm = v => String(v || '').normalize('NFC').replace(/\s+/g, '').toLowerCase();
+const jakCode = u => {
+  if (!/^(x-scrivener-item|scrivener):/i.test(String(u || '').trim())) return '';
+  let s = String(u); try{ s = decodeURIComponent(s); }catch(e){}
+  const m = /([^\/]+)\.scriv(?=[\/?#]|$)/i.exec(s.normalize('NFC')), c = m ? m[1].trim() : '';
+  return !c || c === 'writerKYS' || c === '템플릿' ? '' : c;
+};
+let JAK = null;
+function jakLoad(){ let o = null; try{ o = JSON.parse(localStorage.getItem(JAK_KEY) || 'null'); }catch(e){} JAK = o && o.m && typeof o.m === 'object' ? o : { rev:0, m:{} }; return JAK; }
+function jakLearn(tasks, rev){
+  if (!Array.isArray(tasks)) return false;
+  jakLoad(); if ((+rev || 0) < (+JAK.rev || 0)) return false;   // 이 기기의 방점이 뒤처져 있으면 옛 제목으로 되돌리지 않는다
+  const was = JSON.stringify(JAK), by = {};
+  tasks.forEach(t => { if (!t || t.echo || t.gam || !/^(write|bon|gae|rev)$/.test(t.kind || '')) return;
+    const c = jakCode(t.url); let n = String(t.text || '').replace(/\s+/g, ' ').trim(); if (t.kind === 'rev') n = n.replace(/\s*(\(개정\)|개정판)$/, '');
+    if (c && n) (by[jakNorm(c)] = by[jakNorm(c)] || []).push({ c, n, p: (t.done ? 4 : 0) + (t.kind === 'rev' ? 2 : 0) }); });
+  Object.keys(by).forEach(k => {   // 한 프로젝트에 일이 여럿이면: 끝내지 않은 쓰기 일, 그중 코드와 이름이 같은 것이 먼저
+    const b = by[k].sort((x, y) => (x.p + (jakNorm(x.n) === k ? 0 : 1)) - (y.p + (jakNorm(y.n) === k ? 0 : 1)))[0], o = JAK.m[k] || { al:[] }, a = jakNorm(b.n);
+    JAK.m[k] = { c: b.c, n: b.n, al: (o.al || []).filter(x => x !== a).concat(a).slice(-20) };
+    Object.keys(JAK.m).forEach(j => { if (j !== k && jakNorm(JAK.m[j].n) !== a) JAK.m[j].al = (JAK.m[j].al || []).filter(x => x !== a); });
+  });
+  JAK.rev = +rev || 0;
+  if (JSON.stringify(JAK) === was) return false;
+  try{ localStorage.setItem(JAK_KEY, JSON.stringify(JAK)); }catch(e){}
+  return true;
+}
+/* 이름(코드든 지금 제목이든 옛 제목이든) → 그 작품의 줄. 없으면 null */
+function jakOf(name){
+  const k = jakNorm(name); if (!k) return null; const m = (JAK || jakLoad()).m; if (m[k]) return m[k];
+  const ks = Object.keys(m), j = ks.find(x => jakNorm(m[x].n) === k) || ks.find(x => (m[x].al || []).includes(k));
+  return j ? m[j] : null;
+}
+const jakKey = name => { const j = jakOf(name); return jakNorm(j ? j.c : name); };   // 견줄 때
+const jakName = name => { const j = jakOf(name); return j ? j.n : String(name || ''); };   // 보일 때
+/* 방점의 목록을 읽어(읽기만) 제목을 배운다 — 같은 브라우저의 방점, 그다음 수파베이스의 방점 줄 */
+let jakAt = 0;
+function jakLocal(){ let s = null; try{ s = JSON.parse(localStorage.getItem('bangjeom.state') || 'null'); }catch(e){} return !!(s && jakLearn(s.tasks, s.rev)); }
+async function jakPull(c, force){
+  let ch = jakLocal();
+  if (c && (force || Date.now() - jakAt > 300000)){ jakAt = Date.now();
+    try{ const r = await fetch(c.url + '/rest/v1/bangjeom?id=eq.' + encodeURIComponent(c.list || 'bangjeom') + '&select=tasks:data->tasks,rev:data->rev', { headers:{ apikey:c.key, Authorization:'Bearer ' + c.key }, cache:'no-store' });
+      if (r.ok){ const j = await r.json(); if (j && j[0]) ch = jakLearn(j[0].tasks, j[0].rev) || ch; } }catch(e){ /* 지난번에 배운 것으로 */ } }
+  return ch;
+}
+function wkKey(v){ return jakKey(v); }   /* 코드로 견준다 — 제목이 바뀌어도, 옛 제목으로 단 꼬리표도 같은 작품(12월 16일). 설정의 폴더 표(scvMap)도 이것으로 찾는다 */
+function wkName(m){ return m && m.work && m.work.name ? jakName(m.work.name) : ""; }   /* 화면에 보이는 이름 = 방점의 지금 제목 */
+async function jakGo(force){ if(await jakPull(hrCfg(), force) && viewNow() === "list") renderList(); }
 function hasWork(m){ return !!(m && m.work && (m.work.id || (jari() === "scriv" && wkKey(m.work.name)))); }
 function scvOk(u){ return /^(x-scrivener-item|scrivener):\/\//i.test(String(u || "").trim()); }
 function scvUrl(m){
@@ -923,7 +975,7 @@ function scvUrl(m){
 function scvWhere(m){
   var k = m && m.work ? wkKey(m.work.name) : "", hit = false;
   if(k) (S.scvMap || []).forEach(function(x){ if(x && wkKey(x.name) === k && scvOk(x.url)) hit = true; });
-  return hit ? "'" + m.work.name + "'의 글감 폴더" : k ? "그 밖의 글감 폴더('" + m.work.name + "'의 링크가 설정에 없습니다)" : "글감 폴더";
+  return hit ? "'" + wkName(m) + "'의 글감 폴더" : k ? "그 밖의 글감 폴더('" + wkName(m) + "'의 링크가 설정에 없습니다)" : "글감 폴더";
 }
 function scvToWork(m, p){
   var nm = m.work.name || "작품";
@@ -963,7 +1015,7 @@ function paintScv(){
   row(el("span", "nm", "그 밖의 글감"), S.scvDef || "", "비워 두면 writerKYS의 글감 폴더", function(v){ S.scvDef = v; store(); });
   scvNames().forEach(function(n){
     var cur = ""; (S.scvMap || []).forEach(function(x){ if(x && wkKey(x.name) === wkKey(n)) cur = x.url; });
-    row(el("span", "nm", n), cur, "글감 폴더의 링크", function(v){ scvSet(n, v); });
+    row(el("span", "nm", jakName(n)), cur, "글감 폴더의 링크", function(v){ scvSet(n, v); });
   });
   var ni = document.createElement("input"); ni.type = "text"; ni.className = "nm"; ni.placeholder = "작품 이름 더하기";
   row(ni, "", "글감 폴더의 링크", function(v, nameEl){ if(!wkKey(nameEl.value)){ if(v) toast("작품 이름을 먼저 적어 주세요"); return; } if(!v) return; scvSet(nameEl.value, v); paintScv(); });
@@ -1207,18 +1259,19 @@ function dayText(at){ var d = new Date(at); return (d.getFullYear() !== new Date
 /* 작품을 위로(2026년 12월 16일, 작가가 정함) — 감추지 않고, 고른 작품의 글감(붙일 것 · 키울 것)을 맨 위에, 나머지는 「다른 글감」으로 아래에.
    고른 것은 S.top. 스크리브너의 글감 창이 #작품=<이름|다른 이름>으로 열면 그 작품이 올라온다(빈 이름 = 꼬리표 없는 글감). 이름은 빈칸을 빼고 견준다 */
 function topKey(m){ return wkKey(m && m.work && m.work.name).normalize("NFC"); }
-function topOn(m){ return S.top.indexOf(topKey(m)) > -1; }
+function topHas(k){ return S.top.some(function(x){ return jakKey(x) === k; }); }   /* 적어 둔 열쇠도 코드로 풀어 견준다(12월 16일) */
+function topOn(m){ return topHas(topKey(m)); }
 function setTop(ks){ S.top = ks; store(); renderList(); }
 function topBar(all){
   var seen = {}, ns = [], none = false;
-  all.forEach(function(m){ var k = topKey(m); if(!k){ none = true; return; } if(!seen[k]){ seen[k] = 1; ns.push([k, m.work.name]); } });
+  all.forEach(function(m){ var k = topKey(m); if(!k){ none = true; return; } if(!seen[k]){ seen[k] = 1; ns.push([k, wkName(m)]); } });
   if(!ns.length) return null;
   ns.sort(function(a, b){ return a[1].localeCompare(b[1], "ko"); });
   if(none) ns.push(["", "작품 없음"]);
-  var bar = el("div", "tops"), any = ns.some(function(n){ return S.top.indexOf(n[0]) > -1; });
+  var bar = el("div", "tops"), any = ns.some(function(n){ return topHas(n[0]); });
   bar.setAttribute("role", "group"); bar.setAttribute("aria-label", "맨 위로 올릴 작품");
   [[null, "모두"]].concat(ns).forEach(function(n){
-    var b = el("button", "", n[1]), on = n[0] === null ? !any : S.top.indexOf(n[0]) > -1; b.type = "button"; b.setAttribute("aria-pressed", String(on));
+    var b = el("button", "", n[1]), on = n[0] === null ? !any : topHas(n[0]); b.type = "button"; b.setAttribute("aria-pressed", String(on));
     b.onclick = function(){ setTop(n[0] === null ? [] : [n[0]]); }; bar.appendChild(b);
   });
   return bar;
@@ -1254,7 +1307,7 @@ function renderList(){
     if(!quiet) vb.appendChild(el("p", "lead", "스크리브너에 붙일 것 " + sv.length + "개 — 「복사하고 열기」를 누르면 글이 복사되고 스크리브너에서 그 작품의 글감 폴더가 열립니다. 새 텍스트에 붙였으면 「붙였음」."));
     sv.forEach(function(m){
       var r = el("div", "ms"), o = el("span", "open", firstLine(m.scv.t) || "(제목 없음)");
-      var stx = el("span", "st", (m.work && m.work.name ? m.work.name + " · " : "") + dayText(m.scv.at || m.sentAt));
+      var stx = el("span", "st", (wkName(m) ? wkName(m) + " · " : "") + dayText(m.scv.at || m.sentAt));
       var cp = el("button", "act", "복사하고 열기"); cp.type = "button"; cp.style.marginRight = ".8rem";
       cp.onclick = function(){ scvGo(m).then(function(ok){ toast(ok ? "복사했습니다 — 스크리브너의 새 텍스트에 붙이세요" : "복사하지 못했습니다", 3200); }); };
       var dn = el("button", "act", "붙였음"); dn.type = "button"; dn.title = "이 목록에서 뺍니다";
@@ -1265,7 +1318,7 @@ function renderList(){
   }
   var hi = S.top.length ? xs.filter(topOn) : [], hv = S.top.length ? sv.filter(topOn) : [];
   if(hi.length + hv.length){
-    var nm0 = []; hv.concat(hi).forEach(function(m){ var t = (m.work && m.work.name) || "작품 없음"; if(nm0.indexOf(t) < 0) nm0.push(t); });
+    var nm0 = []; hv.concat(hi).forEach(function(m){ var t = wkName(m) || "작품 없음"; if(nm0.indexOf(t) < 0) nm0.push(t); });
     w.appendChild(el("h2", "", nm0.join(" · ") + " · " + (hi.length + hv.length)));
     paste(hv); hi.forEach(row);
     var lo = xs.filter(function(m){ return !topOn(m); }), lv = sv.filter(function(m){ return !topOn(m); });
@@ -1282,7 +1335,7 @@ function renderList(){
     var n = len(m.base), d = len(m.draft), st = el("span", "st");
     st.innerHTML = (m.work ? '<b class="wk"></b> · ' : "") + fmt(n) + "자" + (d ? " · 쓰는 중 " + fmt(d) + "자" : "") + ((d ? d : n) >= GOAL ? ' · <span class="no">' + (pen ? "400자 넘음" : hasWork(m) && jari() === "scriv" ? "스크리브너로 넣을 수 있음" : m.work && m.work.id ? "인박스로 보낼 수 있음" : "글감통으로 넣을 수 있음") + '</span>' : "");
     if(m.src){ var sb = document.createElement("b"); sb.className = "wk"; sb.textContent = srcLine(m.src); sb.title = m.src.kind === "quote" ? "서가에서 온 모델 문장 — 「모델로 저장」을 누르면 메모함의 모델로 바로 갑니다(키우고 싶으면 400자 화면에서 엽니다)" : "서가에서 온 아이디어 — 400자로 키워 글감통으로 넣으면 출처가 따라갑니다"; if(m.src.cmt) sb.title += "\n" + (m.src.kind === "quote" ? "왜 좋은가" : "코멘트") + " · " + m.src.cmt; st.insertBefore(document.createTextNode(" · "), st.firstChild); st.insertBefore(sb, st.firstChild); }
-    if(m.work){ var wk = st.querySelector(".wk"); wk.textContent = m.work.name || "작품"; wk.title = jari() === "scriv" ? "'" + (m.work.name || "") + "' 꼬리표 — 키워서 「스크리브너로」를 누르면 그 작품의 글감 폴더가 열립니다" : "타이핑의 '" + (m.work.name || "") + "'에서 온 쓸 거리 — 키워서 「인박스로」를 누르면 그 작품의 인박스로 갑니다" + (m.ms && m.ms.title ? " · 적은 원고: " + m.ms.title : ""); }
+    if(m.work){ var wk = st.querySelector(".wk"); wk.textContent = wkName(m) || "작품"; wk.title = jari() === "scriv" ? "'" + wkName(m) + "' 꼬리표 — 키워서 「스크리브너로」를 누르면 그 작품의 글감 폴더가 열립니다" : "타이핑의 '" + (m.work.name || "") + "'에서 온 쓸 거리 — 키워서 「인박스로」를 누르면 그 작품의 인박스로 갑니다" + (m.ms && m.ms.title ? " · 적은 원고: " + m.ms.title : ""); }
     if(!m.src && twLine(m)){ var tb = document.createElement("b"); tb.className = "tw"; tb.style.fontWeight = "600"; tb.textContent = twLine(m); tb.title = "타자기의 프리라이팅에서 건진 문장"; st.insertBefore(document.createTextNode(" · "), st.firstChild); st.insertBefore(tb, st.firstChild); }
     if(!pen && m.src && m.src.kind === "quote"){   /* 모델 문장 — 400자로 키우지 않고 메모함의 모델로(2026년 12월 4일) */
       var mk = el("button", "act", mbBusy === m.id ? "저장하는 중…" : "모델로 저장"); mk.type = "button"; mk.disabled = !!mbBusy;
@@ -1726,8 +1779,8 @@ async function pullMemo(force){
   }catch(e){ return 0; }
   finally{ mqBusy = false; }
 }
-window.addEventListener("focus", function(){ pullHaru(false); pullMemo(false); carryOut(); carryTp(); });
-document.addEventListener("visibilitychange", function(){ if(!document.hidden){ pullHaru(false); pullMemo(false); } });
+window.addEventListener("focus", function(){ jakGo(false); pullHaru(false); pullMemo(false); carryOut(); carryTp(); });
+document.addEventListener("visibilitychange", function(){ if(!document.hidden){ jakGo(false); pullHaru(false); pullMemo(false); } });
 setInterval(function(){ if(!document.hidden){ pullHaru(false); pullMemo(false); } }, 120000);
 
 /* ---------- 주소로 글감 열기(2026년 12월 10일, 작가가 정함) — 노트의 「다리 시작」이 dari.html#글감=<글감 id>로 연다 ----------
@@ -1763,6 +1816,7 @@ if(hashId() || hashTop()){ takeHash(); came = 0; }
 else showView(came || !cur() ? "list" : "tp");
 if(came) toast("글감 " + came + "개가 인박스에 들어왔습니다", 2600);
 if(sess) syncAll(true);
+jakGo(true);
 pullHaru(true);
 pullMemo(true);
 setTimeout(carryTp, 4200);
