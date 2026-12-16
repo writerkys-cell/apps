@@ -303,7 +303,7 @@ nav button .n{color:var(--inju);margin-left:.25rem;font-variant-numeric:tabular-
       <h2>스크리브너</h2>
       <div class="row"><label for="sJari">작품 꼬리표가 달린 글감이 가는 곳</label><select id="sJari"><option value="scriv">스크리브너의 글감 폴더</option><option value="taiping">타이핑의 작품 인박스</option></select></div>
       <div id="scvBox"></div>
-      <p class="note">글감을 끝내면 붙일 글을 복사하고, 그 작품의 스크리브너 글감 폴더를 엽니다(맥에서만 열립니다). 링크는 스크리브너에서 글감 폴더를 오른쪽 클릭 → 「Copy Document Link」로 복사해 붙입니다. 링크를 넣지 않은 작품과 꼬리표가 없는 글감은 「그 밖의 글감」의 폴더가 열립니다. 프로젝트 파일의 이름이나 자리를 바꾸면 링크를 다시 넣어야 합니다. 이 표는 이 브라우저에만 저장됩니다. 「가는 곳」은 같은 브라우저의 방점 · 마당 · 티켓이 함께 읽습니다 — 스크리브너면 쓰기 일의 제목이 타이핑 대신 그 일에 붙인 링크를 엽니다.</p>
+      <p class="note">글감을 끝내면 붙일 글을 복사하고, 그 작품의 스크리브너 글감 폴더를 엽니다(맥에서만 열립니다). 링크는 스크리브너에서 글감 폴더를 오른쪽 클릭 → 「Copy Document Link」로 복사해 붙입니다. 링크를 넣지 않은 작품과 꼬리표가 없는 글감은 「그 밖의 글감」의 폴더가 열립니다. 프로젝트 파일의 이름이나 자리를 바꾸면 링크를 다시 넣어야 합니다. 이 표는 아래 「맞추기」에 로그인하면 다른 기기의 다리와 맞춰집니다. 작품마다 나중에 고친 주소가 남습니다. 「가는 곳」은 같은 브라우저의 방점 · 마당 · 티켓이 함께 읽습니다 — 스크리브너면 쓰기 일의 제목이 타이핑 대신 그 일에 붙인 링크를 엽니다.</p>
 
       <h2>맞추기</h2>
       <div id="syncBox"></div>
@@ -335,7 +335,7 @@ function fresh(){
            bodyFont:"gowun",   /* 본문 글꼴 — FONTS의 열쇠, 또는 "custom"(넣은 글꼴 파일) */
            fontFile:"",        /* 넣은 글꼴 파일 이름 — 파일 자체는 IndexedDB "dari-fonts" */
            fontAt:0,
-           scvMap:[], scvDef:"",   /* 12월 15일 — 작품마다의 스크리브너 글감 폴더 [{name, url}] · 그 밖의 글감이 가는 폴더. 이 브라우저에만 */
+           scvMap:[], scvDef:"", scvDefAt:0,   /* 12월 15일 — 작품마다의 스크리브너 글감 폴더 [{name, url, at}] · 그 밖의 글감이 가는 폴더. 12월 16일부터 기기끼리 맞춘다(scvSync). url이 빈 줄은 지운 표시 */
            top:[],   /* 12월 16일 — 인박스 맨 위로 올린 작품의 이름들(wkKey, 꼬리표 없는 글감은 ""). 비면 모두. 이 브라우저에만 */
            copyFont:false };   /* 처음 열 때 4baek이 '직접 입력' 글꼴을 쓰고 있었다 — 그 파일을 한 번 베껴 온다 */
 }
@@ -957,7 +957,7 @@ var SCV_URL = "x-scrivener-item:///Users/gim-yeonsu/Library/CloudStorage/Dropbox
 /* ---- 작품마다 다른 글감 폴더(2026년 12월 15일, 작가가 정함 — 타이핑 자리에 스크리브너를 넣어 견주어 본다) ----
    쓰는 자리: 같은 브라우저의 localStorage 'geul.jari' — 'scriv'(기본) 또는 'taiping'. 방점 · 마당 · 티켓도 같은 열쇠를 읽는다. 타이핑으로 돌아가려면 이 값만 'taiping'으로.
    'scriv'일 때 작품 꼬리표가 달린 글감은 타이핑의 인박스(taiping.in)로 가지 않고 그 작품의 스크리브너 글감 폴더를 연다(scvToWork). tpToWork · carryTp는 그대로 남겨 두었다.
-   주소 표: S.scvMap = [{name, url}] (이 브라우저에만 — 여는 것은 맥뿐이다), S.scvDef = 그 밖의 글감이 가는 폴더(없으면 SCV_URL). 이름은 빈칸을 빼고 견준다 */
+   주소 표: S.scvMap = [{name, url}] (기기끼리 맞춘다, scvSync — 여는 것은 맥뿐이다), S.scvDef = 그 밖의 글감이 가는 폴더(없으면 SCV_URL). 이름은 빈칸을 빼고 견준다 */
 var JARI_KEY = "geul.jari";
 function jari(){ var v = ""; try{ v = localStorage.getItem(JARI_KEY) || ""; }catch(e){} return v === "taiping" ? "taiping" : "scriv"; }
 /* ── 작품 코드(2026년 12월 16일, 작가가 정함) — 티켓 · snap · 다리에 같은 글 ──
@@ -1015,14 +1015,18 @@ function wkName(m){ return m && m.work && m.work.name ? jakName(m.work.name) : "
 async function jakGo(force){ if(await jakPull(hrCfg(), force) && viewNow() === "list") renderList(); }
 function hasWork(m){ return !!(m && m.work && (m.work.id || (jari() === "scriv" && wkKey(m.work.name)))); }
 function scvOk(u){ return /^(x-scrivener-item|scrivener):\/\//i.test(String(u || "").trim()); }
+/* 그 작품의 주소 줄 — 같은 작품에 줄이 둘이면(기기마다 다른 이름으로 적었다) 나중에 고친 것 */
+function scvFind(name){
+  var k = wkKey(name), hit = null;
+  if(k) (S.scvMap || []).forEach(function(x){ if(x && wkKey(x.name) === k && scvOk(x.url) && (!hit || (x.at || 0) > (hit.at || 0))) hit = x; });
+  return hit;
+}
 function scvUrl(m){
-  var k = m && m.work ? wkKey(m.work.name) : "", hit = null;
-  if(k) (S.scvMap || []).forEach(function(x){ if(!hit && x && wkKey(x.name) === k && scvOk(x.url)) hit = x; });
+  var hit = scvFind(m && m.work ? m.work.name : "");
   return hit ? String(hit.url).trim() : scvOk(S.scvDef) ? String(S.scvDef).trim() : SCV_URL;
 }
 function scvWhere(m){
-  var k = m && m.work ? wkKey(m.work.name) : "", hit = false;
-  if(k) (S.scvMap || []).forEach(function(x){ if(x && wkKey(x.name) === k && scvOk(x.url)) hit = true; });
+  var k = m && m.work ? wkKey(m.work.name) : "", hit = !!scvFind(m && m.work ? m.work.name : "");
   return hit ? "'" + wkName(m) + "'의 글감 폴더" : k ? "그 밖의 글감 폴더('" + wkName(m) + "'의 링크가 설정에 없습니다)" : "글감 폴더";
 }
 function scvToWork(m, p){
@@ -1037,16 +1041,52 @@ function scvToWork(m, p){
 function scvNames(){
   var seen = {}, out = [];
   function add(n){ n = String(n || "").replace(/\s+/g, " ").trim(); var k = wkKey(n); if(!k || seen[k]) return; seen[k] = 1; out.push(n); }
-  (S.scvMap || []).forEach(function(x){ if(x) add(x.name); });
+  (S.scvMap || []).forEach(function(x){ if(x && x.url) add(x.name); });
   S.items.forEach(function(m){ if(m && m.work && !m.gone) add(m.work.name); });
   return out;
 }
 function scvSet(name, url){
   var k = wkKey(name); if(!k) return;
   url = String(url || "").trim();
-  S.scvMap = (S.scvMap || []).filter(function(x){ return x && wkKey(x.name) !== k; });
-  if(url) S.scvMap.push({ name:String(name).replace(/\s+/g, " ").trim(), url:url });
-  store();
+  name = String(name).replace(/\s+/g, " ").trim();
+  var now = Date.now();
+  S.scvMap = (S.scvMap || []).filter(function(x){ return x && x.name && jakNorm(x.name) !== jakNorm(name); });
+  S.scvMap.forEach(function(x){ if(wkKey(x.name) === k && x.url){ x.url = ""; x.at = now; } });   /* 같은 작품을 다른 이름으로 적은 줄은 지운 표시로 */
+  S.scvMap.push({ name:name, url:url, at:now });
+  store(); scvSoon();
+}
+/* ---- 글감 폴더 주소 맞추기(2026년 12월 16일, 작가가 정함) ----
+   글감과 같은 표(jeongri)의 줄 하나, id 'dariconf' — 'dari-'로 시작하지 않으므로 노트 · 「오늘」 · 마당 · 글감 창이 글감으로 읽지 않는다.
+   data = {v:1, map:[{name, url, at}], def:{url, at}}. 작품마다 at(고친 때)이 나중인 쪽이 남고, 지운 것은 url이 빈 줄로 남는다.
+   맞추기 전에 넣어 둔 주소는 at이 없다(0) — 저쪽에 주소가 있으면 저쪽 것을 따른다. 받아서 합친 것이 저쪽과 다르면 올린다 */
+var SCV_ROW = "dariconf", scvT = null, scvBusy = false;
+function scvSoon(){ if(!sess) return; clearTimeout(scvT); scvT = setTimeout(function(){ scvSync().catch(function(e){ setMsg("폴더 주소를 맞추지 못했습니다: " + e.message, true); }); }, 1500); }
+function scvLate(a, b){   /* a 이쪽, b 저쪽 */
+  if(!a) return b; if(!b) return a;
+  var x = a.at || 0, y = b.at || 0;
+  return x > y || (x === y && a.url && !b.url) ? a : b;
+}
+function scvPack(list){ return list.map(function(x){ return { name:String(x.name), url:String(x.url || "").trim(), at:+x.at || 0 }; }).sort(function(a, b){ var x = jakNorm(a.name), y = jakNorm(b.name); return x < y ? -1 : x > y ? 1 : 0; }); }
+async function scvSync(){
+  if(!sess) return;
+  if(scvBusy){ scvSoon(); return; }
+  scvBusy = true;
+  try{
+    var rows = await rest("/" + T_ROW + "?select=data&id=eq." + SCV_ROW), d = (rows && rows[0] && rows[0].data) || null;
+    var far = d && Array.isArray(d.map) ? d.map.filter(function(x){ return x && x.name; }) : [], by = {};
+    (S.scvMap || []).forEach(function(x){ if(x && x.name){ var k = jakNorm(x.name); by[k] = scvLate(x, by[k]); } });
+    far.forEach(function(x){ var k = jakNorm(x.name); by[k] = scvLate(by[k], x); });
+    var map = scvPack(Object.keys(by).map(function(k){ return by[k]; }));
+    var df = scvLate({ url:String(S.scvDef || "").trim(), at:+S.scvDefAt || 0 }, d && d.def ? { url:String(d.def.url || ""), at:+d.def.at || 0 } : null);
+    var out = JSON.stringify({ map:map, def:df });
+    if(out !== JSON.stringify({ map:scvPack(S.scvMap || []), def:{ url:String(S.scvDef || "").trim(), at:+S.scvDefAt || 0 } })){
+      S.scvMap = map; S.scvDef = df.url; S.scvDefAt = df.at; store();
+      var box = $("#scvBox"); if(viewNow() === "set" && box && !box.contains(document.activeElement)) paintScv();
+    }
+    if((map.length || df.url || df.at) && (!d || out !== JSON.stringify({ map:scvPack(far), def:d.def ? { url:String(d.def.url || ""), at:+d.def.at || 0 } : null })))
+      await rest("/" + T_ROW + "?on_conflict=user_id,id", { method:"POST", headers:{ Prefer:"resolution=merge-duplicates,return=minimal" },
+        body:JSON.stringify([{ id:SCV_ROW, user_id:sess.user, data:{ v:1, map:map, def:df }, updated_at:Date.now() }]) });
+  }finally{ scvBusy = false; }
 }
 function paintScv(){
   var box = $("#scvBox"); if(!box) return;
@@ -1060,9 +1100,9 @@ function paintScv(){
     i.addEventListener("change", function(){ chk(); onCh(i.value.trim(), nameEl); });
     chk(); r.appendChild(nameEl); r.appendChild(i); r.appendChild(bad); box.appendChild(r); return r;
   }
-  row(el("span", "nm", "그 밖의 글감"), S.scvDef || "", "비워 두면 writerKYS의 글감 폴더", function(v){ S.scvDef = v; store(); });
+  row(el("span", "nm", "그 밖의 글감"), S.scvDef || "", "비워 두면 writerKYS의 글감 폴더", function(v){ S.scvDef = v; S.scvDefAt = Date.now(); store(); scvSoon(); });
   scvNames().forEach(function(n){
-    var cur = ""; (S.scvMap || []).forEach(function(x){ if(x && wkKey(x.name) === wkKey(n)) cur = x.url; });
+    var cur = "", at = -1; (S.scvMap || []).forEach(function(x){ if(x && x.url && wkKey(x.name) === wkKey(n) && (x.at || 0) > at){ cur = x.url; at = x.at || 0; } });
     row(el("span", "nm", jakName(n)), cur, "글감 폴더의 링크", function(v){ scvSet(n, v); });
   });
   var ni = document.createElement("input"); ni.type = "text"; ni.className = "nm"; ni.placeholder = "작품 이름 더하기";
@@ -1705,7 +1745,7 @@ async function syncAll(force){
   if(!sess || sy.busy) return;
   if(!force && Date.now() - sy.last < 10000) return;
   sy.busy = true; sy.last = Date.now();
-  try{ if(tpOn()){ tpStash(); save(); } sy.err = false; await pull(); await flush(); if(!sy.err) setMsg("맞췄습니다 " + hm(Date.now())); carryOut(); carryTp(); }
+  try{ if(tpOn()){ tpStash(); save(); } sy.err = false; await pull(); await flush(); if(!sy.err) setMsg("맞췄습니다 " + hm(Date.now())); carryOut(); carryTp(); await scvSync(); }
   catch(e){ setMsg("맞추지 못했습니다: " + e.message, true); }
   finally{ sy.busy = false; }
 }
