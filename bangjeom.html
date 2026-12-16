@@ -1709,7 +1709,7 @@ async function openApp(url, name, app){
   try{ w.focus(); }catch(e){}
   return 'new';
 }
-const APP_NAMES = {gungri:'궁리', lecture:'강연 원고', taiping:'타이핑', dari:'다리', jeongri:'정리', seoga:'서가', typewriter:'typewriter', chaeksang:'책상', morning:'모닝', note:'노트'};
+const APP_NAMES = {gungri:'궁리', ticket:'티켓', lecture:'강연 원고', taiping:'타이핑', dari:'다리', jeongri:'정리', seoga:'서가', typewriter:'typewriter', chaeksang:'책상', morning:'모닝', note:'노트'};
 // 머리줄의 「책상」(2026년 11월 30일~12월 8일)은 뺐다 — 책상이 흐름에서 빠졌다(개편 5단계). 쓰기 일은 타이핑의 진행 탭, 프리는 노트로 간다
 const callApp = (url, app) => openApp(url, winName(app), app).then(r => { if(r === 'elsewhere') toast(`${APP_NAMES[app] || app} 창이 다른 탭에 열려 있습니다 · 맥 알림을 누르면 그리로 갑니다`); });
 const enc = encodeURIComponent;
@@ -1720,7 +1720,9 @@ const isTagKind = k => !!KINDS[k] && k !== 'ask' && k !== 'offer' && k !== 'rev'
    타이핑은 쓰던 글을 맥의 브라우저에만 둔다. 꼬리표를 달고 고치는 것은 어디서나 된다. 읽기·강연·글감은 어디서나 눌린다 */
 const MAC_ONLY = {};   // 2026년 12월 2일 — 쓰기는 책상을 여니 어느 기기에서나 눌린다. 무엇을 열 수 있는지는 책상이 기기를 보고 정한다
 const macOnly = t => isTouchApple && !!t && !t.gam && !!MAC_ONLY[t.kind];
-const goable = t => !!t && !t.done && !macOnly(t) && (isTagKind(t.kind) || !!t.url || !!t.gam || !!amApp(t) || !!amPick(t) || !!amSc(t) || !!amGo(t));
+/* 2026년 12월 17일(작가가 정함): 쓰기 · 개정 · 행사 · 회의 · 기타의 제목을 누르면 티켓이 그 일을 고른 채 열린다(마당 오늘 칸 · 「오늘」 앱과 같은 주소 ticket.html#일=). 붙인 링크는 제목 옆의 링크로 연다. 반복 일은 전과 같다 */
+const tkGo = t => !!t && !t.rep && !t.echo && !t.gam && /^(write|bon|gae|rev|lecture|meet|etc)$/.test(t.kind || '');
+const goable = t => !!t && !t.done && !macOnly(t) && (tkGo(t) || isTagKind(t.kind) || !!t.url || !!t.gam || !!amApp(t) || !!amPick(t) || !!amSc(t) || !!amGo(t));
 /* 타이핑에서 열 주소(2026년 11월 25일, 작가가 정함: 쓰기도 타이핑에서 한다 — 밖에서 보태기로 원고를 보려면 글이 타이핑에 있어야 한다).
    taiping-v1은 읽기만 한다. Writer KYS의 '이어 쓸 곳'과 같은 법: 건 작품의 접지 않은 원고 중 마지막으로 손본 것의 400자 탭, 없으면 타이핑 그대로.
    전에 4baek 작품을 걸어 둔 쓰기 일은 id가 타이핑에 없으니, 이름이 같은 타이핑 작품을 찾는다. 없으면 타이핑만 연다 */
@@ -1889,16 +1891,36 @@ function novTask(){
   const k = v => String(v || '').normalize('NFC').replace(/\s+/g, '').toLowerCase();
   return (s && (L.find(t => String(t.id) === String(s.id)) || L.find(t => k(scvCode(t.url)) === k(s.code)))) || L.slice().sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : 1)[0] || null;
 }
-function amNovGo(am){
-  const t = novTask(), click = u => { const a = document.createElement('a'); a.href = u; document.body.appendChild(a); a.click(); a.remove(); };
+/* 시간 재기(2026년 12월 17일, 작가가 정함): 시작만 여기서 적고, 끝은 마당의 「소설」 칸에서. 같은 브라우저의 'madang.run'과 미래의 표 madang 줄 'soseol-run'에 같은 모양으로 — 마당의 RUN 설명을 볼 것(바꾸면 함께) */
+let novRunR = null;
+async function novRunPull(){ if(!sb) return; try{ const { data, error } = await sb.from('madang').select('data').eq('id', 'soseol-run').maybeSingle(); if(!error && data && data.data) novRunR = data.data; }catch(e){} }
+function novRun(){ let o = null; try{ o = JSON.parse(localStorage.getItem('madang.run') || 'null'); }catch(e){} o = o || {}; const r = novRunR || {};
+  const n = (+r.at || 0) > (+o.at || 0) ? r : o, l = (+r.limAt || 0) > (+o.limAt || 0) ? r : o, lim = {pen:+(l.lim || {}).pen || 54, gungri:+(l.lim || {}).gungri || 69};
+  return {cur: n.cur || null, at:+n.at || 0, lim, limAt:+l.limAt || 0}; }
+function novRunStart(am, rep, t){
+  const o = novRun(), at = Math.max(Date.now(), o.at + 1);
+  o.cur = {k:am.nov, rid:rep ? String(rep.id) : '', tid:t ? String(t.id) : '', code:t ? scvCode(t.url) : '', n:t ? String(t.text || '').replace(/\s+/g, ' ').trim() + (t.kind === 'rev' && !/개정/.test(t.text) ? ' (개정)' : '') : '', at, dev:''}; o.at = at;
+  novRunR = Object.assign({v:1}, o);
+  try{ localStorage.setItem('madang.run', JSON.stringify(Object.assign({}, o, {dirty:true}))); }catch(e){}
+  if(sb) sb.from('madang').upsert({id:'soseol-run', data:novRunR, device:'bangjeom', updated_at:new Date().toISOString()}).then(() => {}, () => {});
+}
+function amNovGo(am, rep){
+  const R = novRun(), LAB = {pen:'타이핑', gungri:'궁리'}, live = R.cur && Date.now() - R.cur.at <= (R.lim[R.cur.k] + 10) * 60000, again = live && R.cur.k === am.nov;
+  if(am.nov === 'pen' && isTouchApple){ toast('타이핑은 맥에서 엽니다 · 스크리브너 원고가 맥에 있습니다'); return; }
+  if(live && !again){ toast(`「${LAB[R.cur.k]}」 시간이 돌고 있습니다 · 마당의 「소설」 칸에서 먼저 「끝」을 누르세요`); return; }
+  const t = again ? byId(R.cur.tid) : novTask();
+  if(again && !t){ toast('이미 재고 있습니다'); return; }
+  if(!again) novRunStart(am, rep, t);
+  const click = u => { const a = document.createElement('a'); a.href = u; document.body.appendChild(a); a.click(); a.remove(); };
   if(am.nov === 'pen'){
-    if(isTouchApple){ toast('타이핑은 맥에서 엽니다 · 스크리브너 원고가 맥에 있습니다'); return; }
+    if(again){ click(showUrl(t.url)); toast('이미 재고 있습니다 · 원고만 다시 엽니다'); return; }
     click(scUrl(am.sc));
     if(t){ setTimeout(() => click(showUrl(t.url)), 900); toast(`단축어 「${am.sc}」 · ${t.text}`); }
     else toast(`단축어 「${am.sc}」 실행 · 스크리브너 링크가 붙은 쓰기 일이 없어 원고는 열지 않았습니다`);
     return;
   }
   const url = appUrl('gungri.html') + (t ? '#' + enc('작품') + '=' + enc(scvCode(t.url) + '|' + String(t.text || '').replace(/\s+/g, ' ').trim().replace(/\s*(\(개정\)|개정판)$/, '')) : '');
+  if(again){ if(isTouchApple) location.href = url; else callApp(url, 'gungri'); toast('이미 재고 있습니다 · 궁리만 다시 엽니다'); return; }
   click(scUrl(am.sc));
   if(isTouchApple) setTimeout(() => { location.href = url; }, 1200); else callApp(url, 'gungri');
 }
@@ -1911,7 +1933,7 @@ function goTask(id){
     callApp(appUrl(mg.go), 'morning'); return;
   }   // 모닝페이지 작성 · 리뷰(2026년 12월 7일): 단축어 없이 모닝 앱 — 작성은 오늘, 리뷰는 지난 페이지
   const sc = amSc(t);
-  if(sc && sc.nov){ amNovGo(sc); return; }   // 타이핑 · 궁리(2026년 12월 17일): 단축어와 함께 마당 「소설」 칸에서 고른 작품을 연다
+  if(sc && sc.nov){ amNovGo(sc, t); return; }   // 타이핑 · 궁리(2026년 12월 17일): 단축어와 함께 마당 「소설」 칸에서 고른 작품을 연다
   if(sc){ const a = document.createElement('a'); a.href = scUrl(sc.sc); document.body.appendChild(a); a.click(); a.remove(); toast(`단축어 「${sc.sc}」 실행`); return; }   // 기본 루틴(2026년 12월 4일): 단축어만, 모든 기기
   const ap = amApp(t);
   if(ap && ap.geul){   // 프리라이팅(2026년 12월 2일): 맥에서는 글을 고르는 창. 아이폰·아이패드에서는 단축어 없이 책상(모든 글)을 연다 — 쓰기 일이 없으면 전처럼 typewriter
@@ -1926,6 +1948,7 @@ function goTask(id){
     return;
   }
   if(amPick(t)){ tpPickOpen(amPick(t)); return; }   // 오전 타이핑(2026년 12월 1일): 원고를 고르면 단축어에 그 이름을 넘기고 타이핑을 이 창 묶음 안에서 연다
+  if(tkGo(t)){ callApp(appUrl('ticket.html') + '#' + enc('일') + '=' + enc(String(t.id)), 'ticket'); return; }   // 2026년 12월 17일: 돈 받는 일과 원고는 티켓으로. 아래 쓰기 · 행사의 길은 반복 일에만 남는다
   const k = t.kind || '', ref = t.ref && t.ref.id;
   if(k === 'write' || k === 'bon' || k === 'gae'){   // 쓰기(2026년 12월 2일) — 책상에 그 글만 띄운다. 거기서 프리·초고 가운데 고른다
     if(t.ref && !t.ref.id){ try{ if(linkGeulNames()) commit(); }catch(e){} }
@@ -2416,7 +2439,7 @@ function renderStage(){
 
   const title = macOnly(a)
     ? `<span class="txt">${esc(a.text)}</span>`                                // 맥에서만 하는 일 — 아이패드·아이폰에서는 누를 수 없다
-    : isTagKind(a.kind) || a.gam || amApp(a) || amPick(a) || amSc(a) || amGo(a)
+    : tkGo(a) || isTagKind(a.kind) || a.gam || amApp(a) || amPick(a) || amSc(a) || amGo(a)
     ? `<a class="txt" href="#" data-go="${a.id}">${esc(a.text)}</a>`          // 태그가 있으면 태그의 길로(goTask). 오전 타이핑도(2026년 12월 2일 — 카드의 단축어 단추를 뺐다)
     : a.url
     ? `<a class="txt" href="${esc(showUrl(a.url))}"${/^https?:/i.test(a.url) ? ' target="_blank" rel="noopener"' : ''}>${esc(a.text)}</a>`
@@ -2843,7 +2866,7 @@ function renderList(){
     const pjN = !LF.startsWith('p:') && kidsOf(t).length ? `<button type="button" class="pjn" data-lf="p:${t.id}" title="누르면 이 프로젝트의 일만 봅니다">매달린 일 ${kidsOf(t).length}</button>` : '';
     return `<li class="${t.done?'done':''} ${kidSet.has(t.id)?'kid':''} ${isAsk(t) && !t.done?'asking':''} ${t.id===act && !t.hold?'act':''} ${t.hold && !t.done?'hold':''} ${repResting(t) || (gm && gamIdle(t))?'repdone':''}">
       <span class="gutter">${dot}</span>
-      <span class="body">${t.done ? '' : freshTag(t)}${urgTag(t)}${kindTag(t.kind, t)}${repTag(t)}<span class="ttl${goable(t) ? ' go' : ''}"${goable(t) ? ` data-go="${t.id}" title="${amSc(t) ? '누르면 단축어 「' + amSc(t).sc + '」 실행' + (amSc(t).nov === 'pen' ? ' · 고른 작품의 원고를 엽니다' : amSc(t).nov ? ' · 궁리를 엽니다' : '') : amGo(t) ? (isTouchApple ? '누르면 모닝을 엽니다' : '누르면 음악을 켜고 모닝을 엽니다') : amApp(t) ? '누르면 어느 글의 프리를 할지 고릅니다 — 단축어가 돌고 책상에 그 글이 뜹니다' : GO_TIP[t.kind || ''] || ''}"` : ''}>${esc(t.text)}</span>${linkTag(t.url)}${pjL}${pjN}${t.ref && !t.done ? `<span class="repinfo">${esc(t.ref.name)}</span>` : ''}${freeN[t.id] ? `<button type="button" class="repinfo" data-frees="${t.id}" style="background:none;border:0;padding:0;font-family:inherit;cursor:pointer;text-decoration:underline dotted" title="이 글에 건 프리 — 누르면 이 줄 아래에 ${freeOpen.has(t.id) ? '접습니다' : '펼칩니다'}. 끝내면 이 일의 페이지에 적힙니다. 문제들은 제목을 눌러 책상에서도 봅니다">프리 ${freeN[t.id]}${freeOpen.has(t.id) ? ' · 접기' : ''}</button>` : ''}${t.done ? '' : dueTag(t)}${ri}${gamInfo(t)}${t.fresh && !t.done
+      <span class="body">${t.done ? '' : freshTag(t)}${urgTag(t)}${kindTag(t.kind, t)}${repTag(t)}<span class="ttl${goable(t) ? ' go' : ''}"${goable(t) ? ` data-go="${t.id}" title="${amSc(t) ? '누르면 단축어 「' + amSc(t).sc + '」 실행' + (amSc(t).nov === 'pen' ? ' · 고른 작품의 원고를 엽니다' : amSc(t).nov ? ' · 궁리를 엽니다' : '') : amGo(t) ? (isTouchApple ? '누르면 모닝을 엽니다' : '누르면 음악을 켜고 모닝을 엽니다') : amApp(t) ? '누르면 어느 글의 프리를 할지 고릅니다 — 단축어가 돌고 책상에 그 글이 뜹니다' : tkGo(t) ? '누르면 티켓이 이 일을 고른 채 열립니다' : GO_TIP[t.kind || ''] || ''}"` : ''}>${esc(t.text)}</span>${linkTag(t.url)}${pjL}${pjN}${t.ref && !t.done ? `<span class="repinfo">${esc(t.ref.name)}</span>` : ''}${freeN[t.id] ? `<button type="button" class="repinfo" data-frees="${t.id}" style="background:none;border:0;padding:0;font-family:inherit;cursor:pointer;text-decoration:underline dotted" title="이 글에 건 프리 — 누르면 이 줄 아래에 ${freeOpen.has(t.id) ? '접습니다' : '펼칩니다'}. 끝내면 이 일의 페이지에 적힙니다. 문제들은 제목을 눌러 책상에서도 봅니다">프리 ${freeN[t.id]}${freeOpen.has(t.id) ? ' · 접기' : ''}</button>` : ''}${t.done ? '' : dueTag(t)}${ri}${gamInfo(t)}${t.fresh && !t.done
         ? `<span class="tags">${TAG_BTNS.map(([k, lab]) => `<button data-tag="${k}" data-tid="${t.id}" class="${tagPick && tagPick.id === t.id && tagPick.kind === k ? 'sel' : ''}">${lab}</button>`).join('')}</span>` : ''}${t.note
         ? `<span class="note nt clamp ${noteOpen.has(t.id)?'open':''}" data-note="${t.id}"${t.done ? '' : ' title="누르면 페이지가 열립니다"'}>${fmtNote(t.note)}</span>` : ''}</span>
       ${ed}${ct}${dn}${up}${pg}${mv}
@@ -4068,7 +4091,7 @@ let haruCache = {}, haruAt = 0;
 async function pullHaru(force){
   if(!sb || (!force && Date.now() - haruAt < 20000)) return;
   haruAt = Date.now();
-  pullWork();
+  pullWork(); novRunPull();
   try{
     const { data, error } = await sb.from('bangjeom_act').select('id,target,text,created_at')
       .eq('list', cfg.list).eq('kind', 'log').gte('created_at', new Date(Date.now() - 40*86400000).toISOString())
@@ -4121,6 +4144,7 @@ function workLines(k){
   const add = (app, e, text) => { rows.push({at:+e.at, text}); sum[app] = (sum[app] || 0) + (+e.used || 0); };
   (workCache.ticket || []).filter(e => dayKey(+e.at) === k).forEach(e => {
     const kd = KINDS[e.kind || 'write'] || '쓰기', nm = one(e.src || e.work);
+    if(e.rt){ add('루틴', e, `- ${span(e)} ${one(e.rt)} [${kd}] ${nm} · ${+e.used || 0}분`); return; }   // 기본 루틴 타이핑 · 궁리(마당이 잰 것, 12월 17일)
     if(e.manual){ add('티켓', e, `- 티켓 [${kd}] ${nm} · ${+e.used || +e.min || 0}분 (표 없이 장부에 더한 시간)`); return; }
     add('티켓', e, `- ${span(e)} 티켓 [${kd}] ${nm} · ${+e.used || 0}분` + (+e.min && +e.used < +e.min ? `(끊은 표 ${+e.min}분)` : '')
       + (e.valid === false ? ' · 무효' + (e.why ? `(${one(e.why)})` : '') : '') + (e.stuck ? ' · 막힘' : '') + (e.tr ? ' · 환승' : '') + (one(e.memo) ? ' · 다음: ' + one(e.memo) : ''));
@@ -4451,6 +4475,7 @@ async function wake(){
   tick();
 }
 document.addEventListener('visibilitychange', wake);
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') novRunPull(); });
 window.addEventListener('focus', wake);
 
 /* ══════════ 고르기 (2026년 12월 1일, 작가가 정함) ══════════

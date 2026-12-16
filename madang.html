@@ -180,6 +180,14 @@ header .day{margin-left:auto;margin-right:4px;font-family:"Gowun Batang",serif;c
 .nov .pick button:hover{border-color:#a33b30}
 .nov .pick button[aria-pressed="true"]{border-color:#a33b30;background:#a33b30;color:#fffdf6}
 .nov a:focus-visible,.nov button:focus-visible{outline:3px solid #2a4a86;outline-offset:2px}
+.nov .run:empty{display:none}
+.nov .run{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin-top:12px;padding:10px 12px;border-radius:8px;background:#f6e9e1;font-size:15px;line-height:1.45}
+.nov .run p{flex:1 1 170px;min-width:0;margin:0;word-break:keep-all;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.nov .run p small{display:block;font-size:12.5px;color:#6b5a52}
+.nov .run button{flex:none;font:inherit;font-size:15px;border:1.2px solid #a33b30;border-radius:6px;background:#a33b30;color:#fffdf6;padding:6px 18px;cursor:pointer;white-space:nowrap}
+.nov .run button:hover{background:#86291f}
+.nov .run button.lt{background:transparent;color:#6b5a52;border-color:#cdb9ad;font-size:13px;padding:6px 11px}
+.nov .run button.lt:hover{border-color:#a33b30;color:#a33b30}
 .nov .none{font-size:14px;line-height:1.6;color:#6b5a52;margin:10px 0 0;word-break:keep-all}
 .nov .ms{margin:6px 0 0;font-size:12px;color:#6b5a52}
 .nov .ms:empty{display:none}
@@ -548,6 +556,7 @@ button:focus-visible,.keybtn:focus-visible{outline:3px solid #2a4a86;outline-off
   <div class="col c3">
     <section class="card nov" aria-labelledby="novT">
       <div class="hd"><span class="nm" id="novT">소설</span><a id="novLed" href="ticket.html" data-app="ticket" title="티켓의 장부가 열립니다 — 원고료를 적고 작품을 완성으로 표시하는 곳">장부</a></div>
+      <div class="run" id="novRun"></div>
       <div id="novBd"></div>
       <div class="pick" id="novPick" role="group" aria-label="지금 쓰는 작품 고르기"></div>
       <p class="ms" id="novMsg" role="status"></p>
@@ -601,6 +610,12 @@ button:focus-visible,.keybtn:focus-visible{outline:3px solid #2a4a86;outline-off
     <button type="button" data-act="apply">모든 앱에 넣기</button>
   </div>
   <p class="msg" id="keyMsg" role="status"></p>
+
+  <fieldset>
+    <legend>루틴의 시간 <small>단축어가 재는 시간과 같게 적습니다. 10분을 넘기면 그 시간은 무효입니다</small></legend>
+    <label>타이핑(분) <input id="limPen" type="number" min="5" max="300" inputmode="numeric"></label>
+    <label>궁리(분) <input id="limGungri" type="number" min="5" max="300" inputmode="numeric"></label>
+  </fieldset>
 
   <h3>앱마다 지금</h3>
   <table class="st" id="st"></table>
@@ -846,9 +861,13 @@ function drawAm(){
 $('#amList').addEventListener('change', e => {
   const box = e.target, li = box.closest('li'); if (!li || !li.dataset.id) return;
   const { T } = amTasks(), t = T && T.find(x => String(x.id) === li.dataset.id); if (!t) return;
+  if (box.checked && RUN.cur && runIs(t) ){ runEnd(); return; }   // 재는 중인 루틴을 체크하면 「끝」과 같다(2026년 12월 17일)
+  amCheck(t, box.checked);
+});
+function amCheck(t, on){
   const today = keyOf(new Date()), theirs = t.repLast === today;
   AMS.prev = AMS.prev || {};
-  if (box.checked){
+  if (on){
     if (!theirs){ AMS.prev[t.id] = t.repLast || ''; amSend('done', t.id, null); }   // 끝내기 전 날을 오늘 하루 기억해 둔다(풀 때 방점에 돌려줄 값)
     AMS.mark[t.id] = { on:true };
   } else {
@@ -857,7 +876,7 @@ $('#amList').addEventListener('change', e => {
   }
   if (AMS.mark[t.id].on === theirs) delete AMS.mark[t.id];
   amSave(); drawAm();
-});
+}
 /* ── 루틴 제목 누르기(2026년 12월 4일, 작가가 정함 — 같은 날 기본 루틴으로 바꾸며 다시 정함) ──
    단축어가 붙은 루틴(표의 sc)은 제목을 누르면 그 단축어만 돌린다. 다른 앱은 열지 않는다. 모든 기기. 방점의 goTask(amSc)와 같다.
    모닝페이지 작성 · 리뷰(표의 open, 2026년 12월 7일 작가가 정함)는 단축어 없이 모닝 앱을 연다 — 작성은 #오늘, 리뷰는 #지난. 방점의 amGo와 같다.
@@ -880,9 +899,18 @@ $('#amList').addEventListener('click', e => {
    타이핑: 맥에서만. 단축어 뒤 0.9초에 스크리브너 링크(티켓의 개찰과 같은 간격 — 한꺼번에 부르면 뒤의 것이 막힌다). 아이폰 · 아이패드에서는 단축어도 부르지 않는다.
    궁리: gungri.html#작품=코드|제목. 맥은 바로(창 열기는 누른 순간이어야 한다), 아이폰 · 아이패드는 단축어 뒤 1.2초에 이 창에서 — 궁리 머리에 「‹ 마당」이 보인다 */
 function amNov(am){
-  const w = novSel();
+  if (am.nov === 'pen' && IOS){ toast('타이핑은 맥에서 엽니다. 스크리브너 원고가 맥에 있습니다.'); return; }
+  const live = RUN.cur && !runVoid(), again = live && RUN.cur.k === am.nov;
+  if (live && !again){ toast(`「${RUN_LAB[RUN.cur.k]}」 시간이 돌고 있습니다. 「소설」 칸에서 먼저 「끝」을 누르세요.`); $('#novRun').scrollIntoView({ block:'nearest' }); return; }
+  let w = novSel();
+  if (again){   // 재는 중에 다시 누르면 그 작품만 다시 연다 — 단축어도 시간도 새로 시작하지 않는다
+    w = (novList() || []).find(x => x.id === RUN.cur.tid) || null;
+    if (!w){ toast('이미 재고 있습니다.'); return; }
+    if (am.nov === 'pen'){ const a = document.createElement('a'); a.href = w.url; document.body.appendChild(a); a.click(); a.remove(); } else openApp('gungri.html' + novHash(w), 'gungri');
+    toast('이미 재고 있습니다. 작품만 다시 엽니다.'); return;
+  }
+  runStart(am, w);
   if (am.nov === 'pen'){
-    if (IOS){ toast('타이핑은 맥에서 엽니다. 스크리브너 원고가 맥에 있습니다.'); return; }
     runSc(am.sc);
     if (w){ setTimeout(() => { const a = document.createElement('a'); a.href = w.url; document.body.appendChild(a); a.click(); a.remove(); }, 900); toast(`단축어 「${am.sc}」 · ${w.name}`); }
     else toast(`단축어 「${am.sc}」 실행. 고른 작품이 없어 원고는 열지 않았습니다.`);
@@ -1436,7 +1464,7 @@ function applyKeys(){
   const f = readForm();
   if (!okUrl(f.mr.url) || !f.mr.key){ msg('미래 프로젝트의 주소(https://….supabase.co)와 공개 키를 적어 주세요.', true); return; }
   if ((f.bt.url || f.bt.key) && (!okUrl(f.bt.url) || !f.bt.key)){ msg('다시 프로젝트는 주소와 키를 둘 다 적거나 둘 다 비워 주세요.', true); return; }
-  K = f; CALV.at = 0; BJV.at = 0; setTimeout(memoSync, 0); setTimeout(() => pullBang(true), 0); setTimeout(() => saiSync(true), 0); NOV.scAt = 0; setTimeout(() => novSync(true), 0);
+  K = f; CALV.at = 0; BJV.at = 0; setTimeout(memoSync, 0); setTimeout(() => pullBang(true), 0); setTimeout(() => saiSync(true), 0); NOV.scAt = 0; setTimeout(() => novSync(true), 0); setTimeout(() => runSync(true), 0); setTimeout(() => novLed(true), 0);
   const mr = { url: K.mr.url, key: K.mr.key }, L = listOf();
   lsSet(KKEY, K);
   lsSet('bangjeom.cfg', Object.assign({}, lsJson('bangjeom.cfg') || {}, mr, { list: L }));
@@ -1510,7 +1538,7 @@ document.addEventListener('click', e => {
     const a = act.dataset.act;
     if (a === 'reload'){ location.reload(); return; }
     if (a === 'brief'){ briefOpen(); return; }
-    if (a === 'keys'){ fillForm(); drawRows(); msg(''); $('#keys').showModal(); }
+    if (a === 'keys'){ fillForm(); limForm(); drawRows(); msg(''); $('#keys').showModal(); }
     else if (a === 'close') $('#keys').close();
     else if (a === 'apply') applyKeys();
     else if (a === 'test') testKeys();
@@ -1909,12 +1937,13 @@ function drawNov(){
     const a = DARI.list.filter(x => !DARI.del[x.id] && x.work && jakKey(x.work) === k).length, b = DARI.wait.filter(x => x.work && jakKey(x.work) === k).length;
     cells.push(['글감', `<a href="${esc(dq)}" data-app="dari" title="누르면 이 작품의 글감을 맨 위에 올린 채 다리가 열립니다">키울 것 ${a}</a><small>붙일 것 ${b}</small>`]);
   } else cells.push(['글감', `<a href="${esc(dq)}" data-app="dari">다리 열기</a>`]);
+  const lt = ledTime(w); if (lt) cells.push(['든 시간', `${durKo(lt.all)}<small>이번 주 ${durKo(lt.wk)}</small>`]);
   bd.innerHTML = `<div class="bk"><span class="ti">${esc(w.name)}</span><a class="go" href="${esc(g.href)}"${g.app ? ` data-app="${g.app}"` : ''} title="${esc(g.tip)}">${g.lab}</a></div>`
     + (goal ? `<div class="bar" aria-hidden="true"><i style="width:${Math.min(100, ch / goal * 100).toFixed(1)}%"></i></div>` : '')
     + `<dl>${cells.map(c => `<div><dt>${c[0]}</dt><dd>${c[1]}</dd></div>`).join('')}</dl>`;
   pk.innerHTML = L.length > 1 ? L.map(x => `<button type="button" data-nov="${esc(x.id)}" aria-pressed="${x.id === w.id}">${esc(x.name)}</button>`).join('') : '';
   led.href = 'ticket.html#' + encodeURIComponent('일') + '=' + encodeURIComponent(w.id);
-  $('#novMsg').textContent = novErr;
+  $('#novMsg').textContent = ledErr || novErr;
 }
 $('#novPick').addEventListener('click', e => {
   const b = e.target.closest('[data-nov]'); if (!b) return;
@@ -1922,6 +1951,133 @@ $('#novPick').addEventListener('click', e => {
   NOV.sel = { id: w.id, code: w.code, at: Date.now() }; NOV.dirty = true; novSave(); drawNov(); novSync(true);
   const n = document.querySelector(`#novPick [data-nov="${CSS.escape(w.id)}"]`); if (n) n.focus({ preventScroll: true });
 });
+/* ── 타이핑 · 궁리의 시간(2026년 12월 17일, 작가가 정함) ──
+   루틴을 누르면 그때 고른 작품으로 재기 시작하고, 「소설」 칸의 「끝」을 누르면 단축어 「알람끝」을 돌리고 · 루틴을 체크하고 · 쓴 시간을 티켓의 그 작품 장부에 더한다.
+   정해진 시간(RUN.lim, 열쇠 꾸러미 창에서 고친다)을 10분 넘기면 그 시간은 모두 무효 — 장부에 아무것도 더하지 않는다.
+   지금 재는 것: localStorage 'madang.run'과 미래의 표 madang 줄 'soseol-run' {v:1, cur:{k:'pen'|'gungri', rid:루틴 일 id, tid:작품 일 id, code, n:이름, at, dev}|null, at, lim:{pen,gungri}, limAt}.
+     늦은 at이 이긴다. 방점의 amNovGo도 여기에 시작을 적는다(끝은 마당에서만).
+   장부에 더할 것: localStorage 'madang.led' {out:[…]}에 세워 두고 표 ticket 'main'의 T에 한 줄로 넣는다 — {manual:true, rt:'타이핑'|'궁리', …}, id는 'rt'+시작한 때라 두 기기에서 끝내도 한 번만 들어간다.
+     티켓이 그 사이에 덮었을 수 있으니, 다시 받아 들어 있는 것을 본 뒤에만 줄에서 뺀다. 장부 이름은 티켓의 ledKey와 같은 법(바꾸면 함께).
+     그 시간에 같은 장부의 표를 끊었으면 겹친 만큼 뺄지 먼저 묻는다(x.ov → x.ans) */
+const RUN_KEY = 'madang.run', RUN_ROW = 'soseol-run', LED_KEY = 'madang.led', RUN_OVER = 10, RUN_LAB = { pen:'타이핑', gungri:'궁리' };
+const runRead = () => { const o = lsJson(RUN_KEY) || {}, l = o.lim || {}; return { cur: o.cur && o.cur.at && RUN_LAB[o.cur.k] ? o.cur : null, at: +o.at || 0, lim: { pen: +l.pen || 54, gungri: +l.gungri || 69 }, limAt: +o.limAt || 0, dirty: !!o.dirty }; };
+let RUN = runRead(), LOUT = (() => { const o = lsJson(LED_KEY); return o && Array.isArray(o.out) ? o.out : []; })(), LED = null, ledAt = 0, ledBusy = false, runBusy = false, runAt = 0, ledErr = '';
+const runSave = () => lsSet(RUN_KEY, RUN), ledSave = () => lsSet(LED_KEY, { out: LOUT });
+const durKo = m => m < 60 ? m + '분' : Math.floor(m / 60) + '시간' + (m % 60 ? ' ' + (m % 60) + '분' : '');
+const runMin = () => RUN.cur ? (Date.now() - RUN.cur.at) / 60000 : 0;
+const runVoid = () => !!RUN.cur && runMin() > RUN.lim[RUN.cur.k] + RUN_OVER;
+const runAm = k => AM.find(a => a.nov === k);
+const runIs = t => !!(RUN.cur && t && runAm(RUN.cur.k).re.test(String(t.text || '')));
+const runTask = k => { const { T } = amTasks(), a = runAm(k); return T ? T.find(x => x && x.rep && !x.done && !x.echo && a.re.test(String(x.text || ''))) : null; };
+function runSet(cur){ RUN.cur = cur; RUN.at = Math.max(Date.now(), RUN.at + 1); RUN.dirty = true; runSave(); drawRun(); runSync(true); }
+function runStart(am, w){
+  const t = runTask(am.nov);
+  runSet({ k: am.nov, rid: t ? String(t.id) : '', tid: w ? w.id : '', code: w ? w.code : '', n: w ? w.name : '', at: Date.now(), dev: HARU_DEV }); novLed(true);
+}
+function runEnd(){
+  const c = RUN.cur; if (!c) return;
+  const bad = runVoid(), end = Date.now(), used = Math.max(1, Math.round((end - c.at) / 60000)), t = runTask(c.k);
+  runSc('알람끝');
+  if (!bad && c.tid){ LOUT.push({ id: 'rt' + (+c.at).toString(36), tid: c.tid, n: c.n, rt: RUN_LAB[c.k], min: RUN.lim[c.k], at: +c.at, end, used }); ledSave(); }
+  runSet(null);
+  if (t){ if (!(t.repLast === keyOf(new Date()))) amCheck(t, true); } else if (c.rid) amSend('done', c.rid, null);
+  drawNov(); novLed(true);
+  toast(bad ? `「${RUN_LAB[c.k]}」 끝 · 시간은 무효라 더하지 않았습니다.` : c.tid ? `「${RUN_LAB[c.k]}」 끝 · ${c.n} ${durKo(used)}` : `「${RUN_LAB[c.k]}」 끝 · 고른 작품이 없어 시간은 더하지 않았습니다.`);
+}
+function drawRun(){
+  const el = $('#novRun'), c = RUN.cur, ask = LOUT.find(x => x.ov && !x.ans); let h = '';
+  if (c && runVoid() && keyOf(new Date(c.at)) !== keyOf(new Date())){ runSet(null); return; }   // 어제 잊은 것은 치운다
+  if (c){
+    const m = Math.floor(runMin()), lim = RUN.lim[c.k], nm = `<b>${RUN_LAB[c.k]}</b>${c.n ? ' · ' + esc(c.n) : ''}`;
+    h = runVoid() ? `<p>${nm}<small>${lim + RUN_OVER}분을 넘겨 시간이 무효가 되었습니다. 장부에 더하지 않습니다.</small></p><button type="button" data-run="end" title="루틴만 끝낸 것으로 체크합니다">끝</button><button type="button" class="lt" data-run="drop" title="체크하지 않고 치웁니다">지우기</button>`
+      : `<p>${nm} · ${m}분째<small>${m >= lim ? `${lim}분이 지났습니다. ${lim + RUN_OVER}분을 넘기면 시간이 무효가 됩니다.` : `${hm(c.at)}에 시작 · ${lim}분`}</small></p><button type="button" data-run="end" title="루틴을 체크하고 쓴 시간을 장부에 더합니다">끝</button><button type="button" class="lt" data-run="cancel" title="시간도 체크도 남기지 않습니다">취소</button>`;
+  }
+  if (ask) h += `<p>${esc(ask.rt)} ${durKo(ask.used)} 가운데 ${durKo(ask.ov)}이 티켓으로 잰 시간과 겹칩니다.</p><button type="button" data-run="cut" data-v="${esc(ask.id)}">겹친 시간 빼기</button><button type="button" class="lt" data-run="all" data-v="${esc(ask.id)}">모두 더하기</button>`;
+  if (el._h !== h){ const f = el.contains(document.activeElement) ? document.activeElement.dataset.run : ''; el.innerHTML = el._h = h; if (f){ const b = el.querySelector(`[data-run="${f}"]`); if (b) b.focus({ preventScroll:true }); } }
+}
+$('#novRun').addEventListener('click', e => {
+  const b = e.target.closest('[data-run]'); if (!b) return; const a = b.dataset.run;
+  if (a === 'end') runEnd();
+  else if (a === 'cancel'){ runSc('알람끝'); runSet(null); toast('취소했습니다. 시간도 체크도 남기지 않았습니다.'); }
+  else if (a === 'drop') runSet(null);
+  else { const x = LOUT.find(y => y.id === b.dataset.v); if (x){ x.ans = a; ledSave(); drawRun(); novLed(true); } }
+});
+async function runSync(force){
+  if (!(K.mr && K.mr.url && K.mr.key)) return;
+  if (runBusy){ if (force) setTimeout(() => runSync(true), 900); return; }
+  if (!force && Date.now() - runAt < 10000) return;
+  runBusy = true; runAt = Date.now();
+  try{
+    const h = { apikey: K.mr.key, Authorization:'Bearer ' + K.mr.key };
+    const r = await fetch(K.mr.url + '/rest/v1/madang?select=data&id=eq.' + RUN_ROW, { headers: h, cache:'no-store' }); if (!r.ok) return;
+    const j = await r.json(), d = (j && j[0] && j[0].data) || null;
+    if (d && (+d.at || 0) > RUN.at){ RUN.cur = d.cur && d.cur.at && RUN_LAB[d.cur.k] ? d.cur : null; RUN.at = +d.at; }
+    if (d && d.lim && (+d.limAt || 0) > RUN.limAt){ RUN.lim = { pen: +d.lim.pen || 54, gungri: +d.lim.gungri || 69 }; RUN.limAt = +d.limAt; }
+    if (d ? RUN.at > (+d.at || 0) || RUN.limAt > (+d.limAt || 0) : RUN.dirty){
+      const at = RUN.at, la = RUN.limAt, p = await fetch(K.mr.url + '/rest/v1/madang', { method:'POST', headers:{ ...h, 'Content-Type':'application/json', Prefer:'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({ id: RUN_ROW, data: { v:1, cur: RUN.cur, at, lim: RUN.lim, limAt: la }, device:'madang', updated_at: new Date().toISOString() }) });
+      if (p.ok && RUN.at === at && RUN.limAt === la) RUN.dirty = false;
+    } else RUN.dirty = false;
+    runSave();
+  }catch(e){ /* 끊겼으면 이 기기의 것으로 — 다음에 맞춘다 */ }
+  finally{ runBusy = false; drawRun(); }
+}
+/* 티켓의 장부 이름(티켓의 baseKey · codeTag · ledKey와 같은 법) */
+const ledBase = t => { const n = oneLine(t.text); return t.kind === 'rev' ? (/개정/.test(n) ? n : n + ' 개정판') : oneLine(t.ref && oneLine(t.ref.name) ? t.ref.name : n); };
+function ledKeyOf(t, D){
+  const base = ledBase(t), c = jakNorm(jakCode(t.url)), code = c && (t.kind === 'rev' ? 'rev:' : '') + c, W = D.W || {}; if (!code) return base;
+  if (W[base] && W[base].code === code) return base;
+  const led = Object.keys(W).find(k => W[k] && W[k].code === code);
+  if (!led || led === base || Object.values(D.T || {}).some(x => x && !x.del && x.work === base) || Object.values((W[base] || {}).pay || {}).some(p => p && !p.del && p.amt > 0)) return base;
+  return (amTasks().T || []).some(x => x && !x.done && !x.echo && !x.gam && oneLine(x.text) && String(x.id) !== String(t.id) && ledBase(x) === led) ? base : led;
+}
+const ledTask = id => (amTasks().T || []).find(x => x && String(x.id) === String(id));
+function ledTime(w){
+  const D = LED || lsJson('ticket.v1'), t = ledTask(w.id); if (!D || !D.T || !t) return null;
+  const k = ledKeyOf(t, D), d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7);   // 이번 주 = 월요일부터
+  const a = Object.values(D.T).filter(x => x && !x.del && x.work === k).concat(LOUT.filter(x => x.tid === w.id && !D.T[x.id]));
+  const sum = L => L.reduce((s, x) => s + (+x.used || 0), 0); return { all: sum(a), wk: sum(a.filter(x => +x.at >= +d)) };
+}
+function ledOver(x, key, T){   // 그 시간에 같은 장부로 끊은 표와 겹친 분
+  return Math.min(x.used, Object.values(T).reduce((s, y) => s + (y && !y.del && !y.manual && y.work === key ? Math.max(0, Math.min(+y.used || 0, Math.round((Math.min(x.end, +y.end || 0) - Math.max(x.at, +y.at || 0)) / 60000))) : 0), 0));
+}
+async function novLed(force){
+  if (!(K.mr && K.mr.url && K.mr.key)) return;
+  if (ledBusy){ if (force) setTimeout(() => novLed(true), 1200); return; }
+  if (!force && Date.now() - ledAt < (LOUT.length ? 20000 : 110000)) return;
+  ledBusy = true; ledAt = Date.now(); let again = false;
+  try{
+    const h = { apikey: K.mr.key, Authorization:'Bearer ' + K.mr.key };
+    const r = await fetch(K.mr.url + '/rest/v1/ticket?select=data&id=eq.main', { headers: h, cache:'no-store' }); if (!r.ok) throw 0;
+    const j = await r.json(), d = j && j[0] && j[0].data; if (!d || !d.T) throw 0;
+    LED = d; LOUT = LOUT.filter(x => !d.T[x.id]);   // 장부에 들어 있는 것을 보고 나서 뺀다
+    const loc = (lsJson('ticket.v1') || {}).T || {}, T = { ...d.T }, W = { ...(d.W || {}) }; let n = 0;
+    LOUT = LOUT.filter(x => {
+      const t = ledTask(x.tid); if (!t && !amTasks().T) return true;
+      const key = t ? ledKeyOf(t, d) : oneLine(x.n).replace(/\s*\(개정\)$/, ' 개정판'), kind = (t ? t.kind === 'rev' : /개정/.test(x.n)) ? 'rev' : 'write';
+      if (!x.ans){ const ov = ledOver(x, key, { ...loc, ...d.T }); if (ov > 0){ x.ov = ov; return true; } }
+      const used = x.ans === 'cut' ? x.used - x.ov : x.used; if (used < 1) return false;
+      T[x.id] = { id: x.id, work: key, src: t ? ledBase(t) : key, kind, tid: x.tid, stage: String((W[key] || {}).genre || ''), min: x.min, at: x.at, end: x.end, used, valid: true, manual: true, rt: x.rt, dev: HARU_DEV, fat: Date.now() };
+      if (kind === 'rev' && !W[key]) W[key] = { kind:'rev', at: Date.now() };
+      n++; return true;
+    });
+    ledErr = '';
+    if (n){
+      const p = await fetch(K.mr.url + '/rest/v1/ticket', { method:'POST', headers:{ ...h, 'Content-Type':'application/json', Prefer:'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({ id:'main', data: { ...d, T, W }, device: HARU_DEV, updated_at: new Date().toISOString() }) });
+      if (!p.ok) throw 0; LED = { ...d, T, W }; again = true;
+    }
+  }catch(e){ ledErr = LOUT.length ? '쓴 시간을 장부에 아직 더하지 못했습니다. 이어지면 더합니다.' : ''; }
+  finally{ ledBusy = false; ledSave(); drawRun(); drawNov(); if (again) setTimeout(() => novLed(true), 4000); }
+}
+function limForm(){ $('#limPen').value = RUN.lim.pen; $('#limGungri').value = RUN.lim.gungri; }
+['limPen', 'limGungri'].forEach(id => $('#' + id).addEventListener('change', () => {
+  const a = Math.round(+$('#limPen').value), b = Math.round(+$('#limGungri').value);
+  if (!(a >= 5 && a <= 300 && b >= 5 && b <= 300)){ toast('5분에서 300분 사이로 적어 주세요.'); limForm(); return; }
+  RUN.lim = { pen: a, gungri: b }; RUN.limAt = Date.now(); RUN.dirty = true; runSave(); drawRun(); runSync(true); toast(`타이핑 ${a}분 · 궁리 ${b}분`);
+}));
+setInterval(() => { if (document.visibilityState === 'visible' && (RUN.cur || LOUT.length)) drawRun(); }, 5000);
+window.addEventListener('storage', e => { if (e.key === RUN_KEY){ RUN = runRead(); drawRun(); if (RUN.dirty) runSync(true); } });
 let novAt = 0;
 async function novSync(force){
   if (novBusy){ if (force) setTimeout(() => novSync(true), 1200); return; }
@@ -2170,13 +2326,13 @@ $('#brf').addEventListener('click', e => {
   if (rp){ briefRepAdd(rp.dataset.brrep); return; }
   if (e.target.closest('[data-brall]')){ briefAdd((BRIEF.steps || []).map((x, i) => i)); return; }
 });
-function refresh(){ briefSync(); pullMan(); drawFlow(); drawDay(); drawCounts(); drawAm(); drawSai(); drawNov(); novSync(); drawWarn(); pullCalView(); memoSync(); pullBang(); saiSync(); amFlush(); }
+function refresh(){ briefSync(); pullMan(); drawFlow(); drawDay(); drawCounts(); drawAm(); drawSai(); drawNov(); drawRun(); novSync(); runSync(); novLed(); drawWarn(); pullCalView(); memoSync(); pullBang(); saiSync(); amFlush(); }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
 window.addEventListener('focus', refresh);
 window.addEventListener('storage', e => { if (['dari-v1', 'dari.in'].includes(e.key)) drawFlow(); });
 window.addEventListener('focus', drawFlow);
 window.addEventListener('storage', e => { if (!e.key || e.key === 'bangjeom.state' || e.key === 'sai.v1' || e.key === KKEY) { if (!e.key || e.key === 'bangjeom.state') jakLocal(); if (e.key === KKEY){ K = Object.assign(blankKeys(), lsJson(KKEY) || {}); CALV.at = 0; } refresh(); } else if (e.key === 'sijak.cal') drawCal(); else if (e.key === MEMO_KEY){ M = Object.assign({ v:1, notes:{}, off:{} }, lsJson(MEMO_KEY) || {}); if (!memoTyping()) drawMemo(); } });
-setInterval(() => { if (document.visibilityState === 'visible'){ briefSync(); drawFlow(); drawDay(); pullCalView(); memoSync(); pullBang(); saiSync(); novSync(); amFlush(); } }, 60000);
+setInterval(() => { if (document.visibilityState === 'visible'){ briefSync(); drawFlow(); drawDay(); pullCalView(); memoSync(); pullBang(); saiSync(); novSync(); runSync(); novLed(); amFlush(); } }, 60000);
 
 if (gather()) setTimeout(() => toast('이 브라우저에 있던 연결을 열쇠 꾸러미에 모았습니다'), 400);
 drawMemo();
