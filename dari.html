@@ -189,6 +189,11 @@ h2:first-child{margin-top:0}
 #toast{position:fixed;left:50%;bottom:2rem;transform:translateX(-50%);background:var(--meok);color:var(--jongi);padding:.5rem 1.1rem;border-radius:2px;font-size:.85rem;opacity:0;pointer-events:none;transition:opacity .2s;z-index:90;max-width:90vw;text-align:center}
 #toast.on{opacity:1}
 .ms .st.when{color:#b9b1a4}
+/* 작품을 위로(12월 16일) */
+.tops{display:flex;flex-wrap:wrap;gap:.35rem 1.1rem;margin:0 0 1.2rem}
+.tops button{background:none;border:0;padding:.2rem 0;font:inherit;font-size:.85rem;color:var(--meok-3);white-space:nowrap;border-bottom:2px solid transparent;cursor:pointer}
+.tops button:hover{color:var(--inju)}
+.tops button[aria-pressed="true"]{color:var(--meok);font-weight:700;border-bottom-color:var(--inju)}
 .lead{font-size:.8rem;color:var(--meok-3);line-height:1.8;margin:0 0 1.2rem}
 nav button .n{color:var(--inju);margin-left:.25rem;font-variant-numeric:tabular-nums}
 </style>
@@ -302,6 +307,7 @@ function fresh(){
            fontFile:"",        /* 넣은 글꼴 파일 이름 — 파일 자체는 IndexedDB "dari-fonts" */
            fontAt:0,
            scvMap:[], scvDef:"",   /* 12월 15일 — 작품마다의 스크리브너 글감 폴더 [{name, url}] · 그 밖의 글감이 가는 폴더. 이 브라우저에만 */
+           top:[],   /* 12월 16일 — 인박스 맨 위로 올린 작품의 이름들(wkKey, 꼬리표 없는 글감은 ""). 비면 모두. 이 브라우저에만 */
            copyFont:false };   /* 처음 열 때 4baek이 '직접 입력' 글꼴을 쓰고 있었다 — 그 파일을 한 번 베껴 온다 */
 }
 function load(){
@@ -321,6 +327,7 @@ function load(){
   if(!Array.isArray(d.items)) d.items = [];
   d.items = d.items.filter(function(m){ return m && m.id && !(m.sentAt && !(m.out && !m.mb) && Date.now() - m.sentAt > KEEP_SENT); });
   d.items.forEach(function(m){ if(!m.u){ m.u = m.editedAt || m.baseAt || m.at || Date.now(); m._d = 1; } });   /* 맞추기 전의 글감 — 올릴 것으로 친다 */
+  if(!Array.isArray(d.top)) d.top = [];
   if(!d.gone || typeof d.gone !== "object" || Array.isArray(d.gone)) d.gone = {};
   d.step = 400;
   return d;
@@ -1171,11 +1178,31 @@ function tpOnStack(){ if(tpOn()){ tpPad(); tpRenderPrev(); tpRenderBtns(); tpRen
 /* ===================== 인박스 — 400자로 키우려고 기다리는 글감 ===================== */
 function el(tag, cls, text){ var e = document.createElement(tag); if(cls) e.className = cls; if(text != null) e.textContent = text; return e; }
 function dayText(at){ var d = new Date(at); return (d.getFullYear() !== new Date().getFullYear() ? d.getFullYear() + "." : "") + (d.getMonth()+1) + "." + d.getDate(); }
+/* 작품을 위로(2026년 12월 16일, 작가가 정함) — 감추지 않고, 고른 작품의 글감(붙일 것 · 키울 것)을 맨 위에, 나머지는 「다른 글감」으로 아래에.
+   고른 것은 S.top. 스크리브너의 글감 창이 #작품=<이름|다른 이름>으로 열면 그 작품이 올라온다(빈 이름 = 꼬리표 없는 글감). 이름은 빈칸을 빼고 견준다 */
+function topKey(m){ return wkKey(m && m.work && m.work.name).normalize("NFC"); }
+function topOn(m){ return S.top.indexOf(topKey(m)) > -1; }
+function setTop(ks){ S.top = ks; store(); renderList(); }
+function topBar(all){
+  var seen = {}, ns = [], none = false;
+  all.forEach(function(m){ var k = topKey(m); if(!k){ none = true; return; } if(!seen[k]){ seen[k] = 1; ns.push([k, m.work.name]); } });
+  if(!ns.length) return null;
+  ns.sort(function(a, b){ return a[1].localeCompare(b[1], "ko"); });
+  if(none) ns.push(["", "작품 없음"]);
+  var bar = el("div", "tops"), any = ns.some(function(n){ return S.top.indexOf(n[0]) > -1; });
+  bar.setAttribute("role", "group"); bar.setAttribute("aria-label", "맨 위로 올릴 작품");
+  [[null, "모두"]].concat(ns).forEach(function(n){
+    var b = el("button", "", n[1]), on = n[0] === null ? !any : S.top.indexOf(n[0]) > -1; b.type = "button"; b.setAttribute("aria-pressed", String(on));
+    b.onclick = function(){ setTop(n[0] === null ? [] : [n[0]]); }; bar.appendChild(b);
+  });
+  return bar;
+}
 function renderList(){
   var w = $("#listWrap"); w.innerHTML = "";
   var xs = live().sort(function(a, b){ return (b.at || 0) - (a.at || 0); });
   w.appendChild(el("h2", "", "인박스" + (xs.length ? " · " + xs.length : "")));
   w.appendChild(el("p", "lead", "400자로 키우려고 기다리는 글감입니다. 누르면 400자 화면이 열립니다. 왼쪽의 글감을 보며 오른쪽에 쓰고, " + fmt(GOAL) + "자를 넘겨 '글감통으로'를 누르면 글감통(writerKYS)의 카드가 됩니다. 타이핑의 작품에서 온 글감은 '인박스로'를 눌러 그 작품의 인박스로 보냅니다. 조사는 400자 화면의 「출처」 칸에 붙입니다."));
+  var sv = mqHere() ? scvWaiting() : [], tb0 = topBar(sv.concat(xs)); if(tb0) w.appendChild(tb0);
   var wo = waitingOut();
   if(wo.length){
     var wb = el("div", "waitout");
@@ -1189,10 +1216,10 @@ function renderList(){
     });
     w.appendChild(wb);
   }
-  var sv = mqHere() ? scvWaiting() : [];
-  if(sv.length){
+  function paste(sv, quiet){
+    if(!sv.length) return;
     var vb = el("div", "waitout");
-    vb.appendChild(el("p", "lead", "스크리브너에 붙일 것 " + sv.length + "개 — 「복사하고 열기」를 누르면 글이 복사되고 스크리브너에서 그 작품의 글감 폴더가 열립니다. 새 텍스트에 붙였으면 「붙였음」."));
+    if(!quiet) vb.appendChild(el("p", "lead", "스크리브너에 붙일 것 " + sv.length + "개 — 「복사하고 열기」를 누르면 글이 복사되고 스크리브너에서 그 작품의 글감 폴더가 열립니다. 새 텍스트에 붙였으면 「붙였음」."));
     sv.forEach(function(m){
       var r = el("div", "ms"), o = el("span", "open", firstLine(m.scv.t) || "(제목 없음)");
       var stx = el("span", "st", (m.work && m.work.name ? m.work.name + " · " : "") + dayText(m.scv.at || m.sentAt));
@@ -1204,8 +1231,19 @@ function renderList(){
     });
     w.appendChild(vb);
   }
+  var hi = S.top.length ? xs.filter(topOn) : [], hv = S.top.length ? sv.filter(topOn) : [];
+  if(hi.length + hv.length){
+    var nm0 = []; hv.concat(hi).forEach(function(m){ var t = (m.work && m.work.name) || "작품 없음"; if(nm0.indexOf(t) < 0) nm0.push(t); });
+    w.appendChild(el("h2", "", nm0.join(" · ") + " · " + (hi.length + hv.length)));
+    paste(hv); hi.forEach(row);
+    var lo = xs.filter(function(m){ return !topOn(m); }), lv = sv.filter(function(m){ return !topOn(m); });
+    if(lo.length + lv.length){ w.appendChild(el("h2", "", "다른 글감 · " + (lo.length + lv.length))); paste(lv, hv.length > 0); lo.forEach(row); }
+    return;
+  }
+  paste(sv);
   if(!xs.length){ var b = el("div", "blank"); b.innerHTML = "기다리는 글감이 없습니다.<br>방점에서 글감의 제목을 누르거나 타이핑에서 '새 글감'을 누르면 여기로 들어옵니다."; w.appendChild(b); return; }
-  xs.forEach(function(m){
+  xs.forEach(row);
+  function row(m){
     var r = el("div", "ms" + (S.cur === m.id ? " cur" : ""));
     var o = el("button", "open", firstLine(m.base || m.seed) || "(빈 글감)"); o.type = "button"; o.title = "400자 화면에서 엽니다";
     o.onclick = function(){ tpOpen(m.id); };
@@ -1231,7 +1269,7 @@ function renderList(){
     if(!r.firstChild){ r.appendChild(o); r.appendChild(st); r.appendChild(el("span", "st when", dayText(m.at || m.baseAt || Date.now()))); }
     r.appendChild(del);
     w.appendChild(r);
-  });
+  }
 }
 
 /* ===================== 설정 — 좌우 창의 글자 크기·줄 간격, 글꼴 ===================== */
@@ -1662,8 +1700,15 @@ setInterval(function(){ if(!document.hidden){ pullHaru(false); pullMemo(false); 
 /* ---------- 주소로 글감 열기(2026년 12월 10일, 작가가 정함) — 노트의 「다리 시작」이 dari.html#글감=<글감 id>로 연다 ----------
    그 글감을 400자 화면에 연다. 이 기기에 아직 없으면 한 번 맞춘 뒤에 다시 찾는다. 이미 보낸 글감이면 알리고 인박스를 보인다 */
 function hashId(){ var m = null; try{ m = /(?:^|&)글감=([^&]+)/.exec(decodeURIComponent(String(location.hash || "").replace(/^#/, ""))); }catch(e){} return m ? m[1] : ""; }
+/* #작품=이름 또는 #작품=이름|다른 이름 — 그 작품을 인박스 맨 위로(글감 창이 연다, 12월 16일) */
+function hashTop(){ var m = null; try{ m = /(?:^|&)작품=([^&]*)/.exec(decodeURIComponent(String(location.hash || "").replace(/^#/, "")).normalize("NFC")); }catch(e){} return m ? m[1].split("|").map(function(n){ return wkKey(n).normalize("NFC"); }) : null; }
+function takeTop(){
+  var ks = hashTop(); if(!ks) return false;
+  try{ history.replaceState(null, "", location.pathname + location.search); }catch(e){}
+  drainIn(); S.top = ks; store(); showView("list"); renderList(); return true;
+}
 async function takeHash(){
-  var id = hashId(); if(!id) return false;
+  var id = hashId(); if(!id) return takeTop();
   try{ history.replaceState(null, "", location.pathname + location.search); }catch(e){}
   drainIn();
   var m = itemById(id);
@@ -1681,7 +1726,7 @@ if(S.cur && !cur()) S.cur = null;
 winMine(); applyLook();
 var came = drainIn();
 renderHead();
-if(hashId()){ takeHash(); came = 0; }
+if(hashId() || hashTop()){ takeHash(); came = 0; }
 else showView(came || !cur() ? "list" : "tp");
 if(came) toast("글감 " + came + "개가 인박스에 들어왔습니다", 2600);
 if(sess) syncAll(true);
