@@ -665,12 +665,46 @@ function toDari(rid,quiet){
   if(x.dariAt&&!quiet&&!confirm('이 '+(src.kind==='quote'?'모델 문장은':'아이디어는')+' '+mdLabel(String(x.dariAt).slice(0,10))+'에 다리로 보냈습니다.\n다리에 그 글감이 남아 있으면 다시 들어가지 않습니다. 그래도 보낼까요?')) return false;
   let arr=[]; try{ arr=JSON.parse(localStorage.getItem('dari.in'))||[]; }catch(e){} if(!Array.isArray(arr)) arr=[];
   arr=arr.filter(y=>y&&y.id!=='sg'+x.id);
-  arr.push({id:'sg'+x.id,text:src.text,origin:'seoga',created_at:Date.now(),src});
+  const wb=book(x.bookId), wk=src.kind!=='quote'&&wb&&wb.wk&&wb.wk.id?{id:wb.wk.id,name:wb.wk.name||''}:null;   /* 어느 작품의 자료(12월 16일) */
+  arr.push({id:'sg'+x.id,text:src.text,origin:'seoga',created_at:Date.now(),src,...(wk?{work:wk}:{})});
   try{ localStorage.setItem('dari.in',JSON.stringify(arr)); }catch(e){ toast('다리로 보내지 못했습니다'); return false; }
   x.dariAt=new Date().toISOString(); x.updated=x.dariAt; saveR();
   if(!quiet){ toast('다리로 보냈습니다 · 400자로 키워 글감통으로 넣습니다'); render(); }
   return true;
 }
+/* ---------- 어느 작품의 자료 (2026년 12월 16일, 작가가 정함) ----------
+   책마다 한 번 골라 두면(b.wk {id,name}) 그 책에서 다리로 보내는 아이디어에 작품 꼬리표(work)가 붙는다 — 글감 창에 뜨고 맥의 다리에서 「스크리브너로」 끝낸다. 모델 문장에는 붙이지 않는다(작품이 아니라 본보기).
+   작품 목록은 snap과 같다: 다시 프로젝트 botaegi_kv의 scriv(스크리브너 프로젝트 이름) + works(타이핑의 끝나지 않은 초고). 다시의 주소는 이 브라우저에 이미 있는 것(마당 열쇠 → 타이핑 → 시작)을 읽는다.
+   받은 목록은 미래의 seoga_meta 'works' 줄({works,updated})에 올려 쪽 적기(seoga-phone.html)가 읽게 한다 — 폰에 다시의 열쇠를 또 넣지 않으려고 */
+const WKKEY='seoga.works';
+let WKS=(()=>{ try{ const v=JSON.parse(localStorage.getItem(WKKEY)); return Array.isArray(v)?v:[]; }catch(e){ return []; } })();
+function setWks(v){ if(!Array.isArray(v)) return false; v=v.filter(w=>w&&w.id&&w.name).map(w=>({id:String(w.id),name:String(w.name)})); if(JSON.stringify(v)===JSON.stringify(WKS)) return false; WKS=v; try{ localStorage.setItem(WKKEY,JSON.stringify(v)); }catch(e){} return true; }
+function wkConf(){ const g=k=>{ try{ return JSON.parse(localStorage.getItem(k))||{}; }catch(e){ return {}; } }, k=g('madang.keys').bt||{}, t=g('taiping-v1'), c=g('sijak.cfg').bt||{};
+  const url=String(k.url||t.sbUrl||c.url||'').trim().replace(/\/+$/,''), key=k.key||t.sbKey||c.key||''; return url&&key?{url,key}:null; }
+let wkAt=0, wkSrv='';   /* wkSrv — 수파베이스에 올라가 있는 목록. 다를 때만 올린다 */
+async function pullWks(){
+  const c=wkConf(); if(!c||!SB||Date.now()-wkAt<600000) return; wkAt=Date.now();
+  try{
+    const r=await fetch(c.url+'/rest/v1/botaegi_kv?select=id,data&id=in.(works,scriv)',{headers:{apikey:c.key,Authorization:'Bearer '+c.key},cache:'no-store'}); if(!r.ok){ wkAt=0; return; }
+    const rows=await r.json(), row=id=>(rows.find(x=>x&&x.id===id)||{}).data, d=row('works'), sc=row('scriv'); if(!Array.isArray(d)&&!sc) return;
+    const nm=v=>String(v||'').replace(/\s+/g,' ').trim(), k=v=>nm(v).replace(/ /g,'').toLowerCase();
+    const tp=(Array.isArray(d)?d:[]).filter(w=>w&&w.id&&nm(w.title)&&w.kind==='본고'&&!w.done).map(w=>({id:String(w.id),name:nm(w.title)})), seen=new Set(tp.map(w=>k(w.name)));
+    const list=Object.keys((sc&&sc.projs)||{}).filter(n=>nm(n)&&n!=='writerKYS'&&!seen.has(k(n))).sort().map(n=>({id:'scv:'+n,name:nm(n)})).concat(tp);
+    const ch=setWks(list); if(!ch&&wkSrv===JSON.stringify(WKS)) return;
+    const at=new Date().toISOString(); const {error}=await SB.from('seoga_meta').upsert([{id:'works',data:{works:WKS,updated:at},updated_at:at}]);
+    if(error) wkAt=0; else wkSrv=JSON.stringify(WKS);
+    if(!ch) return;
+    const ae=document.activeElement; if(!(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))&&!cmp&&!editId&&!pageFor&&!leaveAsk) render();
+  }catch(e){ wkAt=0; }
+}
+function wkSel(b){
+  const w=b.wk&&b.wk.id?b.wk:null, l=WKS.slice(); if(w&&!l.some(x=>x.id===w.id)) l.push(w); if(!l.length) return '';
+  return `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0 0"><label for="wk-${b.id}" style="font-size:13px;white-space:nowrap">어느 작품의 자료</label>
+    <select id="wk-${b.id}" onclick="event.stopPropagation()" onchange="setWk('${b.id}',this.value)" style="font:inherit;font-size:14px;max-width:100%;padding:5px 8px" title="골라 두면 이 책에서 다리로 보내는 아이디어에 작품 꼬리표가 붙습니다"><option value="">작품 없음</option>${l.map(x=>`<option value="${esc(x.id)}"${w&&w.id===x.id?' selected':''}>${esc(x.name)}</option>`).join('')}</select></div>`;
+}
+function setWk(id,v){ const b=book(id); if(!b) return; const w=WKS.find(x=>x.id===v)||(b.wk&&b.wk.id===v?b.wk:null);
+  if(w) b.wk={id:w.id,name:w.name}; else delete b.wk;
+  touch(b); save(); toast(w?'이제 이 책의 아이디어에 「'+w.name+'」 꼬리표가 붙습니다':'작품 꼬리표를 뗐습니다'); }
 function dariBtn(x){ return `<button class="linkish" onclick="event.stopPropagation();toDari('${x.id}')" title="글감이 될 만하면 다리로 보냅니다. 다리에서 400자 이상으로 키우고 필요하면 「출처」 칸에서 조사한 뒤 글감통으로 넣습니다">${x.dariAt?'다리로 · 보냄':'다리로'}</button>`; }
 function isQuote(x){ return !!x.quote&&(x.kind==='mark'||x.kind==='scan'); }
 function drawPool(){ return R.reads.filter(x=>((x.kind==='mark'&&x.bookId===JAR)||isQuote(x))&&!x.gone&&(x.text||'').trim()); }
@@ -1238,7 +1272,7 @@ function detailHTML(b){
       <button class="warn" onclick="startHold('${b.id}')">${borrowedNow(b)?'보류 · 반납':'보류'}</button>
       ${linesBtn(b)}${marksBtn(b)}${markAddBtn(b)}
       <button class="warn" onclick="del('${b.id}')">${isRemovable(b)?'목록에서 지우기':'지우기'}</button>
-    </div>${libBlock(b)}${linesBlock(b)}${marksBlock(b)}${markAddBlock(b)}</div>`;
+    </div>${wkSel(b)}${libBlock(b)}${linesBlock(b)}${marksBlock(b)}${markAddBlock(b)}</div>`;
 }
 function toggle(id){ openId=openId===id?null:id; if(view==='list') refreshList(); else render(); }
 function reRank(id){ removeFromOrder(id); if(!startCompare(id)){ const o=book(id); if(o&&o.nr){ delete o.nr; touch(o); } save(); toast(o&&o.category==='next'?'읽을 책 순위의 첫 책이 되었습니다':'견줄 상대가 아직 없습니다'); render(); } }
@@ -1855,6 +1889,7 @@ function readPanel(b,reading){
         <span class="twobtn">${readQuote?'':`<button class="linkish" onclick="readAddMark('${b.id}',true)" title="책에 적고, 같은 글을 다리로도 보냅니다. 아이디어는 다리에서 400자로 키워 정리 → 메모함(아이디어)으로, 모델 문장은 다리의 「모델로 저장」으로 바로 메모함(모델)으로 갑니다">적고 다리로</button>`}
         <button class="ghost" style="padding:7px 16px" onclick="readAddMark('${b.id}')"${readQuote?' title="서가에 적고 다리로도 보냅니다 · 다리에서 「모델로 저장」을 누르면 메모함의 모델로 갑니다"':''}>적기</button></span></div>
       <div class="markscan"><button class="toggle${readScanWanted(b)?' on':''}" onclick="toggleReadScan('${b.id}')"><span class="box"></span>이 쪽을 스캔한다${borrowedNow(b)?' · 빌린 책':''}</button>${vflatBtn()}</div></div>
+    ${wkSel(b)}
     ${reading?`<div class="acts"><button onclick="finishRead('${b.id}')">완독</button><button onclick="quitRead('${b.id}')">그만 읽기</button></div>`
       :`<div class="acts"><button onclick="toBang('${b.id}')" title="방점에 이 책을 건 읽기 일을 만듭니다 · 대출증에 뜹니다 · 한 쪽이라도 적으면 읽는 중이 됩니다">방점으로${b.bjAt?' · '+esc(mdLabel(b.bjAt))+' 보냄':''}</button>${b.reread?`<button onclick="stopReread('${b.id}')">다시 읽기 그만</button>`:''}${b.location?`<span class="m" style="margin-left:8px">자리 ${esc(b.location)}</span>`:''}</div>`}
   </li>`;
@@ -2091,7 +2126,7 @@ async function syncAll(loud){
     afterApply(c1||c2||c3);
     if(applyScanLinks()) render();   /* 돌아온 스캔 주소 — 기록이 이제 왔으면 붙인다 */
     await pushDirty(true);
-    syncErr=''; setSync('on');
+    syncErr=''; setSync('on'); pullWks();
     if(loud) toast('맞췄습니다');
   }catch(e){
     ok=false;
@@ -2128,6 +2163,7 @@ function applyRows(kind,rows,bulk){
     } else if(id==='active'){
       if(up>(MARK.active||'')) MARK.active=up;
       if(up>(R.activeUpdated||'')){ R.active=d.active||null; R.activeUpdated=up; activeSig=JSON.stringify(R.active); changed=true; }
+    } else if(id==='works'){ wkSrv=JSON.stringify(d.works||[]); if(!wkConf()&&setWks(d.works)) changed=true;   /* 작품 목록 — 다시의 열쇠가 없는 기기는 올라온 것을 쓴다 */
     } else if(id==='settings'){
       if(up>(MARK.min||'')) MARK.min=up;
       if(up>(R.settings.updated||'')){

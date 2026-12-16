@@ -65,7 +65,7 @@ textarea{resize:none;line-height:1.6}
 .linkish{background:none;border:none;color:var(--ink-soft);font-size:14px;text-decoration:underline;text-underline-offset:3px;padding:4px}
 a.linkish{display:inline-block}
 .foot{margin-top:40px;display:flex;gap:14px;flex-wrap:wrap}
-#toast{position:fixed;left:50%;bottom:calc(26px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:10px 18px;border-radius:var(--radius);font-size:14.5px;z-index:80;opacity:0;pointer-events:none;transition:opacity .18s;max-width:90vw;text-align:center}
+#toast{position:fixed;left:50%;bottom:calc(26px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:10px 18px;border-radius:var(--radius);font-size:14.5px;z-index:80;opacity:0;pointer-events:none;transition:opacity .18s;width:max-content;max-width:90vw;text-align:center;word-break:keep-all}
 #toast.on{opacity:1}
 #scanst{margin:0 0 14px;padding:9px 12px;border:1px solid var(--line);border-radius:var(--radius);font-size:13.5px;color:var(--ink-soft);line-height:1.5;word-break:break-all}
 </style>
@@ -116,7 +116,7 @@ async function dariFlush(){
   dbusy=true;
   try{
     const ss=await dToken(); if(!ss) return 'login';
-    const rows=dout.map(x=>({id:D_PRE+x.id,user_id:ss.user,updated_at:x.at,data:{id:x.id,seed:x.text,base:x.text,baseAt:x.at,draft:'',at:x.at,origin:'seoga',src:x.src}}));
+    const rows=dout.map(x=>({id:D_PRE+x.id,user_id:ss.user,updated_at:x.at,data:{id:x.id,seed:x.text,base:x.text,baseAt:x.at,draft:'',at:x.at,origin:'seoga',src:x.src,...(x.work?{work:x.work}:{})}}));
     const r=await fetch(D_URL+'/rest/v1/'+D_TABLE+'?on_conflict=user_id,id',{method:'POST',headers:{apikey:D_KEY,Authorization:'Bearer '+ss.access_token,'Content-Type':'application/json',Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(rows)});
     if(!r.ok) return 'wait';
     const sent=new Set(rows.map(x=>x.id.slice(D_PRE.length))); dout=dout.filter(x=>!sent.has(x.id)); lsSet(DARIKEY,dout);
@@ -167,20 +167,21 @@ async function load(){
     await flush(); await applyScanLinks();
     const [bk,rd,mt]=await Promise.all([getAll('seoga_books?select=id,data'),
       getAll('seoga_reads?select=id,data&data->>kind=in.(page,mark,scan)'),
-      rest('seoga_meta?select=id,data&id=eq.order')]);
+      rest('seoga_meta?select=id,data&id=in.(order,works)')]);
+    const meta=id=>((mt||[]).find(r=>r&&r.id===id)||{}).data||{};
     const books=bk.map(r=>r.data).filter(b=>b&&!b.purged&&!b.jar&&!b.discarded&&!b.held&&!b.binAt);
     const last=new Map();
     rd.forEach(r=>{ const x=r.data; if(!x||x.gone||!(x.kind==='page'||x.kind==='mark'||x.kind==='scan')) return; const t=x.at||''; if(t>(last.get(x.bookId)||'')) last.set(x.bookId,t); });
-    const slim=b=>({id:b.id,title:b.title||'',author:b.author||'',page:b.page||0,total:b.total||0,lent:!!b.borrowed&&!b.returnedAt,last:last.get(b.id)||b.pageAt||'',...(b.reread?{reread:true}:{})});
+    const slim=b=>({id:b.id,title:b.title||'',author:b.author||'',page:b.page||0,total:b.total||0,lent:!!b.borrowed&&!b.returnedAt,last:last.get(b.id)||b.pageAt||'',...(b.reread?{reread:true}:{}),...(b.wk&&b.wk.id?{wk:b.wk}:{})});
     const reading=books.filter(b=>b.page>0).map(slim).sort((a,z)=>z.last.localeCompare(a.last)||a.title.localeCompare(z.title,'ko'));
-    const ord=((mt&&mt[0]&&mt[0].data&&mt[0].data.next)||[]), by=new Map(books.map(b=>[b.id,b]));
+    const ord=(meta('order').next||[]), by=new Map(books.map(b=>[b.id,b]));
     /* 순위에 아직 없는 읽을 책(이 앱에서 막 담은 책)은 맨 아래에 붙인다 — 서가의 reconcile과 같다 */
     const inOrd=new Set(ord), tail=books.filter(b=>b.category==='next'&&!inOrd.has(b.id)).sort((a,z)=>(a.added||'').localeCompare(z.added||''));
     /* 다시 읽기(2026년 12월 4일) — 서가에서 「방점으로」 보낸 베스트 책(reread)은 첫 쪽을 적기 전까지 읽기 대기 맨 위(서가의 rereadBooks와 같다). 대출증에서 눌러도 펼쳐진다 */
     const rr=books.filter(b=>b.reread&&b.category==='best'&&!(b.page>0));
     const wait=rr.concat(ord.map(id=>by.get(id)).concat(tail).filter(b=>b&&b.category==='next'&&!(b.page>0)&&!b.keep&&!b.ref)).map(slim);
     const titles=bk.map(r=>r.data).filter(b=>b&&!b.purged&&!b.jar&&b.title).map(b=>({t:b.title.trim(),s:b.discarded?'폐기함':b.held?'보류':b.category==='best'?'베스트':b.category==='next'?'읽을 책':'미정'}));
-    C={reading,wait,titles,at:new Date().toISOString()}; lsSet(CACHEKEY,C);
+    C={reading,wait,titles,works:Array.isArray(meta('works').works)?meta('works').works:(C.works||[]),at:new Date().toISOString()}; lsSet(CACHEKEY,C);
     setState('on');
   }catch(e){ setState('err'); }
   loading=false;
@@ -195,6 +196,7 @@ async function apply(it){
     await upsert('seoga_books',[{id:it.book.id,data:it.book,updated_at:now}]); return; }
   const got=await rest('seoga_books?select=id,data&id=eq.'+enc(it.bookId));
   const b=got&&got[0]&&got[0].data; if(!b||b.purged) return;          /* 그사이 지워진 책 */
+  if(it.type==='wk'){ const now=new Date().toISOString(); if(it.wk) b.wk=it.wk; else delete b.wk; b.updated=now; await upsert('seoga_books',[{id:b.id,data:b,updated_at:now}]); return; }   /* 어느 작품의 자료 */
   const now=new Date().toISOString(), d=it.date, at=it.at||now, was=b.page||0, to=it.to||0, rows=[];
   const setPage=to>0&&to!==was&&(to>was||!it.text);
   if(setPage){
@@ -274,6 +276,19 @@ function saveAdd(){
   setState('busy'); lastFlush=flush(); lastFlush.then(()=>load(),()=>setState('err'));
 }
 function findB(id){ return C.reading.find(b=>b.id===id)||C.wait.find(b=>b.id===id); }
+/* 어느 작품의 자료(2026년 12월 16일, 작가가 정함) — 책에 골라 두면(b.wk) 이 책에서 다리로 보내는 아이디어에 작품 꼬리표가 붙는다. 서가의 wkSel · setWk와 같다.
+   작품 목록은 맥의 서가가 seoga_meta 'works' 줄에 올려 둔 것이다. 고른 것은 적을 것(out)의 {type:'wk'}로 보낸다 */
+function wkHTML(b){
+  const w=b.wk&&b.wk.id?b.wk:null, l=(C.works||[]).slice(); if(w&&!l.some(x=>x.id===w.id)) l.push(w); if(!l.length) return '';
+  return `<div class="field"><label for="wk">어느 작품의 자료</label><select id="wk" onchange="setWk(this.value)" style="width:100%;font:inherit;font-size:16px;padding:10px;min-height:44px"><option value="">작품 없음</option>${l.map(x=>`<option value="${esc(x.id)}"${w&&w.id===x.id?' selected':''}>${esc(x.name)}</option>`).join('')}</select></div>`;
+}
+function setWk(v){
+  const b=findB(cur); if(!b) return; const w=(C.works||[]).find(x=>x.id===v)||(b.wk&&b.wk.id===v?b.wk:null);
+  if(w) b.wk={id:w.id,name:w.name}; else delete b.wk; lsSet(CACHEKEY,C);
+  out.push({type:'wk',bookId:b.id,wk:b.wk||null}); lsSet(OUTKEY,out);
+  toast(w?'이제 이 책의 아이디어에 「'+w.name+'」 꼬리표가 붙습니다':'작품 꼬리표를 뗐습니다');
+  setState('busy'); lastFlush=flush(); lastFlush.then(()=>load(),()=>setState('err'));
+}
 function scanWanted(b){ return scanOn===null? !!(b&&b.lent) : scanOn; }
 function bookHTML(){
   const b=findB(cur); if(!b){ view='list'; return listHTML(); }
@@ -282,9 +297,10 @@ function bookHTML(){
     <div class="field"><div class="seg"><button class="${quoteOn?'':'on'}" onclick="setQuote(false)">아이디어</button><button class="${quoteOn?'on q':''}" onclick="setQuote(true)">모델 문장</button></div>
       <textarea id="tx" rows="4" placeholder="${quoteOn?'본보기로 삼을 책의 문장':'이 쪽에서 떠오른 생각 · 그냥 밑줄도 여기에 · 비워도 됩니다'}" aria-label="${quoteOn?'모델 문장':'아이디어'}"></textarea>
       <textarea id="cm" rows="2" style="font-size:15px;margin-top:6px" placeholder="${quoteOn?'왜 좋은가 · 짜임, 리듬, 시점, 시간의 흐름… · 비워도 됩니다':'코멘트 · 어디에 쓸지, 무엇과 이어지는지 · 비워도 됩니다'}" aria-label="${quoteOn?'왜 좋은가':'코멘트'}"></textarea></div>
+    ${wkHTML(b)}
     <button class="toggle${scanWanted(b)?' on':''}" onclick="toggleScan()"><span class="box"></span>이 쪽을 스캔한다${b.lent?' · 빌린 책':''}</button>${isIOS()?'<button class="linkish" style="margin-left:6px" onclick="openVflat()">vFlat으로 찍기</button>':''}
-    <div class="rowbtns"><button class="primary" onclick="${quoteOn?'saveQuote()':'save()'}">적기</button>${scanWanted(b)||quoteOn?'':'<button class="linkish" onclick="saveToDari()">적고 다리로</button>'}<button class="linkish" onclick="back()">뒤로</button>${retLink()}</div>
-    <p class="hint">쪽만 적으면 현재 쪽이 바뀌고, 글만 적으면 그 쪽의 아이디어나 모델 문장으로 남습니다. 글과 함께 적은 쪽이 현재 쪽보다 앞이면 현재 쪽은 그대로 둡니다. 모델 문장은 서가의 모델 문장 뽑기에 나옵니다. 모델 문장은 적으면 늘 다리에도 들어가고, 맥의 다리에서 「모델로 저장」을 누르면 메모함의 모델 폴더로 바로 갑니다. 아이디어는 ‘적고 다리로’를 누른 것만 다리에 들어가 맥이나 아이패드의 다리에서 400자로 키웁니다(스캔을 켜면 ‘적고 다리로’는 보이지 않습니다).</p>${dariNote()}`;
+    <div class="rowbtns"><button class="primary" onclick="${quoteOn?'saveQuote()':'save()'}">적기</button>${quoteOn?'':'<button class="linkish" onclick="saveToDari()">적고 다리로</button>'}<button class="linkish" onclick="back()">뒤로</button>${retLink()}</div>
+    <p class="hint">쪽만 적으면 현재 쪽이 바뀌고, 글만 적으면 그 쪽의 아이디어나 모델 문장으로 남습니다. 글과 함께 적은 쪽이 현재 쪽보다 앞이면 현재 쪽은 그대로 둡니다. 모델 문장은 서가의 모델 문장 뽑기에 나옵니다. 모델 문장은 적으면 늘 다리에도 들어가고, 맥의 다리에서 「모델로 저장」을 누르면 메모함의 모델 폴더로 바로 갑니다. 아이디어는 ‘적고 다리로’를 누른 것만 다리에 들어가 맥이나 아이패드의 다리에서 400자로 키웁니다. 「어느 작품의 자료」를 골라 두면 그 작품의 꼬리표가 함께 붙습니다.</p>${dariNote()}`;
 }
 /* 모델 문장은 적으면 늘 다리로(2026년 12월 4일, 작가가 정함). 글이 없으면(쪽만) 그냥 적기. 스캔이 켜져 있으면 saveToDari가 그냥 적기로 넘긴다 */
 function saveQuote(){ if(document.getElementById('tx').value.trim()) saveToDari(); else save(); }
@@ -298,11 +314,11 @@ async function saveToDari(){
   const b=findB(cur); if(!b) return;
   const text=document.getElementById('tx').value.trim();
   if(!text){ toast('다리로 보낼 아이디어나 모델 문장을 적어주세요'); return; }
-  if(scanWanted(b)&&!quoteOn){ save(); return; }   /* 모델 문장은 스캔을 켜도 다리로 — 다리에 넣을 것은 먼저 저장해 두고 돌아오면 올린다 */
+  /* 스캔을 켜도 다리로(모델 문장은 12월 4일부터, 아이디어는 12월 16일부터) — 다리에 넣을 것은 먼저 저장해 두고 돌아오면 올린다 */
   const v=parseInt(document.getElementById('pg').value,10), to=v>0?v:0, quote=quoteOn;
   const n=out.length; save(); if(out.length<=n) return;   /* 적히지 않았으면 보내지 않는다 */
   const it=out[out.length-1]; it.dari=true; lsSet(OUTKEY,out);   /* 서가의 기록에 보낸 때(dariAt)를 남긴다 — apply */
-  dout.push({id:'sg'+it.mid,text,at:Date.now(),src:{kind:quote?'quote':'comment',title:b.title||'',author:b.author||'',page:to,text,cmt:it.cmt||''}}); lsSet(DARIKEY,dout);
+  dout.push({id:'sg'+it.mid,text,at:Date.now(),src:{kind:quote?'quote':'comment',title:b.title||'',author:b.author||'',page:to,text,cmt:it.cmt||''},...(!quote&&b.wk&&b.wk.id?{work:b.wk}:{})}); lsSet(DARIKEY,dout);
   const r=await dariFlush();
   toast(r==='sent'?'적었습니다 · 다리에 넣었습니다':r==='login'?'적었습니다 · 다리에는 로그인 뒤에 올라갑니다':'적었습니다 · 다리에는 이어지면 올라갑니다');
   if(view==='book') keepInputs(()=>{});
@@ -445,6 +461,16 @@ const dariLater=()=>dariFlush().then(r=>{ if(r==='sent'&&view==='book') keepInpu
 dariLater();
 window.addEventListener('online',()=>{ load(); dariLater(); });
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'){ try{ localStorage.removeItem(DRAFTKEY); }catch(e){} load(); dariLater(); } });
+</script>
+<script>
+/* 인터넷 없이 열기(2026년 12월 16일, 작가가 정함) — 다른 앱들과 같은 글: 같은 자리의 sw.js가 이 화면의 저장본을 이 기기에 두었다가 연결이 없을 때 그것으로 연다. 적은 것은 전처럼 두었다가 이어지면 보낸다.
+   홈 화면 앱은 저장소가 따로라, 올린 뒤 인터넷이 있을 때 한 번 열어야 저장본이 생긴다 */
+if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)){
+  navigator.serviceWorker.register('sw.js').then(function(r){
+    try{ var t = +localStorage.getItem('sw.fresh') || 0, w = r.active || r.waiting || r.installing;
+      if(w && navigator.onLine && Date.now() - t > 3600000){ localStorage.setItem('sw.fresh', String(Date.now())); w.postMessage('fresh'); } }catch(e){}
+  }).catch(function(){});
+}
 </script>
 </body>
 </html>
