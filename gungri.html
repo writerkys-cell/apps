@@ -1264,7 +1264,7 @@ function gauge(){
   const rs=hlRuns(S.cells);
   if(rs.length){ let went=0; for(const r of rs) if(SENT[r.key]) went++;
     h+='<br><span class="mark">표시 '+rs.length+(went?' · 보냄 '+went:'')+'</span>'; }
-  if(W.start) h+='<br><span class="mark">→ '+esc(W.start.name)+'</span>';
+  if(W.start) h+='<br><span class="mark">→ '+esc(jakName(W.start.name))+'</span>';
   $('#gauge').innerHTML=h;
 }
 
@@ -1345,6 +1345,57 @@ async function drToken(c){
   return ss;
 }
 
+/* ── 작품 코드(2026년 12월 16일, 작가가 정함) — 티켓 · snap · 다리에 같은 글 ──
+   작품은 이름이 아니라 스크리브너 파일 이름(코드)으로 알아본다: 방점의 쓰기 · 개정 일에 붙인 x-scrivener-item 링크 속의 「○○.scriv」.
+   방점에서 제목을 바꿔도 링크는 그대로라 같은 작품이다. 화면에는 방점의 지금 제목을 보인다. 적어 두는 이름(꼬리표 work.name)은 코드 그대로 — 글감 창 · 서가가 이름으로 견준다.
+   표: localStorage 'jakpum.v1' {rev, m:{코드열쇠:{c:코드, n:지금 제목, al:[지나온 제목의 열쇠]}}}. 방점의 목록에서 배우고(jakLearn), 끝난 일의 것도 남긴다.
+   writerKYS · 템플릿은 여러 글이 함께 쓰는 프로젝트라 코드로 보지 않는다 */
+const JAK_KEY = 'jakpum.v1';
+const jakNorm = v => String(v || '').normalize('NFC').replace(/\s+/g, '').toLowerCase();
+const jakCode = u => {
+  if (!/^(x-scrivener-item|scrivener):/i.test(String(u || '').trim())) return '';
+  let s = String(u); try{ s = decodeURIComponent(s); }catch(e){}
+  const m = /([^\/]+)\.scriv(?=[\/?#]|$)/i.exec(s.normalize('NFC')), c = m ? m[1].trim() : '';
+  return !c || c === 'writerKYS' || c === '템플릿' ? '' : c;
+};
+let JAK = null;
+function jakLoad(){ let o = null; try{ o = JSON.parse(localStorage.getItem(JAK_KEY) || 'null'); }catch(e){} JAK = o && o.m && typeof o.m === 'object' ? o : { rev:0, m:{} }; return JAK; }
+function jakLearn(tasks, rev){
+  if (!Array.isArray(tasks)) return false;
+  jakLoad(); if ((+rev || 0) < (+JAK.rev || 0)) return false;   // 이 기기의 방점이 뒤처져 있으면 옛 제목으로 되돌리지 않는다
+  const was = JSON.stringify(JAK), by = {};
+  tasks.forEach(t => { if (!t || t.echo || t.gam || !/^(write|bon|gae|rev)$/.test(t.kind || '')) return;
+    const c = jakCode(t.url); let n = String(t.text || '').replace(/\s+/g, ' ').trim(); if (t.kind === 'rev') n = n.replace(/\s*(\(개정\)|개정판)$/, '');
+    if (c && n) (by[jakNorm(c)] = by[jakNorm(c)] || []).push({ c, n, p: (t.done ? 4 : 0) + (t.kind === 'rev' ? 2 : 0) }); });
+  Object.keys(by).forEach(k => {   // 한 프로젝트에 일이 여럿이면: 끝내지 않은 쓰기 일, 그중 코드와 이름이 같은 것이 먼저
+    const b = by[k].sort((x, y) => (x.p + (jakNorm(x.n) === k ? 0 : 1)) - (y.p + (jakNorm(y.n) === k ? 0 : 1)))[0], o = JAK.m[k] || { al:[] }, a = jakNorm(b.n);
+    JAK.m[k] = { c: b.c, n: b.n, al: (o.al || []).filter(x => x !== a).concat(a).slice(-20) };
+    Object.keys(JAK.m).forEach(j => { if (j !== k && jakNorm(JAK.m[j].n) !== a) JAK.m[j].al = (JAK.m[j].al || []).filter(x => x !== a); });
+  });
+  JAK.rev = +rev || 0;
+  if (JSON.stringify(JAK) === was) return false;
+  try{ localStorage.setItem(JAK_KEY, JSON.stringify(JAK)); }catch(e){}
+  return true;
+}
+/* 이름(코드든 지금 제목이든 옛 제목이든) → 그 작품의 줄. 없으면 null */
+function jakOf(name){
+  const k = jakNorm(name); if (!k) return null; const m = (JAK || jakLoad()).m; if (m[k]) return m[k];
+  const ks = Object.keys(m), j = ks.find(x => jakNorm(m[x].n) === k) || ks.find(x => (m[x].al || []).includes(k));
+  return j ? m[j] : null;
+}
+const jakKey = name => { const j = jakOf(name); return jakNorm(j ? j.c : name); };   // 견줄 때
+const jakName = name => { const j = jakOf(name); return j ? j.n : String(name || ''); };   // 보일 때
+/* 방점의 목록을 읽어(읽기만) 제목을 배운다 — 같은 브라우저의 방점, 그다음 수파베이스의 방점 줄 */
+let jakAt = 0;
+function jakLocal(){ let s = null; try{ s = JSON.parse(localStorage.getItem('bangjeom.state') || 'null'); }catch(e){} return !!(s && jakLearn(s.tasks, s.rev)); }
+async function jakPull(c, force){
+  let ch = jakLocal();
+  if (c && (force || Date.now() - jakAt > 300000)){ jakAt = Date.now();
+    try{ const r = await fetch(c.url + '/rest/v1/bangjeom?id=eq.' + encodeURIComponent(c.list || 'bangjeom') + '&select=tasks:data->tasks,rev:data->rev', { headers:{ apikey:c.key, Authorization:'Bearer ' + c.key }, cache:'no-store' });
+      if (r.ok){ const j = await r.json(); if (j && j[0]) ch = jakLearn(j[0].tasks, j[0].rev) || ch; } }catch(e){ /* 지난번에 배운 것으로 */ } }
+  return ch;
+}
+
 /* ── 작품 꼬리표 ──────────────────────────────────────
    목록 = 타이핑이 올린 botaegi_kv의 works 줄에서 kind '본고'(화면의 「초고」) · 끝나지 않은 작품(snap과 같다. 읽기만).
    W.start = 쓰기 전에 붙인 꼬리표 → 시간이 다 되면 티켓에 더하고, 다리로 보내는 문장에 붙는다.
@@ -1355,24 +1406,28 @@ async function drToken(c){
 const scvWorks=(sc,have)=>{ const k=v=>String(v||'').replace(/\s+/g,'').toLowerCase(), seen=new Set(have.map(w=>k(w.name))); return Object.keys((sc&&sc.projs)||{}).filter(n=>nm(n)&&n!=='writerKYS'&&!seen.has(k(n))).sort().map(n=>({id:'scv:'+n,name:nm(n)})); };
 const W={list:[],got:false,err:'',start:null,mode:''};
 async function pullWorks(){
+  if(await jakPull(mrConf())) wkRedraw();
   const c=btConf(); if(!c){ W.err='이 기기에 타이핑 연결이 없어 작품 목록을 받지 못했습니다. 마당이나 타이핑을 이 브라우저에서 한 번 열어 주세요.'; return; }
   try{
     const r=await fetch(c.url+'/rest/v1/botaegi_kv?select=id,data&id=in.(works,scriv)',{headers:{apikey:c.key,Authorization:'Bearer '+c.key},cache:'no-store'});
     if(!r.ok){ W.err='작품 목록을 받지 못했습니다 (HTTP '+r.status+')'; return; }
     const rows=await r.json(), row=id=>((Array.isArray(rows)?rows:[]).find(x=>x&&x.id===id)||{}).data, d=row('works');
     const tp=(Array.isArray(d)?d:[]).filter(w=>w&&w.id&&nm(w.title)&&w.kind==='본고'&&!w.done).map(w=>({id:String(w.id),name:nm(w.title)}));
-    W.list=scvWorks(row('scriv'),tp).concat(tp);
+    /* 같은 코드의 작품은 하나로 — 스크리브너 것을 남긴다(12월 16일, snap과 같다) */
+    const sv=scvWorks(row('scriv'),[]), has=new Set(sv.map(w=>jakKey(w.name)));
+    W.list=sv.concat(tp.filter(w=>!has.has(jakKey(w.name))));
     W.got=true; W.err='';
   }catch(e){ W.err='연결이 없어 작품 목록을 받지 못했습니다.'; }
   finally{ if($('#vWork').classList.contains('on')) drawWorks(); }
 }
+function wkRedraw(){ drawWork(); if($('#vWork').classList.contains('on')) drawWorks(); if(PHONE) phDraw(); }
 function drawWork(){
-  const b=$('#bWork'); b.textContent=W.start?W.start.name:'작품'; b.classList.toggle('on',!!W.start);
+  const b=$('#bWork'); b.textContent=W.start?jakName(W.start.name):'작품'; b.classList.toggle('on',!!W.start);
 }
 function drawWorks(){
   const send=W.mode==='send';
   let h='';
-  for(const w of W.list) h+='<button type="button" data-w="'+esc(w.id)+'"'+(!send&&W.start&&W.start.id===w.id?' class="cur"':'')+'>'+esc(w.name)+'</button>';
+  for(const w of W.list) h+='<button type="button" data-w="'+esc(w.id)+'"'+(!send&&W.start&&W.start.id===w.id?' class="cur"':'')+'>'+esc(jakName(w.name))+'</button>';
   h+='<button type="button" class="none" data-w="">'+(send?'글감으로 보내기':'글감')+'</button>';
   $('#works').innerHTML=h;
   $('#workHint').textContent=(W.list.length?'':(W.err||(W.got?'스크리브너 프로젝트도, 타이핑의 초고 작품도 없습니다.':'작품 목록을 받는 중입니다…'))+' ')
@@ -1399,28 +1454,32 @@ $('#works').addEventListener('click',e=>{
 const TK={id:'',pending:false,busy:false,done:false};
 async function addTicket(){
   if(TK.busy||TK.done||!W.start) return;
-  const c=mrConf(), name=W.start.name;
+  const c=mrConf();
   if(!c){ toast('이 기기에 방점 연결이 없어 티켓에 시간을 더하지 못했습니다.'); return; }
   TK.busy=true;
   try{
+    await jakPull(c,true);   /* 방점의 지금 제목을 먼저 배운다 — 배우기 전에 찾으면 장부가 없는 것으로 안다 */
+    const title=jakName(W.start.name);
     const h={apikey:c.key,Authorization:'Bearer '+c.key};
     const r=await fetch(c.url+'/rest/v1/ticket?select=data&id=eq.main',{headers:h,cache:'no-store'});
     if(!r.ok) throw new Error('HTTP '+r.status);
     const rows=await r.json(), doc=rows&&rows[0]&&rows[0].data;
     if(!doc||typeof doc!=='object'){ TK.done=true; TK.pending=false; toast('티켓의 장부를 찾지 못해 시간을 더하지 않았습니다.'); return; }
     const Tk=doc.T&&typeof doc.T==='object'?doc.T:{}, Wk=doc.W&&typeof doc.W==='object'?doc.W:{};
-    const has=!!Wk[name]||Object.keys(Tk).some(id=>Tk[id]&&!Tk[id].del&&Tk[id].work===name);
-    if(!has){ TK.done=true; TK.pending=false; toast('티켓에 「'+name+'」 장부가 없어 시간을 더하지 않았습니다.'); return; }
+    /* 장부 찾기(12월 16일): 장부에 적힌 코드(W[이름].code)가 같은 것 → 지금 제목 → 꼬리표 이름 → 옛 제목으로 된 장부 */
+    const led=[...new Set(Object.keys(Wk).concat(Object.values(Tk).filter(x=>x&&!x.del&&x.work).map(x=>x.work)))], key=jakKey(W.start.name);
+    const name=led.find(n=>Wk[n]&&Wk[n].code===key)||[title,W.start.name].find(n=>led.includes(n))||led.find(n=>jakKey(n)===key)||'';
+    if(!name){ TK.done=true; TK.pending=false; toast('티켓에 「'+title+'」 장부가 없어 시간을 더하지 않았습니다.'); return; }
     if(!TK.id) TK.id='gg'+SID;
     const k=(Wk[name]||{}).kind||'write', now=Date.now();
-    const row={id:TK.id,work:name,src:name,kind:k,stage:k==='write'?'':({rev:'개정',lecture:'강연',etc:'기타'}[k]||''),
+    const row={id:TK.id,work:name,src:title,kind:k,stage:k==='write'?'':({rev:'개정',lecture:'강연',etc:'기타'}[k]||''),
       min:T.min,at:T.start,end:T.end,used:T.min,valid:true,manual:true,dev:'gungri',fat:now,memo:'궁리'+((PH&&PH.q)||docTitle(S.cells)?' · '+((PH&&PH.q)||docTitle(S.cells)):'')};
     const next=Object.assign({},doc,{T:Object.assign({},Tk,{[TK.id]:row})});
     const p=await fetch(c.url+'/rest/v1/ticket',{method:'POST',headers:Object.assign({'Content-Type':'application/json',Prefer:'resolution=merge-duplicates,return=minimal'},h),
       body:JSON.stringify({id:'main',data:next,device:'gungri',updated_at:new Date().toISOString()})});
     if(!p.ok) throw new Error('HTTP '+p.status);
     TK.done=true; TK.pending=false;
-    toast('티켓의 「'+name+'」에 '+T.min+'분을 더했습니다.');
+    toast('티켓의 「'+title+'」에 '+T.min+'분을 더했습니다.');
   }catch(e){
     TK.pending=true;
     toast('티켓에 시간을 더하지 못했습니다. 이어지면 다시 해 봅니다.');
@@ -1485,7 +1544,7 @@ async function doDari(work){
     if(!r.ok) throw new Error('HTTP '+r.status);
     for(const x of fresh) SENT[x.key]='d';
     render(false);
-    toast('문장 '+fresh.length+'개를 다리에 넣었습니다'+(work&&work.id?' · 꼬리표 「'+work.name+'」':'')+'.');
+    toast('문장 '+fresh.length+'개를 다리에 넣었습니다'+(work&&work.id?' · 꼬리표 「'+jakName(work.name)+'」':'')+'.');
   }catch(e){ toast('다리로 보내지 못했습니다. 표시는 그대로 두었으니 다시 눌러 주세요.'); }
   finally{ sending=false; }
 }
@@ -1522,7 +1581,7 @@ function phEnd(){ return PH.start+PH.min*60000; }
 function hm(t){ const d=new Date(t); return pad2(d.getHours())+':'+pad2(d.getMinutes()); }
 function phWorksDraw(){
   let h='';
-  for(const w of W.list) h+='<button type="button" data-w="'+esc(w.id)+'"'+(phSel&&phSel.id===w.id?' class="cur"':'')+'>'+esc(w.name)+'</button>';
+  for(const w of W.list) h+='<button type="button" data-w="'+esc(w.id)+'"'+(phSel&&phSel.id===w.id?' class="cur"':'')+'>'+esc(jakName(w.name))+'</button>';
   h+='<button type="button" data-w=""'+(phSel?'':' class="cur"')+'>글감</button>';
   $('#phWorks').innerHTML=h;
   $('#phWorkHint').textContent=W.list.length?'작품을 고르면 시간이 지난 뒤 티켓의 그 작품에 타이머 시간을 더하고, 다리로 보내는 글감에 꼬리표가 붙습니다.':(W.err||(W.got?'스크리브너 프로젝트도, 타이핑의 초고 작품도 없습니다.':'작품 목록을 받는 중입니다…'));
@@ -1532,7 +1591,7 @@ function phDraw(){
   if(!PH){ $('#phMin').value=CFG.min; phWorksDraw(); return; }
   const up=Date.now()>=phEnd();
   $('#phQv').textContent=PH.q;
-  $('#phMeta').innerHTML=esc(PH.work?PH.work.name:'글감')+' · '+hm(PH.start)+'에 시작 · '+PH.min+'분 · '+(up?'<span class="up">시간이 지났습니다</span>':hm(phEnd())+'에 울립니다');
+  $('#phMeta').innerHTML=esc(PH.work?jakName(PH.work.name):'글감')+' · '+hm(PH.start)+'에 시작 · '+PH.min+'분 · '+(up?'<span class="up">시간이 지났습니다</span>':hm(phEnd())+'에 울립니다');
   $('#phCnt').textContent=(PH.nb||PH.nd)?'넣은 것 — 방점 '+(PH.nb||0)+' · 다리 '+(PH.nd||0):'';
 }
 function phShortcut(min){ location.href='shortcuts://run-shortcut?name='+encodeURIComponent('궁리')+'&input=text&text='+min; }
@@ -1564,7 +1623,7 @@ function phInit(){
   $('#phBang').addEventListener('click',()=>{ open('#vPB'); $('#pbT').focus(); });
   $('#phDari').addEventListener('click',()=>{
     const noWork=!PH.work; $('#pdWrow').style.display=noWork?'':'none';
-    if(noWork) $('#pdW').innerHTML='<option value="">글감</option>'+W.list.map(w=>'<option value="'+esc(w.id)+'">'+esc(w.name)+'</option>').join('');
+    if(noWork) $('#pdW').innerHTML='<option value="">글감</option>'+W.list.map(w=>'<option value="'+esc(w.id)+'">'+esc(jakName(w.name))+'</option>').join('');
     open('#vPD'); $('#pdT').focus();
   });
   $('#pbOK').addEventListener('click',async()=>{
@@ -1600,7 +1659,7 @@ function phInit(){
             work&&work.id?{work:{id:String(work.id),name:String(work.name||'')}}:{})}])});
       if(!r.ok) throw new Error('HTTP '+r.status);
       PH.nd=(PH.nd||0)+1; phSave(); $('#pdT').value=''; phDraw(); $('#pdT').focus();
-      toast('다리에 넣었습니다'+(work&&work.id?' · 꼬리표 「'+work.name+'」':'')+'.');
+      toast('다리에 넣었습니다'+(work&&work.id?' · 꼬리표 「'+jakName(work.name)+'」':'')+'.');
     }catch(e){ toast('다리에 넣지 못했습니다. 적은 것은 그대로 있으니 다시 눌러 주세요.'); }
     finally{ phBusy=false; }
   });
