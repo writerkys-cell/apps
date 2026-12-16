@@ -221,6 +221,56 @@ const defTitle = text => { let s = firstLine(text).replace(/\s+/g, ' '); const m
 const titleOf = d => String(d.title || '').replace(/\s+/g, ' ').trim() || defTitle(d.base || d.seed) || '(빈 글감)';
 const dlen = t => String(t || '').replace(/\n/g, '').length;
 const uOf = v => typeof v === 'number' ? v : (Date.parse(v) || +v || 0);
+/* ── 작품 코드(2026년 12월 16일, 작가가 정함) — 티켓 · snap · 다리에 같은 글 ──
+   작품은 이름이 아니라 스크리브너 파일 이름(코드)으로 알아본다: 방점의 쓰기 · 개정 일에 붙인 x-scrivener-item 링크 속의 「○○.scriv」.
+   방점에서 제목을 바꿔도 링크는 그대로라 같은 작품이다. 화면에는 방점의 지금 제목을 보인다. 적어 두는 이름(꼬리표 work.name)은 코드 그대로 — 글감 창 · 서가가 이름으로 견준다.
+   표: localStorage 'jakpum.v1' {rev, m:{코드열쇠:{c:코드, n:지금 제목, al:[지나온 제목의 열쇠]}}}. 방점의 목록에서 배우고(jakLearn), 끝난 일의 것도 남긴다.
+   writerKYS · 템플릿은 여러 글이 함께 쓰는 프로젝트라 코드로 보지 않는다 */
+const JAK_KEY = 'jakpum.v1';
+const jakNorm = v => String(v || '').normalize('NFC').replace(/\s+/g, '').toLowerCase();
+const jakCode = u => {
+  if (!/^(x-scrivener-item|scrivener):/i.test(String(u || '').trim())) return '';
+  let s = String(u); try{ s = decodeURIComponent(s); }catch(e){}
+  const m = /([^\/]+)\.scriv(?=[\/?#]|$)/i.exec(s.normalize('NFC')), c = m ? m[1].trim() : '';
+  return !c || c === 'writerKYS' || c === '템플릿' ? '' : c;
+};
+let JAK = null;
+function jakLoad(){ let o = null; try{ o = JSON.parse(localStorage.getItem(JAK_KEY) || 'null'); }catch(e){} JAK = o && o.m && typeof o.m === 'object' ? o : { rev:0, m:{} }; return JAK; }
+function jakLearn(tasks, rev){
+  if (!Array.isArray(tasks)) return false;
+  jakLoad(); if ((+rev || 0) < (+JAK.rev || 0)) return false;   // 이 기기의 방점이 뒤처져 있으면 옛 제목으로 되돌리지 않는다
+  const was = JSON.stringify(JAK), by = {};
+  tasks.forEach(t => { if (!t || t.echo || t.gam || !/^(write|bon|gae|rev)$/.test(t.kind || '')) return;
+    const c = jakCode(t.url); let n = String(t.text || '').replace(/\s+/g, ' ').trim(); if (t.kind === 'rev') n = n.replace(/\s*(\(개정\)|개정판)$/, '');
+    if (c && n) (by[jakNorm(c)] = by[jakNorm(c)] || []).push({ c, n, p: (t.done ? 4 : 0) + (t.kind === 'rev' ? 2 : 0) }); });
+  Object.keys(by).forEach(k => {   // 한 프로젝트에 일이 여럿이면: 끝내지 않은 쓰기 일, 그중 코드와 이름이 같은 것이 먼저
+    const b = by[k].sort((x, y) => (x.p + (jakNorm(x.n) === k ? 0 : 1)) - (y.p + (jakNorm(y.n) === k ? 0 : 1)))[0], o = JAK.m[k] || { al:[] }, a = jakNorm(b.n);
+    JAK.m[k] = { c: b.c, n: b.n, al: (o.al || []).filter(x => x !== a).concat(a).slice(-20) };
+    Object.keys(JAK.m).forEach(j => { if (j !== k && jakNorm(JAK.m[j].n) !== a) JAK.m[j].al = (JAK.m[j].al || []).filter(x => x !== a); });
+  });
+  JAK.rev = +rev || 0;
+  if (JSON.stringify(JAK) === was) return false;
+  try{ localStorage.setItem(JAK_KEY, JSON.stringify(JAK)); }catch(e){}
+  return true;
+}
+/* 이름(코드든 지금 제목이든 옛 제목이든) → 그 작품의 줄. 없으면 null */
+function jakOf(name){
+  const k = jakNorm(name); if (!k) return null; const m = (JAK || jakLoad()).m; if (m[k]) return m[k];
+  const ks = Object.keys(m), j = ks.find(x => jakNorm(m[x].n) === k) || ks.find(x => (m[x].al || []).includes(k));
+  return j ? m[j] : null;
+}
+const jakKey = name => { const j = jakOf(name); return jakNorm(j ? j.c : name); };   // 견줄 때
+const jakName = name => { const j = jakOf(name); return j ? j.n : String(name || ''); };   // 보일 때
+/* 방점의 목록을 읽어(읽기만) 제목을 배운다 — 같은 브라우저의 방점, 그다음 수파베이스의 방점 줄 */
+let jakAt = 0;
+function jakLocal(){ let s = null; try{ s = JSON.parse(localStorage.getItem('bangjeom.state') || 'null'); }catch(e){} return !!(s && jakLearn(s.tasks, s.rev)); }
+async function jakPull(c, force){
+  let ch = jakLocal();
+  if (c && (force || Date.now() - jakAt > 300000)){ jakAt = Date.now();
+    try{ const r = await fetch(c.url + '/rest/v1/bangjeom?id=eq.' + encodeURIComponent(c.list || 'bangjeom') + '&select=tasks:data->tasks,rev:data->rev', { headers:{ apikey:c.key, Authorization:'Bearer ' + c.key }, cache:'no-store' });
+      if (r.ok){ const j = await r.json(); if (j && j[0]) ch = jakLearn(j[0].tasks, j[0].rev) || ch; } }catch(e){ /* 지난번에 배운 것으로 */ } }
+  return ch;
+}
 const NOWORK = '작품 없음';
 /* 한 글감 → 노트의 한 줄 */
 const dariRow = (d, u) => ({ id: String(d.id), title: titleOf(d), work: d.work && d.work.id ? { id: String(d.work.id), name: nm(d.work.name) } : null,
@@ -228,7 +278,7 @@ const dariRow = (d, u) => ({ id: String(d.id), title: titleOf(d), work: d.work &
 let pulling = false;
 async function pull(){
   if (pulling) return; pulling = true;
-  const c = sbConf(), map = {};
+  const c = sbConf(), map = {}, jp = jakPull(c && { url: c.url, key: c.key, list: nm((S.dev.bj || {}).list) || (lsJson('bangjeom.cfg') || {}).list || 'bangjeom' });   // 방점의 지금 제목(12월 16일)
   let got = false;
   try{
     if (c && readSess()){
@@ -254,6 +304,7 @@ async function pull(){
       .map(x => ({ id: x.id, title: x.title, work: x.work, at: x.at, chars: x.chars }));
     S.cache = { tasks: list, at: Date.now(), srv: got || !!(S.cache && S.cache.srv) }; store();
   }
+  await jp;
   pulling = false; stat(); if (!typing()) draw();
   sync(); bjFlush();
 }
@@ -449,7 +500,7 @@ function deskHtml(){
   const its = items(); if (its.length && !its.some(x => x.tid === S.dev.pick)) S.dev.pick = its[0].tid;
   const pk = its.find(x => x.tid === S.dev.pick);
   const cnt = {}; Object.values(S.log).forEach(e => { if (!e.del) cnt[e.tid] = (cnt[e.tid] || 0) + e.used; });
-  const groups = []; its.forEach(x => { let g = groups.find(g => g.name === x.grp); if (!g) groups.push(g = { name: x.grp, list: [] }); g.list.push(x); });
+  const groups = []; its.forEach(x => { const k = jakKey(x.grp); let g = groups.find(g => g.key === k); if (!g) groups.push(g = { key: k, name: jakName(x.grp), list: [] }); g.list.push(x); });
   groups.sort((a, z) => (a.name === NOWORK) - (z.name === NOWORK));
   const list = its.length ? groups.map(g => `<div class="grp"><h3>${esc(g.name)}</h3><ul class="frees">${g.list.map(x => `<li class="${x.tid === S.dev.pick ? 'on' : ''}"><button class="pick" data-pick="${esc(x.tid)}" aria-label="${esc(x.title)} 고르기"></button>
       <button class="ttl" data-pick="${esc(x.tid)}">${esc(x.title)}</button>${cnt[x.tid] ? `<span class="n">${dur(cnt[x.tid])}</span>` : ''}${x.chars ? `<span class="n">${x.chars}자</span>` : ''}</li>`).join('')}</ul></div>`).join('')
@@ -467,7 +518,7 @@ function runHtml(){
   const head = c.dari ? `<a class="bt" href="${esc(dariHref(c))}" data-dari="1" title="다리에서 이 글감을 엽니다">${esc(c.title)}</a>` : `<p class="bt">${esc(c.title)}</p>`;
   return `<section class="sheet run"><h2>필기 중</h2>
     ${head}
-    <div class="meta">${esc(c.grp)}${gone ? ' · <b style="color:var(--mark)">다리에서 보냈습니다</b>' : ''}</div>
+    <div class="meta">${esc(jakName(c.grp))}${gone ? ' · <b style="color:var(--mark)">다리에서 보냈습니다</b>' : ''}</div>
     <dl class="times"><dt>시작</dt><dd>${hm(c.at)}</dd><dt>끝</dt><dd class="end">${hm(endOf(c))}</dd></dl>
     <p class="left${over ? ' over' : ''}" id="left"></p>
     <div class="fin"><label for="nextLine">다음에 이어 쓸 것 한 줄 (비워도 됩니다)</label><input id="nextLine" type="text" autocomplete="off" enterkeyhint="done">
