@@ -715,6 +715,49 @@ function drawDay(){
 /* ── 앱 열기 ── */
 const MEMO_PHONE = 'https://writerkys-cell.github.io/novel/';   // 아이폰·아이패드의 글감통(apps/memo.html 아님)
 const winName = app => { let n = lsStr('appwin.' + app); if (!n || n === window.name) n = app; return n === window.name ? app + '2' : n; };
+/* ── 작품 코드(2026년 12월 16일, 작가가 정함) — 티켓 · snap · 다리에 같은 글 ──
+   작품은 이름이 아니라 스크리브너 파일 이름(코드)으로 알아본다: 방점의 쓰기 · 개정 일에 붙인 x-scrivener-item 링크 속의 「○○.scriv」.
+   방점에서 제목을 바꿔도 링크는 그대로라 같은 작품이다. 화면에는 방점의 지금 제목을 보인다. 적어 두는 이름(꼬리표 work.name)은 코드 그대로 — 글감 창 · 서가가 이름으로 견준다.
+   표: localStorage 'jakpum.v1' {rev, m:{코드열쇠:{c:코드, n:지금 제목, al:[지나온 제목의 열쇠]}}}. 방점의 목록에서 배우고(jakLearn), 끝난 일의 것도 남긴다.
+   writerKYS · 템플릿은 여러 글이 함께 쓰는 프로젝트라 코드로 보지 않는다 */
+const JAK_KEY = 'jakpum.v1';
+const jakNorm = v => String(v || '').normalize('NFC').replace(/\s+/g, '').toLowerCase();
+const jakCode = u => {
+  if (!/^(x-scrivener-item|scrivener):/i.test(String(u || '').trim())) return '';
+  let s = String(u); try{ s = decodeURIComponent(s); }catch(e){}
+  const m = /([^\/]+)\.scriv(?=[\/?#]|$)/i.exec(s.normalize('NFC')), c = m ? m[1].trim() : '';
+  return !c || c === 'writerKYS' || c === '템플릿' ? '' : c;
+};
+let JAK = null;
+function jakLoad(){ let o = null; try{ o = JSON.parse(localStorage.getItem(JAK_KEY) || 'null'); }catch(e){} JAK = o && o.m && typeof o.m === 'object' ? o : { rev:0, m:{} }; return JAK; }
+function jakLearn(tasks, rev){
+  if (!Array.isArray(tasks)) return false;
+  jakLoad(); if ((+rev || 0) < (+JAK.rev || 0)) return false;   // 이 기기의 방점이 뒤처져 있으면 옛 제목으로 되돌리지 않는다
+  const was = JSON.stringify(JAK), by = {};
+  tasks.forEach(t => { if (!t || t.echo || t.gam || !/^(write|bon|gae|rev)$/.test(t.kind || '')) return;
+    const c = jakCode(t.url); let n = String(t.text || '').replace(/\s+/g, ' ').trim(); if (t.kind === 'rev') n = n.replace(/\s*(\(개정\)|개정판)$/, '');
+    if (c && n) (by[jakNorm(c)] = by[jakNorm(c)] || []).push({ c, n, p: (t.done ? 4 : 0) + (t.kind === 'rev' ? 2 : 0) }); });
+  Object.keys(by).forEach(k => {   // 한 프로젝트에 일이 여럿이면: 끝내지 않은 쓰기 일, 그중 코드와 이름이 같은 것이 먼저
+    const b = by[k].sort((x, y) => (x.p + (jakNorm(x.n) === k ? 0 : 1)) - (y.p + (jakNorm(y.n) === k ? 0 : 1)))[0], o = JAK.m[k] || { al:[] }, a = jakNorm(b.n);
+    JAK.m[k] = { c: b.c, n: b.n, al: (o.al || []).filter(x => x !== a).concat(a).slice(-20) };
+    Object.keys(JAK.m).forEach(j => { if (j !== k && jakNorm(JAK.m[j].n) !== a) JAK.m[j].al = (JAK.m[j].al || []).filter(x => x !== a); });
+  });
+  JAK.rev = +rev || 0;
+  if (JSON.stringify(JAK) === was) return false;
+  try{ localStorage.setItem(JAK_KEY, JSON.stringify(JAK)); }catch(e){}
+  return true;
+}
+/* 이름(코드든 지금 제목이든 옛 제목이든) → 그 작품의 줄. 없으면 null */
+function jakOf(name){
+  const k = jakNorm(name); if (!k) return null; const m = (JAK || jakLoad()).m; if (m[k]) return m[k];
+  const ks = Object.keys(m), j = ks.find(x => jakNorm(m[x].n) === k) || ks.find(x => (m[x].al || []).includes(k));
+  return j ? m[j] : null;
+}
+const jakKey = name => { const j = jakOf(name); return jakNorm(j ? j.c : name); };   // 견줄 때
+const jakName = name => { const j = jakOf(name); return j ? j.n : String(name || ''); };   // 보일 때
+/* 같은 브라우저의 방점에서 제목을 배운다(읽기만) */
+function jakLocal(){ let s = null; try{ s = JSON.parse(localStorage.getItem('bangjeom.state') || 'null'); }catch(e){} return !!(s && jakLearn(s.tasks, s.rev)); }
+jakLocal();
 /* 마당 안에서 열기(2026년 12월 16일, 작가가 정함) — 아이폰 · 아이패드 홈 화면의 마당에서는 티켓을 새 창이 아니라 이 창에서 연다.
    그래야 티켓이 개찰 뒤 여는 snap(아이폰) · 다리(아이패드)도 이 창에 열려 마당과 저장소(로그인 · 글감)를 함께 쓴다. 맥과 사파리 탭은 전처럼 새 창.
    돌아오는 길: 이 창의 sessionStorage 'madang.in' — 티켓 · snap · 다리가 보고 머리줄에 「‹ 마당」을 둔다 */
@@ -757,8 +800,8 @@ async function pullBang(force){
   if (bjBusy || !(K.mr && K.mr.url && K.mr.key) || (!force && Date.now() - BJV.at < 60000)) return;
   bjBusy = true;
   try{
-    const r = await fetch(K.mr.url + '/rest/v1/bangjeom?id=eq.' + encodeURIComponent((K.list || '').trim() || 'bangjeom') + '&select=tasks:data->tasks,amOff:data->amOff', { headers:{ apikey: K.mr.key, Authorization:'Bearer ' + K.mr.key }, cache:'no-store' });
-    if (r.ok){ const j = await r.json(), t = j && j[0] && j[0].tasks; if (Array.isArray(t)){ BJV = { tasks: t, amOff: Array.isArray(j[0].amOff) ? j[0].amOff : [], at: Date.now() }; drawCounts(); drawAm(); drawSai(); } }
+    const r = await fetch(K.mr.url + '/rest/v1/bangjeom?id=eq.' + encodeURIComponent((K.list || '').trim() || 'bangjeom') + '&select=tasks:data->tasks,amOff:data->amOff,rev:data->rev', { headers:{ apikey: K.mr.key, Authorization:'Bearer ' + K.mr.key }, cache:'no-store' });
+    if (r.ok){ const j = await r.json(), t = j && j[0] && j[0].tasks; if (Array.isArray(t)){ jakLearn(t, j[0].rev); BJV = { tasks: t, amOff: Array.isArray(j[0].amOff) ? j[0].amOff : [], at: Date.now() }; drawCounts(); drawAm(); drawSai(); } }
   }catch(e){ /* 끊겼으면 다음에 */ }
   finally{ bjBusy = false; bjTried = true; drawAm(); }
 }
@@ -1097,11 +1140,11 @@ function dariRows(){
   const ddOn = (id, dmdd) => { const x = DARI.dd[id]; return x ? x.day === today : dmdd === today; };
   let rows;
   if (dnSess() && DARI.list){
-    rows = DARI.list.filter(x => !DARI.del[x.id]).map(x => ({ t: { id: 'dari:' + x.id, text: x.title, pjTitle: x.work, at: x.at }, on: ddOn(x.id, P.dm && P.dm['dari:' + x.id] && P.dm['dari:' + x.id].dd), app: '', dari: true }));
+    rows = DARI.list.filter(x => !DARI.del[x.id]).map(x => ({ t: { id: 'dari:' + x.id, text: x.title, pjTitle: jakName(x.work), at: x.at }, on: ddOn(x.id, P.dm && P.dm['dari:' + x.id] && P.dm['dari:' + x.id].dd), app: '', dari: true }));
   } else {   // 로그인이 없다 — 「오늘」에서 고른 다리 글감(예전 법)
     const D = lsJson('dari-v1'), sentL = new Set((D && Array.isArray(D.items) ? D.items : []).filter(m => m && m.sentAt).map(m => 'dari:' + m.id));
     rows = Object.keys(P.hl).filter(id => /^dari:/.test(id) && P.dm && P.dm[id] && !sentL.has(id) && !DARI.del[id.slice(5)]).sort((a, z) => P.hl[z] - P.hl[a])
-      .map(id => ({ t: { id, text: P.dm[id].t || '(글감)', pjTitle: P.dm[id].w && P.dm[id].w !== '작품 없음' ? P.dm[id].w : '', at: 0 }, on: ddOn(id.slice(5), P.dm[id].dd), app: '', dari: true }));
+      .map(id => ({ t: { id, text: P.dm[id].t || '(글감)', pjTitle: P.dm[id].w && P.dm[id].w !== '작품 없음' ? jakName(P.dm[id].w) : '', at: 0 }, on: ddOn(id.slice(5), P.dm[id].dd), app: '', dari: true }));
   }
   return rows.sort((a, b) => a.on - b.on);   // 오늘은 여기까지 한 글감은 아래로(같은 값끼리는 차례를 지킨다)
 }
@@ -1710,10 +1753,14 @@ async function dnSignIn(email, password){
 async function dnPullWorks(){
   if (!(K.bt.url && K.bt.key)) return;
   try{
-    const r = await fetch(K.bt.url + '/rest/v1/botaegi_kv?select=data&id=eq.works', { headers:{ apikey: K.bt.key, Authorization:'Bearer ' + K.bt.key }, cache:'no-store' });
+    const r = await fetch(K.bt.url + '/rest/v1/botaegi_kv?select=id,data&id=in.(works,scriv)', { headers:{ apikey: K.bt.key, Authorization:'Bearer ' + K.bt.key }, cache:'no-store' });
     if (!r.ok) return;
-    const j = await r.json(), d = j && j[0] && j[0].data; if (!Array.isArray(d)) return;
-    DN.works = d.filter(w => w && w.id && oneLine(w.title) && w.kind === '본고' && !w.done).map(w => ({ id: String(w.id), name: oneLine(w.title) }));
+    const j = await r.json(), row = id => ((Array.isArray(j) ? j : []).find(x => x && x.id === id) || {}).data, d = row('works'), sc = row('scriv'); if (!Array.isArray(d) && !sc) return;
+    /* 스크리브너 프로젝트도 작품이다(12월 16일) — snap · 궁리와 같은 목록: 프로젝트(id 'scv:'+파일 이름)가 먼저, 같은 코드의 타이핑 작품은 뺀다 */
+    const sv = Object.keys((sc && sc.projs) || {}).filter(n => oneLine(n) && n !== 'writerKYS').sort().map(n => ({ id: 'scv:' + n, name: oneLine(n) })), has = new Set(sv.map(w => jakKey(w.name)));
+    const was = DN.works.find(w => w.id === DN.work);
+    DN.works = sv.concat((Array.isArray(d) ? d : []).filter(w => w && w.id && oneLine(w.title) && w.kind === '본고' && !w.done).map(w => ({ id: String(w.id), name: oneLine(w.title) })).filter(w => !has.has(jakKey(w.name))));
+    if (was && !DN.works.some(w => w.id === DN.work)){ const w = DN.works.find(x => jakKey(x.name) === jakKey(was.name)); if (w) DN.work = w.id; }
     DN.worksAt = Date.now(); if (DN.work && !DN.works.some(w => w.id === DN.work)) DN.work = '';
     dnSave(); if ($('#dnd').open) dnTags();
   }catch(e){ /* 지난번 목록으로 */ }
@@ -1737,10 +1784,10 @@ async function dnFlush(){
 }
 function dnTags(){
   const all = [{ id:'', name:'작품 없음' }].concat(DN.works);
-  $('#dnTags').innerHTML = all.map(w => `<button type="button" data-dw="${esc(w.id)}" aria-pressed="${w.id === DN.work}">${esc(w.name)}</button>`).join('')
-    + (DN.works.length ? '' : `<span class="none">${K.bt.url && K.bt.key ? (DN.worksAt ? '진행 중인 초고 작품이 없습니다' : '작품 목록을 받는 중') : '작품 목록은 열쇠 꾸러미의 다시 열쇠가 있어야 보입니다'}</span>`);
+  $('#dnTags').innerHTML = all.map(w => `<button type="button" data-dw="${esc(w.id)}" aria-pressed="${w.id === DN.work}">${esc(jakName(w.name))}</button>`).join('')
+    + (DN.works.length ? '' : `<span class="none">${K.bt.url && K.bt.key ? (DN.worksAt ? '스크리브너 프로젝트도, 타이핑의 초고 작품도 없습니다' : '작품 목록을 받는 중') : '작품 목록은 열쇠 꾸러미의 다시 열쇠가 있어야 보입니다'}</span>`);
   const w = DN.works.find(v => v.id === DN.work);
-  $('#dnHint').textContent = (w ? `「${w.name}」 꼬리표 — 다리에서 키워 「인박스로」를 누르면 타이핑의 그 작품 인박스로 갑니다. ` : '꼬리표가 없으면 다리에서 키워 「글감통으로」 보냅니다. ') + '⌘+엔터로 넣습니다.';
+  $('#dnHint').textContent = (w ? `「${jakName(w.name)}」 꼬리표를 달아 다리로 보냅니다. 다리에서 키우면 그 작품으로 갑니다. ` : '꼬리표가 없으면 다리에서 키워 「글감통으로」 보냅니다. ') + '⌘+엔터로 넣습니다.';
 }
 function dnLoginDraw(){
   const need = !dnSess() && K.mr.url && K.mr.key;
@@ -2026,7 +2073,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('focus', refresh);
 window.addEventListener('storage', e => { if (['dari-v1', 'dari.in'].includes(e.key)) drawFlow(); });
 window.addEventListener('focus', drawFlow);
-window.addEventListener('storage', e => { if (!e.key || e.key === 'bangjeom.state' || e.key === 'sai.v1' || e.key === KKEY) { if (e.key === KKEY){ K = Object.assign(blankKeys(), lsJson(KKEY) || {}); CALV.at = 0; } refresh(); } else if (e.key === 'sijak.cal') drawCal(); else if (e.key === MEMO_KEY){ M = Object.assign({ v:1, notes:{}, off:{} }, lsJson(MEMO_KEY) || {}); if (!memoTyping()) drawMemo(); } });
+window.addEventListener('storage', e => { if (!e.key || e.key === 'bangjeom.state' || e.key === 'sai.v1' || e.key === KKEY) { if (!e.key || e.key === 'bangjeom.state') jakLocal(); if (e.key === KKEY){ K = Object.assign(blankKeys(), lsJson(KKEY) || {}); CALV.at = 0; } refresh(); } else if (e.key === 'sijak.cal') drawCal(); else if (e.key === MEMO_KEY){ M = Object.assign({ v:1, notes:{}, off:{} }, lsJson(MEMO_KEY) || {}); if (!memoTyping()) drawMemo(); } });
 setInterval(() => { if (document.visibilityState === 'visible'){ briefSync(); drawFlow(); drawDay(); pullCalView(); memoSync(); pullBang(); saiSync(); amFlush(); } }, 60000);
 
 if (gather()) setTimeout(() => toast('이 브라우저에 있던 연결을 열쇠 꾸러미에 모았습니다'), 400);
