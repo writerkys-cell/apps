@@ -676,35 +676,88 @@ function toDari(rid,quiet){
    책마다 한 번 골라 두면(b.wk {id,name}) 그 책에서 다리로 보내는 아이디어에 작품 꼬리표(work)가 붙는다 — 글감 창에 뜨고 맥의 다리에서 「스크리브너로」 끝낸다. 모델 문장에는 붙이지 않는다(작품이 아니라 본보기).
    작품 목록은 snap과 같다: 다시 프로젝트 botaegi_kv의 scriv(스크리브너 프로젝트 이름) + works(타이핑의 끝나지 않은 초고). 다시의 주소는 이 브라우저에 이미 있는 것(마당 열쇠 → 타이핑 → 시작)을 읽는다.
    받은 목록은 미래의 seoga_meta 'works' 줄({works,updated})에 올려 쪽 적기(seoga-phone.html)가 읽게 한다 — 폰에 다시의 열쇠를 또 넣지 않으려고 */
+/* ── 작품 코드(2026년 12월 16일, 작가가 정함) — 티켓 · snap · 다리에 같은 글 ──
+   작품은 이름이 아니라 스크리브너 파일 이름(코드)으로 알아본다: 방점의 쓰기 · 개정 일에 붙인 x-scrivener-item 링크 속의 「○○.scriv」.
+   방점에서 제목을 바꿔도 링크는 그대로라 같은 작품이다. 화면에는 방점의 지금 제목을 보인다. 적어 두는 이름(꼬리표 work.name)은 코드 그대로 — 글감 창 · 서가가 이름으로 견준다.
+   표: localStorage 'jakpum.v1' {rev, m:{코드열쇠:{c:코드, n:지금 제목, al:[지나온 제목의 열쇠]}}}. 방점의 목록에서 배우고(jakLearn), 끝난 일의 것도 남긴다.
+   writerKYS · 템플릿은 여러 글이 함께 쓰는 프로젝트라 코드로 보지 않는다 */
+const JAK_KEY = 'jakpum.v1';
+const jakNorm = v => String(v || '').normalize('NFC').replace(/\s+/g, '').toLowerCase();
+const jakCode = u => {
+  if (!/^(x-scrivener-item|scrivener):/i.test(String(u || '').trim())) return '';
+  let s = String(u); try{ s = decodeURIComponent(s); }catch(e){}
+  const m = /([^\/]+)\.scriv(?=[\/?#]|$)/i.exec(s.normalize('NFC')), c = m ? m[1].trim() : '';
+  return !c || c === 'writerKYS' || c === '템플릿' ? '' : c;
+};
+let JAK = null;
+function jakLoad(){ let o = null; try{ o = JSON.parse(localStorage.getItem(JAK_KEY) || 'null'); }catch(e){} JAK = o && o.m && typeof o.m === 'object' ? o : { rev:0, m:{} }; return JAK; }
+function jakLearn(tasks, rev){
+  if (!Array.isArray(tasks)) return false;
+  jakLoad(); if ((+rev || 0) < (+JAK.rev || 0)) return false;   // 이 기기의 방점이 뒤처져 있으면 옛 제목으로 되돌리지 않는다
+  const was = JSON.stringify(JAK), by = {};
+  tasks.forEach(t => { if (!t || t.echo || t.gam || !/^(write|bon|gae|rev)$/.test(t.kind || '')) return;
+    const c = jakCode(t.url); let n = String(t.text || '').replace(/\s+/g, ' ').trim(); if (t.kind === 'rev') n = n.replace(/\s*(\(개정\)|개정판)$/, '');
+    if (c && n) (by[jakNorm(c)] = by[jakNorm(c)] || []).push({ c, n, p: (t.done ? 4 : 0) + (t.kind === 'rev' ? 2 : 0) }); });
+  Object.keys(by).forEach(k => {   // 한 프로젝트에 일이 여럿이면: 끝내지 않은 쓰기 일, 그중 코드와 이름이 같은 것이 먼저
+    const b = by[k].sort((x, y) => (x.p + (jakNorm(x.n) === k ? 0 : 1)) - (y.p + (jakNorm(y.n) === k ? 0 : 1)))[0], o = JAK.m[k] || { al:[] }, a = jakNorm(b.n);
+    JAK.m[k] = { c: b.c, n: b.n, al: (o.al || []).filter(x => x !== a).concat(a).slice(-20) };
+    Object.keys(JAK.m).forEach(j => { if (j !== k && jakNorm(JAK.m[j].n) !== a) JAK.m[j].al = (JAK.m[j].al || []).filter(x => x !== a); });
+  });
+  JAK.rev = +rev || 0;
+  if (JSON.stringify(JAK) === was) return false;
+  try{ localStorage.setItem(JAK_KEY, JSON.stringify(JAK)); }catch(e){}
+  return true;
+}
+/* 이름(코드든 지금 제목이든 옛 제목이든) → 그 작품의 줄. 없으면 null */
+function jakOf(name){
+  const k = jakNorm(name); if (!k) return null; const m = (JAK || jakLoad()).m; if (m[k]) return m[k];
+  const ks = Object.keys(m), j = ks.find(x => jakNorm(m[x].n) === k) || ks.find(x => (m[x].al || []).includes(k));
+  return j ? m[j] : null;
+}
+const jakKey = name => { const j = jakOf(name); return jakNorm(j ? j.c : name); };   // 견줄 때
+const jakName = name => { const j = jakOf(name); return j ? j.n : String(name || ''); };   // 보일 때
+/* 방점의 목록을 읽어(읽기만) 제목을 배운다 — 같은 브라우저의 방점, 그다음 수파베이스의 방점 줄 */
+let jakAt = 0;
+function jakLocal(){ let s = null; try{ s = JSON.parse(localStorage.getItem('bangjeom.state') || 'null'); }catch(e){} return !!(s && jakLearn(s.tasks, s.rev)); }
+async function jakPull(c, force){
+  let ch = jakLocal();
+  if (c && (force || Date.now() - jakAt > 300000)){ jakAt = Date.now();
+    try{ const r = await fetch(c.url + '/rest/v1/bangjeom?id=eq.' + encodeURIComponent(c.list || 'bangjeom') + '&select=tasks:data->tasks,rev:data->rev', { headers:{ apikey:c.key, Authorization:'Bearer ' + c.key }, cache:'no-store' });
+      if (r.ok){ const j = await r.json(); if (j && j[0]) ch = jakLearn(j[0].tasks, j[0].rev) || ch; } }catch(e){ /* 지난번에 배운 것으로 */ } }
+  return ch;
+}
 const WKKEY='seoga.works';
 let WKS=(()=>{ try{ const v=JSON.parse(localStorage.getItem(WKKEY)); return Array.isArray(v)?v:[]; }catch(e){ return []; } })();
 function setWks(v){ if(!Array.isArray(v)) return false; v=v.filter(w=>w&&w.id&&w.name).map(w=>({id:String(w.id),name:String(w.name)})); if(JSON.stringify(v)===JSON.stringify(WKS)) return false; WKS=v; try{ localStorage.setItem(WKKEY,JSON.stringify(v)); }catch(e){} return true; }
 function wkConf(){ const g=k=>{ try{ return JSON.parse(localStorage.getItem(k))||{}; }catch(e){ return {}; } }, k=g('madang.keys').bt||{}, t=g('taiping-v1'), c=g('sijak.cfg').bt||{};
   const url=String(k.url||t.sbUrl||c.url||'').trim().replace(/\/+$/,''), key=k.key||t.sbKey||c.key||''; return url&&key?{url,key}:null; }
 let wkAt=0, wkSrv='';   /* wkSrv — 수파베이스에 올라가 있는 목록. 다를 때만 올린다 */
+const wkPaint=()=>{ const ae=document.activeElement; if(!(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))&&!cmp&&!editId&&!pageFor&&!leaveAsk) render(); };
 async function pullWks(){
+  if(await jakPull(sbCfg.url&&sbCfg.key?{url:String(sbCfg.url).replace(/\/+$/,''),key:sbCfg.key,list:bjList()}:null)) wkPaint();   /* 방점의 지금 제목(12월 16일) */
   const c=wkConf(); if(!c||!SB||Date.now()-wkAt<600000) return; wkAt=Date.now();
   try{
     const r=await fetch(c.url+'/rest/v1/botaegi_kv?select=id,data&id=in.(works,scriv)',{headers:{apikey:c.key,Authorization:'Bearer '+c.key},cache:'no-store'}); if(!r.ok){ wkAt=0; return; }
     const rows=await r.json(), row=id=>(rows.find(x=>x&&x.id===id)||{}).data, d=row('works'), sc=row('scriv'); if(!Array.isArray(d)&&!sc) return;
-    const nm=v=>String(v||'').replace(/\s+/g,' ').trim(), k=v=>nm(v).replace(/ /g,'').toLowerCase();
-    const tp=(Array.isArray(d)?d:[]).filter(w=>w&&w.id&&nm(w.title)&&w.kind==='본고'&&!w.done).map(w=>({id:String(w.id),name:nm(w.title)})), seen=new Set(tp.map(w=>k(w.name)));
-    const list=Object.keys((sc&&sc.projs)||{}).filter(n=>nm(n)&&n!=='writerKYS'&&!seen.has(k(n))).sort().map(n=>({id:'scv:'+n,name:nm(n)})).concat(tp);
+    const nm=v=>String(v||'').replace(/\s+/g,' ').trim();
+    const tp=(Array.isArray(d)?d:[]).filter(w=>w&&w.id&&nm(w.title)&&w.kind==='본고'&&!w.done).map(w=>({id:String(w.id),name:nm(w.title)})), seen=new Set();
+    const sv=Object.keys((sc&&sc.projs)||{}).filter(n=>nm(n)&&n!=='writerKYS').sort().map(n=>({id:'scv:'+n,name:nm(n)})); sv.forEach(w=>seen.add(jakKey(w.name)));
+    const list=sv.concat(tp.filter(w=>!seen.has(jakKey(w.name))));   /* 같은 코드의 작품은 스크리브너 것 하나로(12월 16일, snap · 궁리와 같다) */
     const ch=setWks(list); if(!ch&&wkSrv===JSON.stringify(WKS)) return;
     const at=new Date().toISOString(); const {error}=await SB.from('seoga_meta').upsert([{id:'works',data:{works:WKS,updated:at},updated_at:at}]);
     if(error) wkAt=0; else wkSrv=JSON.stringify(WKS);
     if(!ch) return;
-    const ae=document.activeElement; if(!(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))&&!cmp&&!editId&&!pageFor&&!leaveAsk) render();
+    wkPaint();
   }catch(e){ wkAt=0; }
 }
 function wkSel(b){
-  const w=b.wk&&b.wk.id?b.wk:null, l=WKS.slice(); if(w&&!l.some(x=>x.id===w.id)) l.push(w); if(!l.length) return '';
+  const l=WKS.filter((x,i,a)=>a.findIndex(y=>jakKey(y.name)===jakKey(x.name))===i), o=b.wk&&b.wk.id?b.wk:null, w=o&&(l.find(x=>x.id===o.id)||l.find(x=>jakKey(x.name)===jakKey(o.name))||o); if(w&&!l.includes(w)) l.push(w); if(!l.length) return '';
   return `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0 0"><label for="wk-${b.id}" style="font-size:13px;white-space:nowrap">어느 작품의 자료</label>
-    <select id="wk-${b.id}" onclick="event.stopPropagation()" onchange="setWk('${b.id}',this.value)" style="font:inherit;font-size:14px;max-width:100%;padding:5px 8px" title="골라 두면 이 책에서 다리로 보내는 아이디어에 작품 꼬리표가 붙습니다"><option value="">작품 없음</option>${l.map(x=>`<option value="${esc(x.id)}"${w&&w.id===x.id?' selected':''}>${esc(x.name)}</option>`).join('')}</select></div>`;
+    <select id="wk-${b.id}" onclick="event.stopPropagation()" onchange="setWk('${b.id}',this.value)" style="font:inherit;font-size:14px;max-width:100%;padding:5px 8px" title="골라 두면 이 책에서 다리로 보내는 아이디어에 작품 꼬리표가 붙습니다"><option value="">작품 없음</option>${l.map(x=>`<option value="${esc(x.id)}"${w&&w.id===x.id?' selected':''}>${esc(jakName(x.name))}</option>`).join('')}</select></div>`;
 }
 function setWk(id,v){ const b=book(id); if(!b) return; const w=WKS.find(x=>x.id===v)||(b.wk&&b.wk.id===v?b.wk:null);
   if(w) b.wk={id:w.id,name:w.name}; else delete b.wk;
-  touch(b); save(); toast(w?'이제 이 책의 아이디어에 「'+w.name+'」 꼬리표가 붙습니다':'작품 꼬리표를 뗐습니다'); }
+  touch(b); save(); toast(w?'이제 이 책의 아이디어에 「'+jakName(w.name)+'」 꼬리표가 붙습니다':'작품 꼬리표를 뗐습니다'); }
 /* 책 열기(2026년 12월 16일, 작가가 정함) — 책의 PDF가 데본씽크에 있으면 그 문서의 링크(Copy Item Link)를 책에 적어 두고(b.doc = UUID) 바로 연다.
    쪽은 붙이지 않는다: PDF의 쪽과 책에 찍힌 쪽이 다르다. 붙여 넣은 글 가운데 x-devonthink-item:// 주소나 UUID만 받는다 */
 function docOf(v){ v=String(v||'').trim(); const m=/x-devonthink-item:\/\/([0-9A-Za-z-]{8,80})/i.exec(v)||/^([0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12})$/i.exec(v); return m?m[1]:''; }
