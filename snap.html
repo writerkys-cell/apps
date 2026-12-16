@@ -260,7 +260,7 @@ function put(){
   const it = ex || S.items[0];
   /* 「오늘 칸에도 올리기」는 2026년 12월 13일에 걷었다(작가가 정함) — 다리의 인박스는 모두 마당 오늘 칸의 「글감」 탭에 뜬다. 고르기(표 sai)에 올리지 않는다 */
   clearForm();
-  toast(!(readSess() && mrConf()) ? '적어 두었습니다. 로그인하면 다리로 갑니다' : (ex ? '고쳐 넣습니다' : '다리로 넣습니다'));
+  toast(!(readSess() && mrConf()) ? '적어 두었습니다. 로그인하면 다리로 갑니다' : navigator.onLine === false ? '적어 두었습니다. 연결되면 다리로 갑니다' : (ex ? '고쳐 넣습니다' : '다리로 넣습니다'));
   store();
   flush(); pushPicks();
 }
@@ -311,7 +311,7 @@ async function flush(){
     if (q.some(x => x.clash && !x.seen)){ q.forEach(x => { if (x.clash) x.seen = 1; }); toast('다리에서 이미 연 글이 있어 고친 것을 올리지 않았습니다. 목록에서 복사하세요'); }
     statMsg = rows.length ? '다리에 넣음 ' + when(Date.now()) : statMsg; statErr = false;
     store();
-  }catch(e){ statMsg = '넣지 못했습니다 · ' + e.message; statErr = true; }
+  }catch(e){ const off = navigator.onLine === false; statMsg = off ? '연결 없음' : '넣지 못했습니다 · ' + e.message; statErr = !off; }
   finally{ flushing = false; drawList(); stat(); }
 }
 /* 다리의 줄을 읽어 넣은 것의 형편을 붙인다 — 다리에 있음 · 보냄 · 지움 */
@@ -336,7 +336,7 @@ async function pull(){
     if (S.edit && !editing()) clearForm();
     store(); drawList();
     if (!statErr) statMsg = '';
-  }catch(e){ statMsg = '다리를 읽지 못했습니다 · ' + e.message; statErr = true; }
+  }catch(e){ const off = navigator.onLine === false; statMsg = off ? '연결 없음' : '다리를 읽지 못했습니다 · ' + e.message; statErr = !off; }
   stat();
 }
 /* ── 다른 기기에서 넣은 것도 받는다(2026년 12월 14일, 작가가 정함) ──
@@ -586,6 +586,16 @@ window.addEventListener('storage', e => { if (e.key === SESS_KEY){ stat(); flush
 if (S.edit && !editing()) S.edit = '';
 drawMode(); drawTags(); drawForm(); drawList(); drawGo(); fit(); stat(); drawPm();
 pullWorks(); flush().then(pull); pushPicks(); if (S.mode === 'pm' || Object.keys(S.pm.notes).length || Object.keys(S.pm.off).length) pmSync();
+</script>
+<script>
+/* 인터넷 없이 열기(2026년 12월 16일, 작가가 정함 — 아이폰 첫 화면에는 snap만 둔다). 다른 앱들과 같은 글: 같은 자리의 sw.js가 이 화면의 저장본을 이 기기에 두었다가 연결이 없을 때 그것으로 연다.
+   홈 화면 앱은 저장소가 따로라, 올린 뒤 인터넷이 있을 때 한 번 열어야 저장본이 생긴다. 시험 서버 · 파일로 열 때는 sw.js가 없어 아무 일도 없다 */
+if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)){
+  navigator.serviceWorker.register('sw.js').then(function(r){
+    try{ var t = +localStorage.getItem('sw.fresh') || 0, w = r.active || r.waiting || r.installing;
+      if(w && navigator.onLine && Date.now() - t > 3600000){ localStorage.setItem('sw.fresh', String(Date.now())); w.postMessage('fresh'); } }catch(e){}
+  }).catch(function(){});
+}
 </script>
 </body>
 </html>
