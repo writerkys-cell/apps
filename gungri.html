@@ -28,6 +28,12 @@
   src:local('a환상'), local('A환상'), local('a환상체'), local('환상'), local('AHwansang'), local('a Hwansang');
   font-display:swap;
 }
+/* 김동훈 타자기(2026년 12월 17일, 작가가 정함) — 맥에 설치한 서체를 쓴다(파일은 올리지 않는다). 없는 기기는 고운돋움으로 보인다 */
+@font-face{
+  font-family:'김동훈타자기';
+  src:local('김동훈 타자기'), local('KimDonghunTypewriter-Regular'), local('KimDonghun Typewriter');
+  font-display:swap;
+}
 :root{
   --desk:#e8e9e6;
   --desk-2:#dfe0dc;
@@ -372,6 +378,8 @@ body.phone #ph{display:block;position:absolute;inset:0;overflow-y:auto;-webkit-o
   <h2>설 정</h2>
   <div class="row"><label for="fSound">타건음 · 마진벨 · 캐리지 리턴</label><input type="checkbox" id="fSound"></div>
   <div class="row" id="rowPaper"><label for="fPaper">용지</label><select id="fPaper"><option value="a5">A5</option><option value="a4">A4</option></select></div>
+  <div class="row"><label for="fFont">종이 글씨</label><select id="fFont"><option value="kdh">김동훈 타자기</option><option value="gowun">고운돋움</option></select></div>
+  <p class="hint" id="fontHint" style="display:none">이 기기에는 김동훈 타자기 서체가 설치되어 있지 않아 고운돋움으로 보입니다.</p>
   <p class="hint">시간은 재지 않습니다. 마당의 루틴 「궁리」를 누르면 단축어 「궁리」가 잽니다.</p>
   <div class="actions"><button class="p" data-close>닫기</button></div>
 </div></div>
@@ -420,9 +428,15 @@ const CFG={size:17,lh:1.9,sound:true,hold:true,smart:true,paper:'a5'};
 const PHONE=/iPhone|iPod/.test(navigator.userAgent||'')||location.hash==='#phone';   /* #phone은 맥에서 아이폰 화면을 시험할 때만 */
 let PH=null;   /* 아이폰의 손으로 쓰는 궁리 — 아래 「아이폰」 절 */
 function applyPaper(){ const a4=CFG.paper==='a4'; document.documentElement.style.setProperty('--pgw',a4?'21cm':'14.8cm'); document.documentElement.style.setProperty('--pgh',a4?'29.7cm':'21cm'); }
-try{ const c=JSON.parse(localStorage.getItem(CFGKEY)||'null'); if(c&&c.sound===false) CFG.sound=false; if(c&&c.paper==='a4') CFG.paper='a4'; }catch(e){}
-applyPaper();
-function saveCFG(){ try{ localStorage.setItem(CFGKEY,JSON.stringify({sound:CFG.sound,paper:CFG.paper})); }catch(e){} }
+/* 종이 글씨(2026년 12월 17일, 작가가 정함) — 설정에서 김동훈 타자기(기본) · 고운돋움. 종이의 활자(--font-type)와 제목 줄(--font-title)만 바꾼다.
+   김동훈 타자기는 기기에 설치된 서체를 local()로 부른다 — 없으면 그대로 고운돋움이 나온다. */
+CFG.font='kdh';
+const FONT_GOWUN="'Gowun Dodum','Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',system-ui,sans-serif";
+function applyFont(){ const f=CFG.font==='gowun'?FONT_GOWUN:"'김동훈타자기',"+FONT_GOWUN; document.documentElement.style.setProperty('--font-type',f); document.documentElement.style.setProperty('--font-title',f); }
+function kdhHere(){ if(!document.fonts||!document.fonts.load) return Promise.resolve(true); return document.fonts.load("17px '김동훈타자기'",'가').then(a=>a.length>0&&a.every(f=>f.status==='loaded')).catch(()=>false); }
+try{ const c=JSON.parse(localStorage.getItem(CFGKEY)||'null'); if(c&&c.sound===false) CFG.sound=false; if(c&&c.paper==='a4') CFG.paper='a4'; if(c&&c.font==='gowun') CFG.font='gowun'; }catch(e){}
+applyPaper(); applyFont();
+function saveCFG(){ try{ localStorage.setItem(CFGKEY,JSON.stringify({sound:CFG.sound,paper:CFG.paper,font:CFG.font})); }catch(e){} }
 const S={id:null,cells:[],cur:0,anchor:null,comp:'',lastTyped:null,insMode:false,dirty:false,chain:null,floor:0,pasteOK:false,memo:false};
 let composing=false;   /* 한글 조합 중 — iOS는 isComposing을 못 믿는다 */
 let SID=Date.now().toString(36)+Math.random().toString(36).slice(2,6);   /* 이 종이의 id — 보내는 줄의 id에 쓴다 */
@@ -1494,7 +1508,9 @@ function newPaper(){
   if(!HW) openWorks('start');   /* 루틴에서 작품을 받아 왔으면 묻지 않는다 */
 }
 $('#bNew').addEventListener('click',newPaper);
-$('#bSet').addEventListener('click',()=>{ $('#fSound').checked=CFG.sound; $('#fPaper').value=CFG.paper; $('#rowPaper').style.display=PHONE?'none':''; open('#vSet'); });
+function fontHint(){ const h=$('#fontHint'); if(CFG.font!=='kdh'){ h.style.display='none'; return; } kdhHere().then(ok=>{ h.style.display=ok?'none':''; }); }
+$('#bSet').addEventListener('click',()=>{ $('#fSound').checked=CFG.sound; $('#fPaper').value=CFG.paper; $('#fFont').value=CFG.font; $('#rowPaper').style.display=PHONE?'none':''; fontHint(); open('#vSet'); });
+$('#fFont').addEventListener('change',e=>{ CFG.font=e.target.value==='gowun'?'gowun':'kdh'; saveCFG(); applyFont(); fontHint(); (document.fonts&&document.fonts.ready?document.fonts.ready:Promise.resolve()).then(()=>render(false)); });
 $('#fPaper').addEventListener('change',e=>{ CFG.paper=e.target.value==='a4'?'a4':'a5'; saveCFG(); applyPaper(); render(false); });
 $('#fSound').addEventListener('change',e=>{ CFG.sound=e.target.checked; saveCFG(); if(CFG.sound) click(); });
 $('#bHelp').addEventListener('click',()=>open('#vHelp'));
