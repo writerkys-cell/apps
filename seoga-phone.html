@@ -59,6 +59,7 @@ textarea{resize:none;line-height:1.6}
 .toggle.on{border-color:var(--moss);color:var(--moss)}
 .toggle .box{width:13px;height:13px;border:1px solid currentColor;display:inline-block;border-radius:1px}
 .toggle.on .box{background:var(--moss)}
+.readrow{display:flex;align-items:center;gap:12px;margin-top:14px;font-size:14px;color:var(--ink-soft);word-break:keep-all}.readrow .toggle{margin-top:0;flex:none;min-height:44px;font-size:16px}
 .rowbtns{display:flex;gap:12px;align-items:center;margin-top:26px;flex-wrap:wrap}
 .primary{background:var(--ink);color:var(--paper);border:none;padding:13px 30px;border-radius:var(--radius);font-size:17px;letter-spacing:.1em;min-width:55%}
 .ghost{background:none;border:1px solid var(--line);padding:11px 18px;border-radius:var(--radius);font-size:15px}
@@ -365,6 +366,7 @@ function bookHTML(){
   return `<div class="bt">${esc(b.title)}</div><div class="ba">${[b.author,b.page?'지금 '+b.page+'쪽':'아직 적은 쪽이 없습니다'].filter(Boolean).map(esc).join(' · ')}</div>
     ${docHTML(b)}
     <div class="field"><label for="pg">몇 쪽</label><div class="pg"><input type="number" inputmode="numeric" id="pg" value="${b.page||''}" placeholder="쪽"><span>쪽</span></div></div>
+    ${readHTML(b)}
     <div class="field"><div class="seg"><button class="${quoteOn?'':'on'}" onclick="setQuote(false)">아이디어</button><button class="${quoteOn?'on q':''}" onclick="setQuote(true)">모델 문장</button></div>
       <textarea id="tx" rows="4" placeholder="${quoteOn?'본보기로 삼을 책의 문장':'이 쪽에서 떠오른 생각 · 그냥 밑줄도 여기에 · 비워도 됩니다'}" aria-label="${quoteOn?'모델 문장':'아이디어'}"></textarea>
       <textarea id="cm" rows="2" style="font-size:15px;margin-top:6px" placeholder="${quoteOn?'왜 좋은가 · 짜임, 리듬, 시점, 시간의 흐름… · 비워도 됩니다':'코멘트 · 어디에 쓸지, 무엇과 이어지는지 · 비워도 됩니다'}" aria-label="${quoteOn?'왜 좋은가':'코멘트'}"></textarea></div>
@@ -409,7 +411,7 @@ async function saveToNote(){
 }
 function restoreCur(){ let id=''; try{ id=sessionStorage.getItem(CURKEY)||''; sessionStorage.removeItem(CURKEY); }catch(e){}
   if(id&&findB(id)){ cur=id; view='book'; scanOn=null; quoteOn=false; } }
-function back(){ view='list'; cur=null; render(); window.scrollTo(0,0); }
+function back(){ readEnd(); view='list'; cur=null; render(); window.scrollTo(0,0); }
 /* ── 다른 앱에서 책을 펴서 열기(2026년 12월 3일, 작가가 정함 — 대출증) ──
    주소 #읽기=<책 id 또는 제목>&돌아갈곳=<같은 폴더의 html>. 서가(seoga.html)의 #읽기=와 같은 이름이다. 읽는 중·읽기 대기에서 id, 없으면 제목(띄어쓰기 무시)으로 찾는다.
    목록을 아직 받지 않았으면 기다렸다가(load 끝) 연다. 돌아갈곳은 이 창의 sessionStorage에 두어 수첩에 다녀와도 「대출증으로」가 남는다. 주소의 해시는 읽은 뒤 지운다 */
@@ -451,6 +453,22 @@ function openVflat(){
   keepDraft();
   location.href='shortcuts://run-shortcut?name='+enc(vflatName());
 }
+/* 30분 읽기(2026년 12월 18일, 작가가 정함 — 자기 전에 최소 30분, 그 뒤는 마음대로). 단축어 「독서」를 부른다: 30분 타이머는 단축어 안에 있고 분은 넘기지 않는다. 시간은 재지 않는다(대출증을 거치지 않는다).
+   누른 책과 때를 'seoga.phone.read' {id, at}에 두어, 읽는 사이 화면이 새로 열려도 그 책의 쪽 칸이 펴진다(여섯 시간). 쪽을 적거나 「뒤로」를 누르면 지운다 */
+const READKEY='seoga.phone.read', READSC='독서';
+const readNow=()=>{ const r=lsGet(READKEY,null); return r&&r.id&&Date.now()-(r.at||0)<21600000?r:null; };
+const readEnd=()=>{ try{ localStorage.removeItem(READKEY); }catch(e){} };
+function readHTML(b){
+  if(!isIOS()) return '';
+  const r=readNow(), on=r&&r.id===b.id, hm=new Date(on?r.at:0).toLocaleTimeString('ko-KR',{hour:'numeric',minute:'2-digit'});
+  return `<div class="readrow"><button class="toggle${on?' on':''}" onclick="readStart()">${on?'30분 다시':'30분 읽기'}</button><span>${on?esc(hm)+'부터 읽는 중 · 알람이 울리면 쪽을 적습니다':'알람이 30분 뒤에 울립니다'}</span></div>`;
+}
+function readStart(){
+  const b=findB(cur); if(!b) return;
+  lsSet(READKEY,{id:b.id,at:Date.now()}); keepInputs(()=>{}); keepDraft();
+  location.href='shortcuts://run-shortcut?name='+enc(READSC);
+}
+function restoreRead(){ const r=readNow(); if(r&&view!=='book'&&findB(r.id)){ cur=r.id; view='book'; scanOn=null; quoteOn=false; } }
 function restoreDraft(){
   const d=lsGet(DRAFTKEY,null); try{ localStorage.removeItem(DRAFTKEY); }catch(e){}
   if(!d||!d.id||Date.now()-(d.at||0)>1800000||!findB(d.id)) return null;
@@ -468,7 +486,7 @@ function save(){
   const ent={bookId:b.id,mid:uid(),to,text,scan,quote,date:today(),at:now}; if(cmt) ent.cmt=cmt;
   out.push(ent); lsSet(OUTKEY,out);
   /* 화면은 먼저 고쳐 둔다 */
-  if(setPage) b.page=to; b.last=now;
+  if(setPage){ b.page=to; readEnd(); } b.last=now;
   C.wait=C.wait.filter(x=>x.id!==b.id||!(x.page>0)); if(b.page>0&&!C.reading.includes(b)) C.reading.push(b);
   C.reading.sort((a,z)=>z.last.localeCompare(a.last)); lsSet(CACHEKEY,C);
   toast([setPage?to+'쪽':'',text?(quote?'모델 문장을 적었습니다':'아이디어를 적었습니다'):''].filter(Boolean).join(' · '));
@@ -527,7 +545,7 @@ takeScanLink();   /* 단축어 「스캔」에서 돌아왔으면 주소를 받�
 scanSay();
 restoreCur();     /* 수첩에 다녀왔으면 그 책을 펴 둔다 */
 fromHash();       /* 대출증에서 책을 눌러 왔으면 그 책을 편다 */
-const draft0=want?null:restoreDraft();   /* vFlat에 다녀오는 사이 화면이 새로 열렸으면 적던 것을 되살린다 */
+const draft0=want?null:restoreDraft(); if(!want) restoreRead();   /* 「30분 읽기」를 누른 책(12월 18일) */   /* vFlat에 다녀오는 사이 화면이 새로 열렸으면 적던 것을 되살린다 */
 render();
 if(draft0&&view==='book'){ [['pg',draft0.pg],['tx',draft0.tx],['cm',draft0.cm]].forEach(([k,v])=>{ const e=document.getElementById(k); if(e&&v) e.value=v; }); }
 window.addEventListener('hashchange',()=>{ fromHash(); render(); window.scrollTo(0,0); }); setState(out.length?'on':'');
