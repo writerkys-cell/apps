@@ -12,7 +12,8 @@ const VER = 'v1', PAGES = 'apps-' + VER, FONTS = 'fonts-' + VER;
 const CORE = ['madang.html', 'ticket.html', 'daechul.html', 'note.html', 'sai.html', 'bangjeom.html', 'dari.html', 'manual.html', 'sijak.html', 'gungri.html',
               'snap.html', 'snap-icon.png', 'dari-icon.png', 'seoga-phone.html',   /* 12월 16일 — 아이폰 첫 화면에 이것만 둔다 */
               'lecture-phone.html', 'lecture-phone-icon.png',   /* 강연 폰 앱 — 전부터 이 이름(sw.js)을 불러 인터넷 없는 강연장에서 열던 앱이다. 빼지 않는다 */
-              'madang-icon.png', 'ticket-icon.png', 'bangjeom-icon.png'];
+              'madang-icon.png', 'ticket-icon.png', 'bangjeom-icon.png',
+              'typewriter.html', 'gungri-kdh.woff2'];   /* 12월 17일 밤 — 타자기는 밖에서 생각날 때 여는 앱(궁리 시간의 앱)이 되었다. 김동훈 타자기 서체 파일도 */
 const WAIT = 4000;
 
 const fill = async how => {
