@@ -757,7 +757,8 @@ jakLocal();
 /* 마당 안에서 열기(2026년 12월 16일, 작가가 정함) — 아이폰 · 아이패드 홈 화면의 마당에서는 티켓을 새 창이 아니라 이 창에서 연다.
    그래야 티켓이 개찰 뒤 여는 snap(아이폰) · 다리(아이패드)도 이 창에 열려 마당과 저장소(로그인 · 글감)를 함께 쓴다. 맥과 사파리 탭은 전처럼 새 창.
    돌아오는 길: 이 창의 sessionStorage 'madang.in' — 티켓 · snap · 다리가 보고 머리줄에 「‹ 마당」을 둔다 */
-const INWIN = IOS && (navigator.standalone || matchMedia('(display-mode: standalone)').matches), INWIN_APPS = { ticket: 1, snap: 1, dari: 1, gungri: 1 };   // 12월 17일: 소설 칸 · 글감이 여는 snap · 다리도, 같은 날 궁리도
+const INWIN = IOS && (navigator.standalone || matchMedia('(display-mode: standalone)').matches), INWIN_APPS = { ticket: 1, snap: 1, dari: 1, gungri: 1, seogap: 1 };   // seogap: 폰 서가(같은 창 — 「마당으로」로 돌아온다)
+   // 12월 17일: 소설 칸 · 글감이 여는 snap · 다리도, 같은 날 궁리도
 if (INWIN){ try{ sessionStorage.setItem('madang.in', '1'); }catch(e){} }
 function openApp(url, app){   // 노트·티켓의 openApp과 같다: 이미 떠 있으면 그 창을 앞으로
   const u = new URL(url, location.href), name = winName(app);
@@ -1045,9 +1046,17 @@ function saiRepDue(t, k){
 }
 /* 「오늘」에서 고른 다른 앱의 일(2026년 12월 9일, 작가가 정함) — 오늘 앱(sai.html)의 APPS · appOf와 같게. 바꾸면 함께.
    체크 칸이 없다: 누르면 그 앱이 그 일을 고른 채 열리고(티켓 · 대출증 #일=<id>, 노트 #프리=<id>), 끝내기는 거기서. 거기서 오늘 끝낸 일은 줄 그은 채 남는다 */
+/* 책(읽기 일)과 그 걸음 → 서가의 쪽수 적기(2026년 12월 17일, 작가가 정함 — 전에는 대출증). 맥은 seoga.html#읽기=<책>, 아이폰 · 아이패드는 seoga-phone.html#읽기=<책>&돌아갈곳=<이 앱>.
+   책 = 그 일에 건 서가의 책 id(ref.id), 없으면 제목의 <…>, 그것도 없으면 제목. 서가 · 폰 서가는 id와 제목을 모두 받는다. 「오늘」 앱 · 방점의 같은 함수와 같게(바꾸면 함께) */
+const bookInTitle = s => { const m = /[<〈《]\s*([^<>〈〉《》]+?)\s*[>〉》]/.exec(String(s || '')); return m ? m[1].replace(/\s+/g, ' ').trim() : ''; };
+const bookOf = t => String((t.ref && t.ref.id) || bookInTitle(t.text) || String(t.text || '').replace(/\s+/g, ' ').trim());
+function seogaGo(p){
+  const b = encodeURIComponent('읽기') + '=' + encodeURIComponent(bookOf(p)), n = String(p.text || '').trim();
+  return { href: IOS ? 'seoga-phone.html#' + b + '&' + encodeURIComponent('돌아갈곳') + '=madang.html' : 'seoga.html#' + b, app: IOS ? 'seogap' : 'seoga', lab: '서가', tip: `누르면 서가가 「${n}」의 쪽수 적기를 연 채 열립니다` };
+}
 const SAI_APPS = { ticket:{ lab:'티켓', file:'ticket.html', key:'일' }, daechul:{ lab:'대출증', file:'daechul.html', key:'일' }, note:{ lab:'노트', file:'note.html', key:'프리' } };
 const SAI_PAID = { write:1, bon:1, gae:1, rev:1, lecture:1, meet:1, etc:1 };
-const saiApp = t => { const k = (t && t.kind) || ''; return !t || t.rep ? '' : SAI_PAID[k] ? 'ticket' : k === 'read' ? 'daechul' : k === 'free' ? 'note' : ''; };
+const saiApp = t => { const k = (t && t.kind) || ''; return !t || t.rep ? '' : SAI_PAID[k] ? 'ticket' : k === 'read' ? 'seoga' : k === 'free' ? 'note' : ''; };
 function saiRows(){
   const { T } = amTasks(); if (!T) return null;
   const today = keyOf(new Date()), hl = saiPicks().hl, open = [], done = [];
@@ -1085,7 +1094,9 @@ function saiRows(){
 const SAI_AUTO = u => /^https:\/\/writerkys-cell\.github\.io\/apps\/seoga/.test(u) || /\/apps\/botaegi(-phone)?\.html$/.test(u);   // 방점이 붙인 자동 링크(오늘 앱의 isAuto와 같다)
 function saiGo(t, app){
   if (!app && t.pj){ const { T } = amTasks(), p = T && T.find(x => String(x.id) === String(t.pj)); const pa = p && !p.rep ? saiApp(p) : '';
+    if (pa === 'seoga') return seogaGo(p);
     if (pa === 'ticket' || pa === 'daechul') return { href: SAI_APPS[pa].file + '#' + encodeURIComponent(SAI_APPS[pa].key) + '=' + encodeURIComponent(String(p.id)), app: pa, lab: SAI_APPS[pa].lab, tip: pa === 'ticket' ? `누르면 티켓이 열리고 「${String(p.text || '').trim()}」 장부로 시간을 잽니다` : `누르면 대출증이 「${String(p.text || '').trim()}」을 고른 채 열립니다` }; }   // 걸음 → 그 프로젝트의 앱(쓰기 · 심사는 티켓, 읽기는 대출증의 그 책)
+  if (app === 'seoga') return seogaGo(t);
   if (app) return { href: SAI_APPS[app].file + '#' + encodeURIComponent(SAI_APPS[app].key) + '=' + encodeURIComponent(String(t.id)), app, lab: SAI_APPS[app].lab, tip: `누르면 ${SAI_APPS[app].lab}${app === 'ticket' ? '이' : '가'} 이 일을 고른 채 열립니다` };
   const u = String(t.url || '').trim();
   if (/^https?:\/\/\S+$/.test(u) && !SAI_AUTO(u)){ const mail = /^https:\/\/mail\.google\.com\//.test(u); return { href: u, ext: true, lab: mail ? '메일' : '링크', tip: mail ? '누르면 그 메일이 열립니다' : '누르면 걸어 둔 링크가 열립니다' }; }
