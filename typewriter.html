@@ -563,6 +563,7 @@ function loadDB(){
   try{const c=localStorage.getItem(KEY+'.cfg'); if(c) Object.assign(CFG,JSON.parse(c));}catch(e){}
 }
 function saveDB(){
+  try{ cgSoon(); }catch(e){}   /* 초고로 (앱이 다 읽히기 전의 저장은 건너뛴다) — 저장 · 받기 · 꼬리표 바꿈 뒤에 바뀐 작품 종이만 보낸다 */
   try{localStorage.setItem(KEY,JSON.stringify(DB));}
   catch(e){toast('저장 공간이 가득 찼습니다. 서랍에서 백업을 내려받고 오래된 원고를 지워 주세요.');}
 }
@@ -2420,6 +2421,53 @@ async function sendDari(id){
 }
 $('#bDari').addEventListener('pointerdown',e=>e.preventDefault());
 $('#bDari').addEventListener('click',()=>sendDari());
+
+/* ── 초고로(2026년 12월 18일, 작가가 정함) ─────────────────
+   타자기 = 초고, 스크리브너 원고 = 다듬기. 작품 꼬리표가 달린 종이는 저장될 때마다 맥의 글감통 서버(/api/chogo)로 간다.
+   서버는 writerKYS/초고/<작품>/스크리브너/Notes/에 「제목 (tw-종이id).txt」로 두고, 스크리브너가 「외부 폴더와 동기화」로
+   그 작품의 바인더 「초고」 폴더에 스스로 들여온다(열고 닫을 때, 또는 「파일 › 동기화 › 외부 폴더와 지금」). 클로드도 이 앱도 .scriv 안은 건드리지 않는다.
+   · 맥에서만(아이폰 · 아이패드에는 서버가 없다). 아이패드에서 친 종이는 맞추기로 맥에 내려온 뒤 맥의 타자기가 보낸다.
+   · 보내는 글 = 다리로와 같은 깨끗한 본문(paperText)에서 첫 줄(제목)을 뺀 것. 제목은 파일 이름 → 바인더 제목.
+   · 보낸 글의 지문을 이 기기에 적어(타자기.chogo) 바뀐 종이만 다시 보낸다. 작품 폴더가 아직 스크리브너와 이어지지 않았으면 서버가 빈 폴더만 만들고 하루 한 번 알린다.
+   · 작품 이름 = 스크리브너 프로젝트 이름(wkCode). 지운 종이 · 꼬리표를 뗀 종이의 파일은 그대로 둔다. */
+const CG_KEY='타자기.chogo', CG_ON=!PHONE&&!(/iPad/.test(navigator.userAgent||'')||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent||'')));
+let CG=(()=>{ let o=null; try{ o=JSON.parse(localStorage.getItem(CG_KEY)||'null'); }catch(e){} o=o&&typeof o==='object'?o:{}; return {s:o.s||{},n:o.n||{}}; })(), cgT=0, cgBusy=false, cgDown=0, cgBase='';
+const cgSave=()=>{ try{ localStorage.setItem(CG_KEY,JSON.stringify(CG)); }catch(e){} };
+function cgSoon(ms){ if(!CG_ON) return; clearTimeout(cgT); cgT=setTimeout(cgFlush,ms==null?2500:ms); }
+function cgBases(){ let b='http://localhost:8790'; try{ const c=JSON.parse(localStorage.getItem('jeongri.conf')||'null'); if(c&&c.mbBase) b=String(c.mbBase); }catch(e){} b=b.replace(/\/+$/,''); return b==='https://localhost:8791'?[b]:[b,'https://localhost:8791']; }
+async function cgPost(o){
+  const L=cgBase?[cgBase]:cgBases();
+  for(const b of L){
+    try{
+      const r=await fetch(b+'/api/chogo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)});
+      if(r.status===404) return {old:true};
+      cgBase=b; return await r.json();
+    }catch(e){}
+  }
+  cgBase=''; return null;
+}
+async function cgFlush(){
+  if(!CG_ON||cgBusy) return;
+  if(cgDown&&Date.now()-cgDown<600000) return;
+  cgBusy=true;
+  try{
+    const day=new Date().toDateString();
+    for(const d of DB.docs.slice()){
+      const wk=wkFor(d), work=wk?wkCode(wk):''; if(!work) continue;
+      const cells=unpack(d), all=paperText(cells); if(!all) continue;
+      const cut=all.indexOf('\n'), body=cut<0?'':all.slice(cut+1).trim(), title=d.title||docTitle(cells)||'제목 없음';
+      if(!body) continue;
+      const key=drHash(work+'\u0001'+title+'\u0001'+body);
+      if(CG.s[d.id]===key) continue;
+      const r=await cgPost({work,id:d.id,title,text:body});
+      if(!r){ cgDown=Date.now(); break; }            /* 서버가 꺼져 있다 — 10분 뒤에 다시 */
+      if(r.old){ cgDown=Date.now(); break; }          /* 옛 서버 */
+      if(r.ok){ CG.s[d.id]=key; cgSave(); continue; }
+      if(r.setup){ if(CG.n[work]!==day){ CG.n[work]=day; cgSave(); toast('‘'+work+'’의 초고 폴더(writerKYS/초고/'+work+'/스크리브너)가 아직 스크리브너와 이어지지 않았습니다 — 그 작품의 스크리브너에서 「파일 › 동기화 › 외부 폴더와」로 이으면 종이가 「초고」로 들어갑니다',7000); } continue; }
+    }
+  }finally{ cgBusy=false; }
+}
+if(CG_ON){ setTimeout(()=>cgSoon(4000),0); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) cgSoon(); }); }
 /* 표시 단추(2026년 12월 8일, 작가가 정함) — ⌘E를 누를 수 없는 터치 기기에서도 문장을 표시한다. 누를 때 글 칸의 초점(화면 자판)을 뺏지 않는다 */
 $('#bMark').addEventListener('pointerdown',e=>e.preventDefault());
 $('#bMark').addEventListener('mousedown',e=>e.preventDefault());
