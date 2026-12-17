@@ -235,6 +235,8 @@ button:focus-visible{outline:2px solid var(--insert);outline-offset:2px}
 #docs .grp{display:flex;align-items:baseline;gap:10px;padding:16px 0 6px;margin-top:6px;border-bottom:1px solid var(--ink-3)}
 #docs .grp:first-child{margin-top:0;padding-top:4px}
 #docs .grp .gn{font-size:13.5px;font-weight:600;color:var(--ink)}
+#docs .grp .gadd{align-self:center;flex:none;width:22px;height:22px;padding:0;border:1px solid var(--ink-3);border-radius:50%;background:transparent;font-family:var(--font-ui);font-size:14px;line-height:20px;color:var(--ink-2);cursor:pointer}
+#docs .grp .gadd:hover{background:var(--desk-2);color:var(--ink);border-color:var(--ink-2)}
 #docs .grp .gm{flex:1;font-family:var(--font-type);font-size:11px;color:var(--ink-3)}
 #docs .grp .ga{display:flex;gap:1px}
 #docs .grp .ga button{border:0;background:transparent;font-family:var(--font-ui);font-size:11.5px;color:var(--ink-3);cursor:pointer;padding:3px 5px;border-radius:2px;white-space:nowrap}
@@ -636,9 +638,9 @@ function groupNameOf(id){
   GN={id,name}; return name;
 }
 addEventListener('focus',()=>{ GN.id=null; try{ showTitle(); }catch(e){} });
-addEventListener('storage',e=>{ if(e.key==='bangjeom.state'){ GN.id=null; try{ showTitle(); }catch(e){} } });
+addEventListener('storage',e=>{ if(e.key==='bangjeom.state'||e.key===WK_KEY){ if(e.key===WK_KEY) try{ WKM=JSON.parse(e.newValue||'null')||WKM; }catch(_){} GN.id=null; try{ showTitle(); }catch(e){} } });
 function showTitle(){
-  const t=docTitle(S.cells), el=$('#titleView'), g=groupNameOf(S.id);
+  const t=docTitle(S.cells), el=$('#titleView'), g=S.id?groupNameOf(S.id):(NEWWK?wkTitle(NEWWK):'');
   el.innerHTML=(g?'<span class="gn">'+esc(g)+' · </span>':'')+esc(t||'제목 없음');
   el.classList.toggle('none',!t);
 }
@@ -651,7 +653,7 @@ function gauge(){
     h+='<br><span class="mark">표시 '+runs+(went?' · <span class="go" title="다리 열기">다리 '+went+'</span>':'')+'</span>';
   }
   { const sd0=sentOf(S.id), ob=$('#bDariOpen'); if(ob) ob.hidden=!(sd0&&Object.keys(sd0).length); }
-  const gw=wkOf(S.id); if(gw) h+='<br><span class="mark" title="다리로 보내는 문장은 다리를 거쳐 타이핑의 이 작품 인박스로 돌아옵니다">→ '+esc(gw.name||'작품')+'</span>';
+  const gw=wkOf(S.id); if(gw) h+='<br><span class="mark" title="다리로 보내는 문장은 다리를 거쳐 타이핑의 이 작품 인박스로 돌아옵니다">→ '+esc(wkTitle(gw))+'</span>';
   $('#gauge').innerHTML=h;
 }
 
@@ -1325,6 +1327,7 @@ function saveDoc(loud){
   if(!d){
     d={id:S.id||('d'+Date.now().toString(36)),created:Date.now(),sessions:[]};
     S.id=d.id; DB.docs.unshift(d);
+    if(NEWWK){ const w=NEWWK; NEWWK=null; setWk(d,w); }   /* + 로 끼운 종이 — 처음 저장될 때 작품 꼬리표를 단다 */
   }
   d.title=t; d.t=p.t; d.k=p.k; d.i=p.i; d.d=p.d; d.g=p.g; d.c=p.c; d.updated=Date.now();
   if(SESS){
@@ -1342,7 +1345,7 @@ function saveDoc(loud){
 }
 function openDoc(id){
   const d=DB.docs.find(x=>x.id===id); if(!d) return;
-  S.id=d.id; S.cells=unpack(d); S.cur=S.cells.length; S.anchor=null;
+  S.id=d.id; S.cells=unpack(d); S.cur=S.cells.length; S.anchor=null; NEWWK=null;
   S.lastTyped=null; S.chain=null; S.floor=S.cur; S.insMode=false; S.dirty=false; SESS=null;
   closeAll(); render(true); ime.focus();
   toast('불러왔습니다. 끝에서 이어 쓰면 됩니다.');
@@ -1350,7 +1353,7 @@ function openDoc(id){
 function newDoc(){
   if(S.dirty) saveDoc(false);
   S.id=null; S.cells=[]; S.cur=0; S.anchor=null; S.lastTyped=null; S.chain=null; S.floor=0;
-  S.insMode=false; S.dirty=false; SESS=null;
+  S.insMode=false; S.dirty=false; SESS=null; NEWWK=null;
   closeAll(); render(true); ime.focus();
 }
 async function copyPlain(cells){
@@ -1490,71 +1493,152 @@ let DRAW=[];
    홈 화면에 올린 마당처럼 방점을 연 적이 없는 저장소에는 bangjeom.state가 없어 서랍이 묶이지 않았다(아이패드).
    그래서 서랍을 그릴 때 · 창에 돌아올 때 frees만 읽어 와(30초에 한 번까지) 타자기.frees에 둔다. 받은 것을 먼저 쓰고, 없으면 같은 저장소의 bangjeom.state.
    연결: bangjeom.cfg(마당 · 방점이 넣는다) → 없으면 다리로의 미래 주소 · 키(DR_URL · DR_KEY)와 목록 'bangjeom'. 읽기만 한다 */
-const FR_KEY='타자기.frees';
-let FR=(()=>{ try{ const o=JSON.parse(localStorage.getItem(FR_KEY)||'null'); return o&&o.R&&typeof o.R==='object'&&!Array.isArray(o.R)?o:null; }catch(e){ return null; } })(), frAt=0, frBusy=false;
+/* 2026년 12월 17일(작가가 정함): 방점의 프리 대장은 없어졌다. 서랍은 이제 **방점의 글쓰기 일**로 묶는다 — 마당의 「소설」 칸과 같은 목록이다.
+   끝내지 않은 쓰기 · 본고 · 개고 · 개정 일 가운데 스크리브너 링크가 걸린 것. 작품 = 스크리브너 프로젝트 이름(코드), 보이는 이름 = 방점의 일 제목.
+   종이의 작품 꼬리표는 궁리와 같은 꼴 {id:'scv:'+코드, name:코드} — 다리는 이름으로 그 작품의 글감 폴더를 찾는다.
+   목록은 bangjeom.cfg(마당 · 방점이 넣는다), 없으면 다리로의 미래 주소 · 키에서 읽기만 한다(30초에 한 번까지). 타자기는 방점에 쓰지 않는다 */
+const BT_KEY='타자기.bjworks';
+let BT=(()=>{ try{ const o=JSON.parse(localStorage.getItem(BT_KEY)||'null'); return o&&Array.isArray(o.L)?o:null; }catch(e){ return null; } })(), btAt=0, btBusy=false;
+try{ localStorage.removeItem('타자기.frees'); }catch(e){}
 function frConf(){
   let c=null; try{ c=JSON.parse(localStorage.getItem('bangjeom.cfg')||'null'); }catch(e){}
   if(c&&c.url&&c.key) return {url:String(c.url).replace(/\/+$/,''), key:c.key, list:c.list||'bangjeom'};
   return (typeof DR_URL!=='undefined'&&DR_URL&&DR_KEY)?{url:DR_URL, key:DR_KEY, list:(c&&c.list)||'bangjeom'}:null;
 }
-async function pullFrees(force){
-  if(frBusy||(!force&&Date.now()-frAt<30000)) return;
-  let c=null; try{ c=frConf(); }catch(e){} if(!c) return;
-  frBusy=true; frAt=Date.now();
-  try{
-    const r=await fetch(c.url+'/rest/v1/bangjeom?id=eq.'+encodeURIComponent(c.list)+'&select=frees:data->frees',{headers:{apikey:c.key,Authorization:'Bearer '+c.key},cache:'no-store'});
-    if(!r.ok) return;
-    const j=await r.json(), R=j&&j[0]&&j[0].frees;
-    if(!R||typeof R!=='object'||Array.isArray(R)) return;
-    const changed=!FR||JSON.stringify(FR.R)!==JSON.stringify(R);
-    FR={at:Date.now(),R}; try{ localStorage.setItem(FR_KEY,JSON.stringify(FR)); }catch(e){}
-    if(changed){ GN.id=null; try{ showTitle(); }catch(e){} if($('#vDrawer').classList.contains('on')) drawer(); }
-  }catch(e){ /* 끊겼으면 다음에 */ }
-  finally{ frBusy=false; }
-}
-addEventListener('focus',()=>pullFrees());
-document.addEventListener('visibilitychange',()=>{ if(!document.hidden) pullFrees(); });
-setTimeout(()=>pullFrees(true),0);
-function bjFrees(){
-  if(FR&&FR.R) return FR.R;
-  try{ const st=JSON.parse(localStorage.getItem('bangjeom.state')||'null'); const R=st&&st.frees; return R&&typeof R==='object'&&!Array.isArray(R)?R:null; }catch(e){ return null; }
-}
-function drawGroups(){
-  const R=bjFrees(), byT={};
-  if(R) Object.keys(R).forEach(id=>{ const e=R[id]; if(!e||!e.t) return; const k=freeTn(e.t), o=byT[k];
-    /* 제목이 같은 것이 여럿이면 프리 일을, 그다음엔 아직 끝내지 않은 것을 앞세운다 */
-    if(!o||(o.w&&!e.w)||(!!o.w===!!e.w&&(o.d||o.x)&&!e.d&&!e.x)) byT[k]=e; });
-  const by={}, out=[];
-  DB.docs.slice().sort((a,b)=>b.updated-a.updated).forEach(d=>{
-    const e=(R&&d.bj&&R[d.bj])||byT[freeTn(d.title)]||null;
-    const g=freeTn((e&&e.g)||(d.wk&&d.wk.name)||'');
-    const st=e?(e.d?'done':e.x?'gone':'live'):'';
-    let grp=by[g]; if(!grp){ grp=by[g]={name:g,docs:[]}; out.push(grp); }
-    grp.docs.push({d,st});
+const jakNorm=v=>String(v||'').normalize('NFC').replace(/\s+/g,'').toLowerCase();
+const jakCode=u=>{                       /* 궁리 · 마당과 같다. writerKYS · 템플릿은 작품으로 보지 않는다 */
+  if(!/^(x-scrivener-item|scrivener):/i.test(String(u||'').trim())) return '';
+  let x=String(u); try{ x=decodeURIComponent(x); }catch(e){}
+  const m=/([^\/]+)\.scriv(?=[\/?#]|$)/i.exec(x.normalize('NFC')), c=m?m[1].trim():'';
+  return !c||c==='writerKYS'||c==='템플릿'?'':c;
+};
+function jakList(T){
+  if(!Array.isArray(T)) return null;
+  const seen=new Set(), L=[];
+  T.forEach(t=>{
+    if(!t||t.done||t.echo||t.gam||t.hold||!/^(write|bon|gae|rev)$/.test(t.kind||'')) return;
+    const code=jakCode(t.url); if(!code||seen.has(jakNorm(code))) return; seen.add(jakNorm(code));
+    const n=String(t.text||'').replace(/\s+/g,' ').trim();
+    L.push({code, name:(n||code)+(t.kind==='rev'&&!/개정/.test(n)?' (개정)':''), due:String(t.due||'').slice(0,10)});
   });
-  out.forEach(g=>{ g.docs.sort((a,b)=>((a.st==='done'||a.st==='gone')?1:0)-((b.st==='done'||b.st==='gone')?1:0)); });   /* 쓰는 종이가 위, 끝난 종이가 아래(그 안에서는 손본 차례) */
-  out.sort((a,b)=>(a.name?0:1)-(b.name?0:1));                                                                              /* 글에 속하지 않은 종이는 맨 아래 */
-  return out;
+  return L.sort((a,b)=>(a.due||'9')<(b.due||'9')?-1:(a.due||'9')>(b.due||'9')?1:0);   /* 마감이 가까운 것이 위 */
+}
+function works(){
+  if(BT&&BT.L) return BT.L;
+  try{ const st=JSON.parse(localStorage.getItem('bangjeom.state')||'null'); return jakList(st&&st.tasks)||[]; }catch(e){ return []; }
+}
+async function pullWorks(force){
+  if(btBusy||(!force&&Date.now()-btAt<30000)) return;
+  let c=null; try{ c=frConf(); }catch(e){} if(!c) return;
+  btBusy=true; btAt=Date.now();
+  try{
+    const r=await fetch(c.url+'/rest/v1/bangjeom?id=eq.'+encodeURIComponent(c.list)+'&select=tasks:data->tasks',{headers:{apikey:c.key,Authorization:'Bearer '+c.key},cache:'no-store'});
+    if(r.ok){
+      const j=await r.json(), L=jakList(j&&j[0]&&j[0].tasks);
+      if(L){
+        const changed=!BT||JSON.stringify(BT.L)!==JSON.stringify(L);
+        BT={at:Date.now(),L}; try{ localStorage.setItem(BT_KEY,JSON.stringify(BT)); }catch(e){}
+        if(changed) wkRedraw();
+      }
+    }
+  }catch(e){ /* 끊겼으면 지난번 것으로 */ }
+  finally{ btBusy=false; }
+  wkSync();
+}
+addEventListener('focus',()=>pullWorks());
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden) pullWorks(); });
+setTimeout(()=>pullWorks(true),0);
+
+/* 작품 꼬리표를 기기끼리 맞춘다(2026년 12월 17일) — 다시 프로젝트의 종이 칸에는 작품 자리가 없다.
+   그래서 「어느 종이가 어느 작품인지」만 미래의 표 madang의 줄 'tw-work'에 둔다: {v:1, m:{종이id:{id, name, at}}}. 뗀 것은 id ''.
+   종이마다 at이 늦은 쪽을 쓴다. 이 기기에도 서버에도 없는 종이의 줄은 60일 뒤에 걷는다 */
+const WK_KEY='타자기.wk', WK_ROW='tw-work';
+let WKM=(()=>{ try{ const o=JSON.parse(localStorage.getItem(WK_KEY)||'null'); return o&&o.m&&typeof o.m==='object'?o:{m:{},dirty:false}; }catch(e){ return {m:{},dirty:false}; } })(), wkBusy=false, wkT=0;
+const wkSave=()=>{ try{ localStorage.setItem(WK_KEY,JSON.stringify(WKM)); }catch(e){} };
+const wkCode=wk=>wk&&wk.id?(String(wk.id).startsWith('scv:')?String(wk.id).slice(4):String(wk.name||'')):'';
+function wkFor(d){
+  if(!d) return null;
+  const r=WKM.m[d.id]; if(r) return r.id?{id:r.id,name:r.name}:null;
+  return d.wk&&d.wk.id?d.wk:null;
+}
+function wkTitle(wk){                    /* 보일 때는 방점의 일 제목 */
+  if(!wk) return '';
+  const c=jakNorm(wkCode(wk)), w=c&&works().find(x=>jakNorm(x.code)===c);
+  return w?w.name:(wk.name||'작품');
+}
+function setWk(d,wk){
+  if(!d) return;
+  const now=wk&&wk.id?{id:String(wk.id),name:String(wk.name||'')}:null, was=wkFor(d);
+  if((was?was.id+'|'+was.name:'')===(now?now.id+'|'+now.name:'')&&WKM.m[d.id]) return;
+  if(now) d.wk=now; else delete d.wk;
+  WKM.m[d.id]={id:now?now.id:'',name:now?now.name:'',at:Date.now()}; WKM.dirty=true; wkSave(); saveDB();
+  clearTimeout(wkT); wkT=setTimeout(()=>wkSync(),800);
+}
+function wkRedraw(){ GN.id=null; try{ showTitle(); gauge(); }catch(e){} if($('#vDrawer').classList.contains('on')) drawer(); }
+async function wkSync(){
+  if(wkBusy) return;
+  let c=null; try{ c=frConf(); }catch(e){} if(!c) return;
+  wkBusy=true;
+  try{
+    const h={apikey:c.key,Authorization:'Bearer '+c.key};
+    const r=await fetch(c.url+'/rest/v1/madang?select=data&id=eq.'+WK_ROW,{headers:h,cache:'no-store'});
+    if(!r.ok) return;
+    const j=await r.json(), rm=(j&&j[0]&&j[0].data&&j[0].data.m)||{}, m={}, old=Date.now()-60*86400000;
+    new Set([...Object.keys(rm),...Object.keys(WKM.m)]).forEach(id=>{
+      const a=WKM.m[id], b=rm[id], e=!a?b:!b?a:((a.at||0)>=(b.at||0)?a:b);
+      if(e&&!((e.at||0)<old&&!DB.docs.some(d=>d.id===id))) m[id]=e;
+    });
+    const before=JSON.stringify(WKM.m);
+    if(JSON.stringify(m)!==JSON.stringify(rm)){
+      const p=await fetch(c.url+'/rest/v1/madang',{method:'POST',headers:{...h,'Content-Type':'application/json',Prefer:'resolution=merge-duplicates,return=minimal'},
+        body:JSON.stringify({id:WK_ROW,data:{v:1,m},device:'typewriter',updated_at:new Date().toISOString()})});
+      WKM.dirty=!p.ok;
+    }else WKM.dirty=false;
+    WKM.m=m; wkSave();
+    if(JSON.stringify(m)!==before) wkRedraw();
+  }catch(e){ /* 다음에 */ }
+  finally{ wkBusy=false; }
+}
+
+/* 묶기: 방점의 작품마다 한 묶음(종이가 없어도 보인다 — 그 자리의 + 로 새 종이를 끼운다).
+   방점에서 끝났거나 사라진 작품의 종이는 꼬리표 이름의 묶음으로, 꼬리표가 없는 종이는 「그 밖」(맨 아래)으로 */
+function drawGroups(){
+  const out=[], by={}, rest=[], other={name:'',docs:[]};
+  works().forEach(w=>{ const g={name:w.name,wk:{id:'scv:'+w.code,name:w.code},docs:[]}; by[jakNorm(w.code)]=g; out.push(g); });
+  DB.docs.slice().sort((a,b)=>b.updated-a.updated).forEach(d=>{
+    const wk=wkFor(d), k=jakNorm(wkCode(wk));
+    let g=k?by[k]:null;
+    if(!g&&wk){ g=by[k]={name:wk.name||'작품',wk,docs:[]}; rest.push(g); }
+    (g||other).docs.push({d,st:''});
+  });
+  return out.concat(rest, other.docs.length?[other]:[]);
+}
+/* 작품의 새 종이(+) — 빈 종이를 끼우고, 첫 글자를 칠 때 저장되면서 꼬리표가 붙는다 */
+let NEWWK=null;
+function newWorkDoc(wk){
+  if(S.memo) closeMemo();
+  newDoc(); NEWWK=wk&&wk.id?{id:wk.id,name:wk.name}:null;
+  render(false);
+  toast('‘'+wkTitle(NEWWK)+'’의 새 종이를 끼웠습니다');
 }
 function drawer(){
-  pullFrees();
+  pullWorks();
   const box=$('#docs');
-  if(!DB.docs.length){ box.innerHTML='<div class="empty">아직 서랍이 비었습니다.</div>'; DRAW=[]; }
+  DRAW=drawGroups();
+  if(!DRAW.length){ box.innerHTML='<div class="empty">아직 서랍이 비었습니다.</div>'; }
   else{
-    DRAW=drawGroups();
     const named=DRAW.some(g=>g.name);
     box.innerHTML=DRAW.map((g,gi)=>{
-      const closed=g.docs.filter(x=>x.st==='done'||x.st==='gone').length;
       const head=!named?'':'<div class="grp">'
         +'<span class="gn">'+esc(g.name||'그 밖')+'</span>'
-        +'<span class="gm">종이 '+g.docs.length+(closed?' · 끝난 것 '+closed:'')+'</span>'
-        +(g.name?'<span class="ga">'+(closed?'<button data-gdone="'+gi+'">끝난 종이 삭제</button>':'')+'<button class="del" data-gall="'+gi+'">모두 삭제</button></span>':'')
+        +(g.wk?'<button class="gadd" data-gadd="'+gi+'" title="이 작품의 새 종이">+</button>':'')
+        +'<span class="gm">'+(g.docs.length?'종이 '+g.docs.length:'')+'</span>'
+        +(g.name&&g.docs.length?'<span class="ga"><button class="del" data-gall="'+gi+'">모두 삭제</button></span>':'')
         +'</div>';
       return head+g.docs.map(x=>{
         const d=x.d, cells=unpack(d), dt=new Date(d.updated), day=(dt.getMonth()+1)+'.'+dt.getDate();
-        const tag=x.st==='done'?'<span class="st">완료</span>':x.st==='gone'?'<span class="st" title="끝내지 않은 채 방점의 목록에서 사라진 프리입니다">지움</span>':'';
-        return '<div class="doc'+(tag?' closed':'')+'">'
-          +'<span class="nm" data-open="'+d.id+'">'+esc(d.title||'제목 없음')+'</span>'+tag
+        return '<div class="doc">'
+          +'<span class="nm" data-open="'+d.id+'">'+esc(d.title||'제목 없음')+'</span>'
           +'<span class="meta">'+sheets(cells).toFixed(1)+'매'+(d.pr?' · '+d.pr+'쇄':'')+' · '+day+(d.note?' · '+esc(d.note):'')+'</span>'
           +'<span class="act">'
           +'<button data-open="'+d.id+'">열기</button>'
@@ -1571,7 +1655,7 @@ function drawer(){
   const sy=SY.user?('<b>'+esc(SY.user.email)+'</b>로 이어져 있습니다. 두 기기가 저절로 맞춰집니다.'):'이 기기에만 있습니다.';
   $('#drawerHint').innerHTML='원고 '+DB.docs.length+'편 · '+total.toLocaleString()+'자 — '+sy+'<br>'
     +(ex?'마지막으로 내보낸 때 : '+ex:'아직 한 번도 내보내지 않았습니다.')
-    +'<br>종이는 방점에서 건 글별로 묶입니다. <b>완료</b>는 방점에서 끝낸 프리의 종이입니다. 묶음을 지우기 전에 <b>내보내기</b>로 파일을 남겨 두세요.'
+    +'<br>종이는 방점의 글쓰기 일(스크리브너 링크가 걸린 것)별로 묶입니다. 작품 이름 옆 <b>+</b>를 누르면 그 작품의 새 종이를 끼웁니다. 그 종이에서 다리로 보내는 문장에는 작품 꼬리표가 붙습니다. 묶음을 지우기 전에 <b>내보내기</b>로 파일을 남겨 두세요.'
     +'<br><b>전체 바꾸기</b>는 이 기기의 원고를 파일의 것으로 통째로 갈아 끼웁니다. 다른 기기로 건너갈 때 쓰세요.';
   open('#vDrawer');
 }
@@ -1587,13 +1671,15 @@ function delGroup(gi,onlyClosed){
   DB.docs=DB.docs.filter(x=>!ids.has(x.id)); saveDB();
   ids.forEach(id=>syncDelete(id));
   if(S.id&&ids.has(S.id)){   /* 끼워 둔 종이를 지웠다 — 빈 종이로 바꾼다(그대로 두면 다음 저장 때 새 원고로 되살아난다) */
-    S.id=null; S.cells=[]; S.cur=0; S.anchor=null; S.lastTyped=null; S.chain=null; S.floor=0; S.insMode=false; S.dirty=false; SESS=null;
+    S.id=null; S.cells=[]; S.cur=0; S.anchor=null; S.lastTyped=null; S.chain=null; S.floor=0; S.insMode=false; S.dirty=false; SESS=null; NEWWK=null;
     render(true);
   }
   toast('「'+g.name+'」의 종이 '+list.length+'편을 지웠습니다');
   drawer();
 }
 $('#docs').addEventListener('click',e=>{
+  const ab=e.target.closest('[data-gadd]');
+  if(ab){ const g=DRAW[+ab.dataset.gadd]; if(g&&g.wk) newWorkDoc(g.wk); return; }
   const gb=e.target.closest('[data-gdone],[data-gall]');
   if(gb){ if(gb.dataset.gdone!=null) delGroup(+gb.dataset.gdone,true); else delGroup(+gb.dataset.gall,false); return; }
   const b=e.target.closest('[data-open],[data-tidy],[data-copy],[data-print],[data-del]'); if(!b) return;
@@ -1964,6 +2050,7 @@ async function syncPull(){
         continue;
       }
       if(!local&&(DB.trash||[]).includes(r.id)) continue;   /* 이 기기에서 지웠는데 서버에는 아직 닿지 않았다 — 되살리지 않는다 */
+      if(!local&&(r.created||r.updated||0)<PURGE_AT){ syncDelete(r.id); continue; }   /* 12월 17일 서랍 비우기 전의 종이 */
       if(local&&local.rev===r.rev) continue;            /* 그대로다 */
       if(local&&local.rev==null&&local.updated>r.updated) continue;  /* 아직 못 올린 내 것이 새롭다 */
       const {data:b}=await sb.from('bodies').select('*').eq('id',r.id).maybeSingle();
@@ -2145,7 +2232,7 @@ function hlRuns(cells){
   }
   return out;
 }
-function wkOf(id){ const d=id?DB.docs.find(x=>x.id===id):null; return d&&d.wk&&d.wk.id?d.wk:null; }   /* 이 종이에 걸린 작품(방점에서 건 것) */
+function wkOf(id){ const d=id?DB.docs.find(x=>x.id===id):null; return d?wkFor(d):(!id&&NEWWK?NEWWK:null); }   /* 이 종이에 걸린 작품. 아직 저장되지 않은 + 종이면 그 작품 */   /* 이 종이에 걸린 작품(방점에서 건 것) */
 function sentOf(id){ const d=id?DB.docs.find(x=>x.id===id):null; return d&&d.sent?d.sent:null; }
 function sentIdx(){
   const sd=sentOf(S.id); if(!sd) return null;
@@ -2192,7 +2279,7 @@ async function sendDari(){
   if(!d){ toast('아직 아무것도 치지 않았습니다.'); return; }
   const sd=d.sent||{};
   const fresh=hlRuns(S.cells).filter(r=>r.text&&!sd[r.key]);
-  const seen=new Set(), q=drQ(), now=Date.now(), title=docTitle(S.cells), wk=d.wk&&d.wk.id?d.wk:null;
+  const seen=new Set(), q=drQ(), now=Date.now(), title=docTitle(S.cells), wk=wkFor(d);
   let n=0;
   for(const r of fresh){
     if(seen.has(r.key)) continue; seen.add(r.key);
@@ -2203,7 +2290,7 @@ async function sendDari(){
   const res=await drFlush();
   if(!n&&!res){ toast('새로 보낼 표시가 없습니다 — 건질 문장에 커서를 두고 ⌘E'); return; }
   const what=n?'글감 '+n+'개':'기다리던 글감';
-  const back=n&&wk?' · ‘'+(wk.name||'작품')+'’의 새 원고로 돌아옵니다':'';
+  const back=n&&wk?' · ‘'+wkTitle(wk)+'’의 글감으로 갑니다':'';
   toast((res==='sent'?what+(n?'를':'을')+' 다리에 넣었습니다'
        :res==='login'?what+' — 수첩에 로그인하면 다리에 올라갑니다'
        :what+' — 이어지면 다리에 올라갑니다')+back, res==='sent'?{label:'다리 열기',fn:openDari}:null);
@@ -2276,6 +2363,7 @@ function freeSettle(){
 }
 function openFree(title,tid,wk){
   if(S.memo) closeMemo();
+  NEWWK=null;
   if(S.dirty||(!S.id&&S.cells.length)) saveDoc(false);
   const byNew=(a,b)=>(b.updated||0)-(a.updated||0);
   let d=(tid&&DB.docs.filter(x=>x.bj===tid).sort(byNew)[0])||DB.docs.filter(x=>freeTn(x.title)===freeTn(title)).sort(byNew)[0]||null;
@@ -2292,16 +2380,40 @@ function openFree(title,tid,wk){
   /* 작품 꼬리표 — 방점·책상이 넘긴 그대로 종이에 적는다. 넘기지 않았으면(작품을 걸지 않았거나 뗐다) 지운다 */
   d=DB.docs.find(x=>x.id===S.id);
   if(d){
-    const had=d.wk&&d.wk.id?d.wk.id+'|'+(d.wk.name||''):'', now=wk?wk.id+'|'+wk.name:'';
-    if(had!==now){ if(wk) d.wk=wk; else delete d.wk; saveDB(); }
+    const w0=wkFor(d), had=w0?w0.id+'|'+(w0.name||''):'', now=wk?wk.id+'|'+wk.name:'';
+    if(had!==now) setWk(d,wk);
   }
   FREE_NEW=made&&S.id?{id:S.id,title:title,tid:tid,wk:wk,text:plain(S.cells)}:null;
   closeAll(); render(true); ime.focus();
   const el=$('#caret'); if(el) el.scrollIntoView({block:'center'});
   toast((wk?'‘'+(wk.name||'작품')+'’ · ':'')+(made?'새 종이를 끼웠습니다 — 「'+title+'」':'쓰던 종이를 다시 끼웠습니다. 끝에서 이어 쓰면 됩니다.'));
 }
+function workFromHash(h){
+  const i=h.indexOf('='); if(i<0) return false;
+  let k='',v=''; try{ k=decodeURIComponent(h.slice(0,i)); v=decodeURIComponent(h.slice(i+1)); }catch(e){ return false; }
+  if(k!=='작품') return false;
+  const code=String(v.split('|')[0]||'').replace(/\s+/g,' ').trim();
+  try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){}
+  if(!code) return true;
+  const wk={id:'scv:'+code,name:code};
+  const run=()=>{
+    const d=DB.docs.filter(x=>jakNorm(wkCode(wkFor(x)))===jakNorm(code)).sort((a,b)=>(b.updated||0)-(a.updated||0))[0];
+    if(d){ if(S.id!==d.id){ if(S.dirty) saveDoc(false); openDoc(d.id); } closeAll(); toast('‘'+wkTitle(wk)+'’ · 쓰던 종이입니다. 새로 쓰려면 서랍에서 +'); }
+    else newWorkDoc(wk);
+  };
+  (async()=>{                          /* 다른 기기에서 쓴 그 작품의 종이가 아직 내려오지 않았을 수 있다 — 먼저 받는다(3초까지) */
+    const wait=ms=>new Promise(r=>setTimeout(r,ms));
+    if(sbReady()&&navigator.onLine!==false){
+      try{ await Promise.race([(async()=>{ if(!SY.bootP) SY.bootP=syncBoot(); await SY.bootP;
+        if(SY.user){ let n=0; while(SY.busy&&n++<40) await wait(50); await syncPull(); } await wkSync(); })(), wait(3000)]); }catch(e){}
+    }
+    run();
+  })();
+  return true;
+}
 function freeFromHash(){
   const h=location.hash.replace(/^#/,''); if(!h) return false;
+  if(workFromHash(h)) return true;
   let p; try{ p=new URLSearchParams(h); }catch(e){ return false; }
   if(!p.has('프리')&&!p.has('free')) return false;
   const title=String(p.get('프리')||p.get('free')||'').replace(/\s+/g,' ').trim(), tid=String(p.get('id')||'');
@@ -2313,8 +2425,21 @@ function freeFromHash(){
 }
 window.addEventListener('hashchange',freeFromHash);
 
+/* ── 12월 17일 서랍 비우기(작가가 정함) ───────────────
+   프리 대장이 없어져 그 전의 종이를 모두 걷는다. 12월 17일 14시(한국 시각) 전에 만든 종이는 이 기기에서 지우고 서버에도 지우기를 보낸다(syncDelete).
+   다른 기기에서 아직 내려오지 않은 옛 종이도 받아 올 때 들이지 않고 지운다(syncPull). 한 번만 — DB.purged.
+   지운 것은 이 기기의 '타자기.v1.지운것-1217'에 한 벌 남긴다(자리가 모자라면 남기지 않는다) */
+const PURGE_AT=Date.UTC(2026,11,17,5,0);
+function purgeOld(){
+  if((DB.purged||0)>=PURGE_AT) return;
+  const old=DB.docs.filter(d=>(d.created||d.updated||0)<PURGE_AT);
+  if(old.length){ try{ localStorage.setItem(KEY+'.지운것-1217',JSON.stringify(old)); }catch(e){} }
+  DB.docs=DB.docs.filter(d=>!old.includes(d)); DB.purged=PURGE_AT; saveDB();
+  old.forEach(d=>syncDelete(d.id));
+}
+
 /* ── 켜기 ─────────────────────────────────────────── */
-loadDB(); applyCFG(); ffLoad();
+loadDB(); applyCFG(); ffLoad(); purgeOld();
 const last=DB.docs.slice().sort((a,b)=>b.updated-a.updated)[0];
 const p=new URLSearchParams(location.search);
 if(last&&!(p.get('새로')||p.get('new'))){
