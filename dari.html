@@ -255,7 +255,7 @@ nav button .n{color:var(--inju);margin-left:.25rem;font-variant-numeric:tabular-
           <div class="rsrc" id="tpResSrc"></div>
           <div class="rl">조사 <span class="rbtn"><button type="button" class="lnk" id="tpAskDig" title="이 글을 쓰는 데 알아야 할 사실을 조사해 달라는 부탁 글을 복사합니다. 클로드에 붙여 넣고, 답을 아래 칸에 붙여 넣습니다">조사 부탁</button><button type="button" class="lnk" id="tpAskSrc" title="이 글에 맞는 책 · 논문 · 사료를 찾아 달라는 부탁 글을 복사합니다. 클로드에 붙여 넣고, 답을 아래 칸에 붙여 넣습니다">관련서 찾기</button></span></div>
           <div id="tpResView" hidden title="주소를 누르면 브라우저에서 열립니다. 글을 누르면 고칠 수 있습니다"></div>
-          <textarea id="tpResText" placeholder="클로드의 답을 여기에 붙여 넣습니다. 답 아래의 복사 단추로 복사해야 링크의 주소가 함께 옵니다(끌어서 고르면 「링크 1」 글자만 옵니다). 글감통 카드의 「출처 · 조사」가 됩니다." spellcheck="false" autocorrect="off" autocapitalize="off"></textarea>
+          <textarea id="tpResText" placeholder="클로드의 답을 여기에 붙여 넣습니다. 출처는 주소로 옵니다. 「스크리브너로」를 누르면 노트로 갑니다." spellcheck="false" autocorrect="off" autocapitalize="off"></textarea>
         </div>
       </details>
       <div class="tprev empty" id="tpPrev"></div>
@@ -1111,9 +1111,19 @@ function paintScv(){
   var ni = document.createElement("input"); ni.type = "text"; ni.className = "nm"; ni.placeholder = "작품 이름 더하기";
   row(ni, "", "글감 폴더의 링크", function(v, nameEl){ if(!wkKey(nameEl.value)){ if(v) toast("작품 이름을 먼저 적어 주세요"); return; } if(!v) return; scvSet(nameEl.value, v); paintScv(); });
 }
+/* 2026년 12월 17일(작가가 정함): 스크리브너는 주소 뒤에서 스페이스바를 누르면 링크로 바꾼다 — 「[링크 1](주소)」 양식이 필요 없다.
+   부탁 글은 이제 주소만 달라고 하고, 전에 받은 조사의 마크다운 링크는 복사할 때만 주소로 푼다(저장된 글은 그대로).
+   「냈다([링크 1](a), [링크 2](b)).」 → 「냈다. a b」 */
+var MD_LINK_GROUP = /\(\s*((?:\[[^\]\n]{1,80}\]\(https?:\/\/[^\s)]+\)[\s,，、]*)+)\)([.,;。]?)/g, MD_LINK = /\[[^\]\n]{1,80}\]\((https?:\/\/[^\s)]+)\)/g;
+function plainLinks(t){
+  return String(t || "").replace(MD_LINK_GROUP, function(all, g, p){
+    var us = []; g.replace(MD_LINK, function(x, u){ us.push(u); return x; });
+    return (p || "") + " " + us.join(" ");
+  }).replace(MD_LINK, "$1");
+}
 function scvText(m, t){
   var title = String(m.title || "").replace(/\s+/g, " ").trim() || defTitle(t);
-  var note = [cardSrc(m), m.src && m.src.cmt ? normal(m.src.cmt).trim() : "", normal(m.res || "").trim()].filter(Boolean).join("\n");
+  var note = [cardSrc(m), m.src && m.src.cmt ? normal(m.src.cmt).trim() : "", plainLinks(normal(m.res || "").trim())].filter(Boolean).join("\n");
   var tag = m.work && m.work.name ? String(m.work.name).replace(/\s+/g, "") : "";
   return [title, normal(t).trim(), cardSum(m), note, tag || "글감"].filter(Boolean).join("\n\n");
 }
@@ -1205,28 +1215,29 @@ function outBack(m){   /* 기다리는 것을 인박스로 되돌린다 — 넣�
    왼쪽 창에 접혀 있다. 제목(m.title, 비우면 첫 문장의 앞부분) · 출처 한 줄(cardSrc, 저절로) · 조사(m.res — 주소와 그 주소를 설명하는 글).
    「조사 부탁」 · 「관련서 찾기」는 정리의 helpPrompt(dig · src)와 같은 부탁 글을 복사한다. 답은 작가가 조사 칸에 붙여 넣는다.
    「링크 읽고 정리」는 옮기지 않았다(작가가 정함). 쓰는 칸에는 글만 남는다 */
-var WEB_RULE = "지켜 주실 것:\n- 웹 검색을 실제로 해서 찾은 것만 적어 주세요. 기억에 기대어 있을 법한 제목이나 사실을 지어내지 마세요.\n- 항목마다 직접 확인한 주소를 붙여 주세요. 주소를 붙일 수 없는 것은 \"못 찾은 것\"에 적습니다.\n- 출처는 문장 안에 마크다운 링크로 넣습니다. 보이는 글자는 [링크 1], 같은 항목에 출처가 둘 이상이면 [링크 1], [링크 2] … 로 하고, 주소는 괄호 안에 넣습니다. 예: 1936년에 처음 문을 열었다([링크 1](https://example.com/a), [링크 2](https://example.com/b)). 번호는 항목마다 1부터 다시 셉니다. 주소를 글자로 드러내 적지 마세요.\n- 한국어 자료를 먼저 찾고, 모자라면 일본어와 영어 자료도 찾습니다.\n- 글의 문장이나 줄거리를 대신 쓰지 마세요. 제가 직접 읽고 확인할 실마리만 필요합니다.";
+var WEB_RULE = "지켜 주실 것:\n- 웹 검색을 실제로 해서 찾은 것만 적어 주세요. 기억에 기대어 있을 법한 제목이나 사실을 지어내지 마세요.\n- 항목마다 직접 확인한 주소를 붙여 주세요. 주소를 붙일 수 없는 것은 \"못 찾은 것\"에 적습니다.\n- 출처는 문장을 마친 뒤 한 칸 띄우고 주소만 적습니다. 출처가 둘 이상이면 주소를 한 칸씩 띄워 잇습니다. 예: 1936년에 처음 문을 열었다. https://example.com/a https://example.com/b\n- 주소를 괄호로 감싸거나 마크다운 링크([글자](주소))로 쓰지 마세요. 주소 바로 뒤에 마침표나 쉼표를 붙이지 마세요.\n- 한국어 자료를 먼저 찾고, 모자라면 일본어와 영어 자료도 찾습니다.\n- 글의 문장이나 줄거리를 대신 쓰지 마세요. 제가 직접 읽고 확인할 실마리만 필요합니다.";
 function resTitle(m){ var t = (tpOn() && cur() === m ? tpOutgoing() : "") || m.base || m.seed || ""; return String(m.title || "").replace(/\s+/g, " ").trim() || defTitle(t); }
 function helpPrompt(m, kind){
   /* 2026년 12월 8일(작가가 정함): 글을 고쳐 다시 부탁하면 조사가 깊어지게 —
      왼쪽 글(지금까지 쓴 글)과 오른쪽에 쓰는 글을 둘 다 싣고, 조사 칸에 쌓인 앞의 조사도 실어 "되풀이하지 말고 새로 필요해진 것을 더 깊이"라고 적는다 */
   var now = normal(tpOn() && cur() === m ? tpOutgoing() : "").trim(), seed = normal(m.seed || "").trim(), left = normal(m.base || "").trim();
   if(left === seed) left = "";   /* 아직 왼쪽으로 보낸 적이 없다 — 왼쪽에 보이는 것은 처음 적은 것 */
-  var body = now || left || seed, both = !!(now && left && now !== left), prev = normal(m.res || "").trim();
+  var body = now || left || seed, both = !!(now && left && now !== left), prev = plainLinks(normal(m.res || "").trim());   /* 12/17: 앞의 조사도 주소만으로 — 옛 양식을 따라 하지 않게 */
   var ctx = "제목: " + (resTitle(m) || "(없음)") + "\n" + (m.work && m.work.name ? "이 글이 들어갈 작품: " + m.work.name + "\n" : "")
           + (seed && seed !== body && seed !== left ? "\n처음 적은 것:\n" + seed + "\n" : "")
           + (both ? "\n지금까지 쓴 글:\n" + left + "\n\n지금 쓰고 있는 글(가장 새 생각입니다):\n" + now : "\n제가 적어 둔 것:\n" + (body || "(없음)"))
           + (prev ? "\n\n지금까지 조사한 것(앞서 받은 답입니다):\n" + prev
-                  + "\n\n위의 조사는 이미 가지고 있습니다. 같은 내용을 되풀이하지 말고, 지금의 글에서 새로 필요해진 것과 앞의 조사에서 더 깊이 들어가야 할 것을 찾아 주세요. 앞의 조사와 어긋나는 것을 찾으면 그것도 적어 주세요. 링크 번호는 이번 답 안에서 다시 1부터 붙입니다." : "");
+                  + "\n\n위의 조사는 이미 가지고 있습니다. 같은 내용을 되풀이하지 말고, 지금의 글에서 새로 필요해진 것과 앞의 조사에서 더 깊이 들어가야 할 것을 찾아 주세요. 앞의 조사와 어긋나는 것을 찾으면 그것도 적어 주세요." : "");
   if(kind === "src") return "제가 쓰려는 글에 필요한 자료를 찾고 있습니다. 아래 메모에 맞는 책, 논문, 사료를 웹에서 찾아 주세요.\n\n" + ctx + "\n\n" + WEB_RULE
-    + "\n- 당대의 기록(번역본 포함), 연구서와 논문, 일반 독자용 책을 가려 주세요.\n- 열 건 안쪽으로, 쓸모가 큰 것부터 적습니다.\n\n답은 아래 형식만 지켜서, 앞뒤 설명 없이 써 주세요.\n\n## 찾은 자료\n- 제목 — 저자, 출판사, 펴낸 해\n  풀이: 무엇을 다루는지 한 줄. (사료 / 연구서 / 논문 / 일반서) ([링크 1](확인한 주소))\n\n## 못 찾은 것\n- 찾아보았으나 확인하지 못한 것";
+    + "\n- 당대의 기록(번역본 포함), 연구서와 논문, 일반 독자용 책을 가려 주세요.\n- 열 건 안쪽으로, 쓸모가 큰 것부터 적습니다.\n\n답은 아래 형식만 지켜서, 앞뒤 설명 없이 써 주세요.\n\n## 찾은 자료\n- 제목 — 저자, 출판사, 펴낸 해\n  풀이: 무엇을 다루는지 한 줄. (사료 / 연구서 / 논문 / 일반서) 확인한 주소\n\n## 못 찾은 것\n- 찾아보았으나 확인하지 못한 것";
   return "제가 쓰려는 글에 필요한 사실을 조사하고 있습니다. 아래 메모를 글로 쓰려면 알아야 할 것을 웹에서 조사해 주세요.\n\n" + ctx + "\n\n" + WEB_RULE
-    + "\n- 알아낸 것은 한 줄에 하나씩 적고, 그 문장 안에 출처 링크를 넣습니다.\n- 자료마다 말이 다르면 \"설이 갈리는 곳\"에 무엇이 어떻게 다른지 적습니다.\n\n답은 아래 형식만 지켜서, 앞뒤 설명 없이 써 주세요.\n\n## 알아낸 것\n- 사실 하나([링크 1](주소), [링크 2](주소))\n\n## 설이 갈리는 곳\n- 무엇이 어떻게 다른지([링크 1](주소), [링크 2](주소))\n\n## 못 찾은 것\n- 더 알아봐야 할 것 한 줄";
+    + "\n- 알아낸 것은 한 줄에 하나씩 적고, 문장을 마친 뒤 한 칸 띄우고 출처 주소를 적습니다.\n- 자료마다 말이 다르면 \"설이 갈리는 곳\"에 무엇이 어떻게 다른지 적습니다.\n\n답은 아래 형식만 지켜서, 앞뒤 설명 없이 써 주세요.\n\n## 알아낸 것\n- 사실 하나. 주소 주소\n\n## 설이 갈리는 곳\n- 무엇이 어떻게 다른지. 주소 주소\n\n## 못 찾은 것\n- 더 알아봐야 할 것 한 줄";
 }
 var resEl = { box:$("#tpRes"), sum:$("#tpResSum"), title:$("#tpTitle"), src:$("#tpResSrc"), text:$("#tpResText"), view:$("#tpResView") };
 /* 조사 칸은 두 얼굴(2026년 12월 8일, 작가가 정함) — 글이 있으면 읽는 얼굴(resEl.view)로 보이고 그 안의 주소를 누르면 새 창(기본 브라우저)에서 열린다.
    주소가 아닌 곳을 누르면 고치는 얼굴(textarea)로 바뀌고, 칸을 벗어나면 다시 읽는 얼굴. 비어 있으면 늘 고치는 얼굴 */
 /* 답 속의 링크(2026년 12월 8일, 작가가 정함): 부탁 글이 출처를 문장 안의 마크다운 링크 [링크 1](주소)로 달라고 한다.
+   (12월 17일부터 부탁 글은 주소만 달라고 한다 — 아래는 전에 받은 조사를 위해 그대로 둔다)
    읽는 얼굴은 그것을 「링크 1」이라는 누를 수 있는 글자로 보이고(주소는 title에), 그냥 적힌 주소도 전처럼 누를 수 있게 한다. 저장되는 글은 붙여 넣은 그대로 */
 var RES_LINK = /\[([^\]\n]{1,80})\]\((https?:\/\/[^\s)]+)\)|https?:\/\/[^\s<>"'）)\]]+/g;
 function resLinkify(t){
