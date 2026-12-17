@@ -356,6 +356,8 @@ body.phone #phEd.on{display:flex;flex-direction:column;gap:10px;position:fixed;l
     margin:0 0 1.2em;white-space:pre-wrap;
   }
   #print .bd{white-space:pre-wrap;text-align:justify;text-justify:inter-character}
+  #print .back{break-before:page;font-family:var(--font-ui);font-size:9pt;line-height:1.7;white-space:pre-wrap;color:#222}
+  #print .back b{display:block;font-weight:400;letter-spacing:.3em;margin:0 0 1em;color:#555}
   #print .meta{
     font-family:var(--font-ui);font-size:9pt;line-height:1.5;letter-spacing:.04em;
     color:#333;margin:2.4em 0 0;white-space:normal;text-align:right;break-inside:avoid;
@@ -376,6 +378,7 @@ body.phone #phEd.on{display:flex;flex-direction:column;gap:10px;position:fixed;l
     </span>
     <span class="grp" id="gSend">
       <button class="t" id="bMark" title="고칠 곳에 커서를 두고(또는 대목을 골라 놓고) 누르면 표시합니다. 다시 누르면 지웁니다 — ⌘E와 같습니다. 아이폰에서 그 문단이 물들어 보입니다">표시</button>
+      <button class="t" id="bBack" title="이 종이의 뒷면 — 다리에서 온 출처 · 조사, 손으로 적는 메모. 본문의 글자 수에 들지 않습니다">뒷면</button>
       <button class="t" id="bDari" title="이 종이 전체를 작품 꼬리표와 함께 다리의 인박스로 보냅니다">다리로</button>
     </span>
     <span class="grp">
@@ -477,12 +480,21 @@ body.phone #phEd.on{display:flex;flex-direction:column;gap:10px;position:fixed;l
   <div class="row"><label>인쇄 좌우 여백</label><input type="text" class="num" id="fPM" inputmode="decimal" autocomplete="off" spellcheck="false"> cm</div>
   <div class="row"><label>인쇄 아래위 여백</label><input type="text" class="num" id="fPV" inputmode="decimal" autocomplete="off" spellcheck="false"> cm</div>
   <div class="row"><label>수정용 인쇄 (줄 간격 2.5로 벌리기)</label><input type="checkbox" id="fLoose"></div>
+  <div class="row"><label>인쇄에 뒷면 넣기 (새 쪽에)</label><input type="checkbox" id="fPBack"></div>
   <p class="hint">화면 종이와 인쇄 용지는 따로 고릅니다. 넓은 A4 화면에서 치고 A5로 뽑아도 됩니다. 글은 인쇄할 때 그 용지에 맞춰 다시 흐릅니다. 화면과 인쇄의 여백도 따로 놉니다. 화면은 넓게 두고 읽기 편하게, 인쇄는 3cm를 비워 손으로 고쳐 쓸 자리를 만드는 식입니다. 그래서 줄 바뀌는 자리는 화면과 종이가 서로 다릅니다.</p>
   <div class="actions"><button class="p" data-close>닫기</button></div>
 </div></div>
 
 
 <!-- 도움말 -->
+<div class="veil" id="vBack"><div class="card">
+  <h2>뒷 면</h2>
+  <p class="hint" id="backFor"></p>
+  <textarea id="backText" spellcheck="false" style="width:100%;min-height:16em;box-sizing:border-box;font:inherit;font-size:14px;line-height:1.7;padding:10px 12px;border:1px solid var(--edge);background:#fff;color:var(--ink);resize:vertical"></textarea>
+  <p class="hint">출처 · 조사 · 메모를 두는 자리입니다. 본문의 글자 수에 들지 않고, 스크리브너 「초고」에는 문서 끝의 주석으로 갑니다. 기기끼리 맞춰집니다.</p>
+  <div class="actions"><button class="p" data-close>닫기</button></div>
+</div></div>
+
 <div class="veil" id="vHelp"><div class="card">
   <h2>도 움 말</h2>
   <div class="keys">
@@ -1400,14 +1412,14 @@ function openDoc(id){
   const d=DB.docs.find(x=>x.id===id); if(!d) return;
   S.id=d.id; S.cells=unpack(d); S.cur=S.cells.length; S.anchor=null; NEWWK=null;
   S.lastTyped=null; S.chain=null; S.floor=S.cur; S.insMode=false; S.dirty=false; SESS=null;
-  closeAll(); render(true); ime.focus();
+  closeAll(); render(true); ime.focus(); try{ backShow(); }catch(e){}
   toast('불러왔습니다. 끝에서 이어 쓰면 됩니다.');
 }
 function newDoc(){
   if(S.dirty) saveDoc(false);
   S.id=null; S.cells=[]; S.cur=0; S.anchor=null; S.lastTyped=null; S.chain=null; S.floor=0;
   S.insMode=false; S.dirty=false; SESS=null; NEWWK=null;
-  closeAll(); render(true); ime.focus();
+  closeAll(); render(true); ime.focus(); try{ backShow(); }catch(e){}
 }
 async function copyPlain(cells){
   const txt=plain(cells).replace(/\n{3,}/g,'\n\n');
@@ -1509,7 +1521,8 @@ function doPrint(cells,docId){
   const head='<div class="ttl">'+build(0,te)+'</div>';
   const body=build(te<cells.length?te+1:te,cells.length);
   const P=$('#print');
-  P.innerHTML=head+'<div class="bd">'+body+'</div>'+meta;
+  const bk=CFG.pback&&rec?backOf(rec.id):'';   /* 뒷면(12/18) — 설정에서 켰을 때만, 새 쪽에 */
+  P.innerHTML=head+'<div class="bd">'+body+'</div>'+meta+(bk?'<div class="back"><b>뒷면</b>'+esc(bk)+'</div>':'');
   P.className=CFG.loose?'loose':'';
   let st=document.getElementById('pageRule');
   if(!st){st=document.createElement('style'); st.id='pageRule'; document.head.appendChild(st);}
@@ -1608,7 +1621,7 @@ setTimeout(()=>pullWorks(true),0);
 
 const WK_KEY='타자기.wk', WK_ROW='tw-work';
 let WKM=(()=>{ let o=null; try{ o=JSON.parse(localStorage.getItem(WK_KEY)||'null'); }catch(e){} o=o&&typeof o==='object'?o:{};
-  return {m:o.m||{},w:o.w||{},o:o.o||{},dirty:!!o.dirty}; })(), wkBusy=false, wkT=0, wkAt=0;
+  return {m:o.m||{},w:o.w||{},o:o.o||{},b:o.b||{},dirty:!!o.dirty}; })(), wkBusy=false, wkT=0, wkAt=0;
 const wkSave=()=>{ try{ localStorage.setItem(WK_KEY,JSON.stringify(WKM)); }catch(e){} };
 const wkCode=wk=>wk&&wk.id?(String(wk.id).startsWith('scv:')?String(wk.id).slice(4):String(wk.name||'')):'';
 function wkFor(d){
@@ -1660,16 +1673,16 @@ async function wkSync(force){
     const merge=(a,b,prune)=>{ const out={}; a=a||{}; b=b||{};
       new Set([...Object.keys(a),...Object.keys(b)]).forEach(id=>{ const x=a[id], y=b[id], e=!x?y:!y?x:((x.at||0)>=(y.at||0)?x:y);
         if(e&&!(prune&&(e.at||0)<old&&!DB.docs.some(d=>d.id===id))) out[id]=e; }); return out; };
-    const next={m:merge(WKM.m,rd.m,true), w:merge(WKM.w,rd.w,false), o:merge(WKM.o,rd.o,true)};
+    const next={m:merge(WKM.m,rd.m,true), w:merge(WKM.w,rd.w,false), o:merge(WKM.o,rd.o,true), b:merge(WKM.b,rd.b,true)};   /* b = 종이의 뒷면(12/18) {종이id: {t, at}} */
     const same=(x,y)=>JSON.stringify(x)===JSON.stringify(y);
-    const before=JSON.stringify([WKM.m,WKM.w,WKM.o]);
-    if(!same(next.m,rd.m||{})||!same(next.w,rd.w||{})||!same(next.o,rd.o||{})||rd.v!==2){
+    const before=JSON.stringify([WKM.m,WKM.w,WKM.o,WKM.b]);
+    if(!same(next.m,rd.m||{})||!same(next.w,rd.w||{})||!same(next.o,rd.o||{})||!same(next.b,rd.b||{})||rd.v!==2){
       const p=await fetch(c.url+'/rest/v1/madang',{method:'POST',headers:{...h,'Content-Type':'application/json',Prefer:'resolution=merge-duplicates,return=minimal'},
         body:JSON.stringify({id:WK_ROW,data:{v:2,...next},device:'typewriter',updated_at:new Date().toISOString()})});
       WKM.dirty=!p.ok;
     }else WKM.dirty=false;
-    WKM.m=next.m; WKM.w=next.w; WKM.o=next.o; wkSave();
-    if(JSON.stringify([WKM.m,WKM.w,WKM.o])!==before) wkRedraw();
+    WKM.m=next.m; WKM.w=next.w; WKM.o=next.o; WKM.b=next.b; wkSave();
+    if(JSON.stringify([WKM.m,WKM.w,WKM.o,WKM.b])!==before){ wkRedraw(); try{ cgSoon(); }catch(e){} }
     setTimeout(wkMigrate,0);
   }catch(e){ /* 다음에 */ }
   finally{ wkBusy=false; }
@@ -1917,7 +1930,7 @@ function applyCFG(){
   const setv=(id,v)=>{ const el=$(id); if(el&&el!==document.activeElement) el.value=v; };   /* 치는 중인 칸은 건드리지 않는다 */
   $('#fFont').value=CFG.font; setv('#fSize',CFG.size); setv('#fLh',CFG.lh);
   $('#fSound').checked=CFG.sound; $('#fHold').checked=CFG.hold; $('#fSmart').checked=CFG.smart;
-  $('#fPaper').value=CFG.paper; $('#fSPaper').value=sp; $('#fLoose').checked=CFG.loose;
+  $('#fPaper').value=CFG.paper; $('#fSPaper').value=sp; $('#fLoose').checked=CFG.loose; $('#fPBack').checked=!!CFG.pback;
   $('#fTFont').value=CFG.tfont||''; setv('#fTSize',CFG.tsize);
   setv('#fSM',CFG.sm); setv('#fPM',CFG.pm); setv('#fPV',printV());
   const st=$('#fontState');
@@ -1938,6 +1951,7 @@ $('#fPaper').addEventListener('change',e=>{ if(CFG.spaper!=='a4'&&CFG.spaper!=='
   CFG.paper=e.target.value; saveCFG(); applyCFG();});
 $('#fSPaper').addEventListener('change',e=>{CFG.spaper=e.target.value; saveCFG(); applyCFG();});
 $('#fLoose').addEventListener('change',e=>{CFG.loose=e.target.checked; saveCFG();});
+$('#fPBack').addEventListener('change',e=>{CFG.pback=e.target.checked; saveCFG();});
 $('#fTFont').addEventListener('input',e=>{CFG.tfont=e.target.value.trim(); saveCFG(); applyCFG();});
 /* 숫자 칸(2026년 12월 17일, 작가가 정함 — 아이패드 · 아이폰에는 화살표가 없다): 숫자를 직접 친다.
    치는 동안에는 범위 안의 온전한 숫자일 때만 바로 적용하고(「2」에서 「20」으로 가는 중엔 기다린다), 칸을 벗어나거나 Enter면 범위에 맞춰 마무리한다 */
@@ -2377,7 +2391,7 @@ async function drFlush(){
   try{
     const ss=await drToken(); if(!ss) return 'login';
     const rows=q.map(x=>({id:DR_PRE+x.id,user_id:ss.user,updated_at:x.at,
-      data:Object.assign({id:x.id,seed:x.text,base:x.text,baseAt:x.at,draft:'',at:x.at,origin:'typewriter',tw:{title:x.title||''}},
+      data:Object.assign({id:x.id,seed:x.text,base:x.text,baseAt:x.at,draft:'',at:x.at,origin:'typewriter',tw:{title:x.title||'',doc:x.doc||''}},
         x.work&&x.work.id?{work:{id:String(x.work.id),name:String(x.work.name||'')}}:{})}));   /* work — 타이핑의 「새 글감」과 같은 작품 꼬리표. 다리·정리가 그대로 싣고 가서 그 작품의 새 원고가 된다 */
     const r=await fetch(DR_URL+'/rest/v1/'+DR_TABLE+'?on_conflict=user_id,id',{method:'POST',
       headers:{apikey:DR_KEY,Authorization:'Bearer '+ss.access_token,'Content-Type':'application/json',Prefer:'resolution=ignore-duplicates,return=minimal'},
@@ -2411,7 +2425,7 @@ async function sendDari(id){
   }
   if(d.dari&&!confirm('이 종이는 '+dariDay(d)+'에 다리로 보냈습니다.\n고친 판을 새 글감으로 하나 더 보낼까요? (먼저 보낸 글감은 다리에 그대로 있습니다)')) return;
   const now=Date.now(), q=drQ();
-  q.push({id:'tw'+d.id+'-'+key,text,at:now,title,work:wk});
+  q.push({id:'tw'+d.id+'-'+key,text,at:now,title,work:wk,doc:d.id});
   d.dari={at:now,key}; drSave(q); saveDB();
   const res=await drFlush();
   const back=wk?' · ‘'+wkTitle(wk)+'’의 글감으로':' · 작품 꼬리표 없이';
@@ -2421,6 +2435,69 @@ async function sendDari(id){
 }
 $('#bDari').addEventListener('pointerdown',e=>e.preventDefault());
 $('#bDari').addEventListener('click',()=>sendDari());
+
+/* ── 뒷면(2026년 12월 18일, 작가가 정함) ─────────────────
+   종이마다 뒷면 하나 — 다리에서 온 출처 · 조사, 손으로 적는 메모. 본문(셈 · 다리로 · 초고의 본문)에 들지 않는다.
+   WKM.b {종이id: {t, at}} — 작품 꼬리표와 같은 줄(미래 madang tw-work)로 기기끼리 맞춘다(나중에 고친 쪽이 남는다).
+   스크리브너 「초고」에는 문서 끝에 줄마다 ((…)) 주석으로 간다(cgFlush). 인쇄는 설정 「인쇄에 뒷면 넣기」를 켰을 때 새 쪽에. */
+function backOf(id){ const r=id&&WKM.b[id]; return r&&r.t?String(r.t):''; }
+function setBack(id,t){
+  if(!id) return; t=String(t||'').replace(/\r\n?/g,'\n').replace(/\s+$/,'');
+  if(backOf(id)===t) return;
+  WKM.b[id]={t,at:Date.now()}; wkSoon(); try{ cgSoon(); }catch(e){}
+}
+function backShow(){
+  const n=backOf(S.id).trim().length; const b=$('#bBack'); if(b) b.textContent=n?'뒷면 ·':'뒷면';
+}
+function openBack(){
+  if(!S.id){ if(!S.cells.length){ toast('아직 아무것도 치지 않았습니다.'); return; } saveDoc(false); }
+  const d=DB.docs.find(x=>x.id===S.id);
+  $('#backFor').textContent=(d&&d.title)||docTitle(S.cells)||'제목 없음';
+  $('#backText').value=backOf(S.id);
+  open('#vBack'); setTimeout(()=>{ try{ $('#backText').focus(); }catch(e){} },30);
+}
+let backT=0;
+$('#backText').addEventListener('input',()=>{ clearTimeout(backT); const id=S.id, v=$('#backText').value; backT=setTimeout(()=>{ setBack(id,v); backShow(); },600); });
+$('#bBack').addEventListener('pointerdown',e=>e.preventDefault());
+$('#bBack').addEventListener('click',openBack);
+document.querySelectorAll('#vBack [data-close]').forEach(b=>b.addEventListener('click',()=>{ clearTimeout(backT); setBack(S.id,$('#backText').value); backShow(); }));
+
+/* ── 다리에서 받기(2026년 12월 18일, 작가가 정함) ─────────
+   다리에서 끝낸 글감은 스크리브너로 복사해 가지 않고 타자기의 종이가 된다(맥의 다리 → 같은 브라우저의 localStorage 「타자기.in」).
+   줄 = {gid, doc, title, text, back, work, at}. doc(타자기에서 「다리로」 보낸 종이)이 이 서랍에 있으면 그 종이의 본문을 키운 글로 바꾼다
+   (옛 판은 스크리브너 「초고」의 스냅샷 · 다리의 처음 글감에 남는다). 없으면 새 종이 — 작품 꼬리표를 달고(꼬리표 없던 글감은 writerKYS).
+   뒷면은 받은 출처 · 조사로 바꾼다(손으로 적은 뒷면이 있으면 그 아래에 남긴다). 받은 뒤 맞추기 · 초고로가 이어진다. */
+const IN_TW='타자기.in';
+function cellsOf(str){ const a=[]; for(const ch of String(str||'')) a.push({c:ch,k:false,i:false,d:false,h:false,m:false}); return a; }
+function takeIn(){
+  let q=[]; try{ q=JSON.parse(localStorage.getItem(IN_TW)||'[]'); }catch(e){} if(!Array.isArray(q)||!q.length) return;
+  const seen=DB.got||(DB.got=[]); let n=0, back=0, openNow=null;
+  for(const x of q){
+    if(!x||!x.gid||seen.includes(x.gid)) continue;
+    const title=String(x.title||'').replace(/\s+/g,' ').trim()||'제목 없음', text=String(x.text||'').replace(/\r\n?/g,'\n').trim();
+    if(!text) continue;
+    let d=x.doc?DB.docs.find(z=>z.id===x.doc):null;
+    const p=pack(cellsOf(title+'\n'+text));
+    if(d){
+      if(S.id===d.id&&S.dirty) saveDoc(false);
+      Object.assign(d,{title,t:p.t,k:p.k,i:p.i,d:p.d,g:p.g,c:p.c,updated:Date.now()}); delete d.dari; back++;
+      if(S.id===d.id) openNow=d.id;
+    }else{
+      d={id:'d'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),created:Date.now(),sessions:[],title,...p,updated:Date.now()};
+      DB.docs.unshift(d); setWk(d,x.work&&x.work.id?x.work:{id:'scv:writerKYS',name:'writerKYS'}); n++;
+    }
+    const was=backOf(d.id), add=String(x.back||'').trim();
+    if(add) setBack(d.id, was&&!was.includes(add)?add+'\n\n'+was:add);
+    seen.push(x.gid); if(seen.length>400) seen.splice(0,seen.length-400);
+    saveDB(); syncPush(d.id,false);
+  }
+  try{ localStorage.setItem(IN_TW,'[]'); }catch(e){}
+  if(openNow) openDoc(openNow);
+  if(n||back){ drawer&&document.querySelector('#vDrawer.on')&&drawer(); backShow(); toast('다리에서 '+[n?'새 종이 '+n+'장':'',back?'고친 종이 '+back+'장':''].filter(Boolean).join(' · ')+'을 받았습니다',4200); }
+}
+addEventListener('storage',e=>{ if(e.key===IN_TW) takeIn(); });
+addEventListener('focus',takeIn);
+setTimeout(takeIn,1200);
 
 /* ── 초고로(2026년 12월 18일, 작가가 정함) ─────────────────
    타자기 = 초고, 스크리브너 원고 = 다듬기. 작품 꼬리표가 달린 종이는 저장될 때마다 맥의 글감통 서버(/api/chogo)로 간다.
@@ -2457,9 +2534,10 @@ async function cgFlush(){
       const cells=unpack(d), all=paperText(cells); if(!all) continue;
       const cut=all.indexOf('\n'), body=cut<0?'':all.slice(cut+1).trim(), title=d.title||docTitle(cells)||'제목 없음';
       if(!body) continue;
-      const key=drHash(work+'\u0001'+title+'\u0001'+body);
+      const bk=backOf(d.id), ann=bk?bk.split('\n').map(x=>x.trim()).filter(Boolean).map(x=>'(('+x.replace(/\(\(|\)\)/g,m=>m[0])+'))').join('\n'):'';   /* 뒷면은 스크리브너의 주석으로(12/18) */
+      const text=ann?body+'\n'+ann:body, key=drHash(work+'\u0001'+title+'\u0001'+text);
       if(CG.s[d.id]===key) continue;
-      const r=await cgPost({work,id:d.id,title,text:body});
+      const r=await cgPost({work,id:d.id,title,text});
       if(!r){ cgDown=Date.now(); break; }            /* 서버가 꺼져 있다 — 10분 뒤에 다시 */
       if(r.old){ cgDown=Date.now(); break; }          /* 옛 서버 */
       if(r.ok){ CG.s[d.id]=key; cgSave(); continue; }
