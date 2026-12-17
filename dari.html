@@ -67,6 +67,8 @@ main{flex:1;min-height:0}
 .tstrip{display:flex;align-items:baseline;gap:.8rem;width:100%;margin:0 auto;padding:1.1rem var(--ppad) 0;font-size:.75rem;color:var(--meok-3)}
 .tstrip .tally{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .tstrip .tally b{font-weight:400;color:var(--meok)}
+#tpRestore{flex:none;margin-left:auto;background:none;border:0;border-bottom:1px solid currentColor;padding:0 0 1px;font:inherit;color:var(--inju);white-space:nowrap;cursor:pointer}
+#tpRestore[hidden]{display:none}
 .tstrip .red,.tstrip .mark{color:var(--inju);white-space:nowrap}
 .tstrip .when{white-space:nowrap;font-variant-numeric:tabular-nums}
 .tstrip .lnk{background:none;border:0;padding:0;flex:none;white-space:nowrap;font-family:var(--ui);font-size:.75rem;color:var(--meok-2);border-bottom:1px solid var(--seon)}
@@ -261,7 +263,7 @@ nav button .n{color:var(--inju);margin-left:.25rem;font-variant-numeric:tabular-
       <div class="tprev empty" id="tpPrev"></div>
     </div>
     <div class="tpane r">
-      <div class="tstrip rs"><span id="tpCur"></span></div>
+      <div class="tstrip rs"><span id="tpCur"></span><button id="tpRestore" type="button" hidden></button></div>
       <div id="tpWrap">
         <div id="tpMirror" aria-hidden="true"></div>
         <textarea id="tpInput" placeholder="여기에 씁니다." spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
@@ -591,9 +593,39 @@ function tpShow(){
   /* snap의 글감을 글쓰기 화면에서 처음 열었다 — 「열었음」을 남겨 snap이 더는 고치지 않고 목록에서 뺀다(2026년 12월 11일) */
   if(m && m.origin === "snap" && !m.openedAt){ m.openedAt = Date.now(); save(); flush(); }
   resRender();
-  tpRender(); tpPad();
+  tpRender(); tpPad(); tpRenderRestore();
   if(m){ tpEl.input.focus(); tpRenderMirror(); tpFollowCaret(); }
 }
+/* 쓰던 글의 안전망(2026년 12월 17일, 작가가 짚음 — 창을 닫았다 열었더니 오른쪽 글이 사라졌다).
+   글감마다 마지막으로 친 오른쪽 글을 이 기기에만(localStorage 'dari.dk', 올리지 않는다) 한 벌 더 둔다.
+   오른쪽 칸이 비어 열렸는데 그 글이 왼쪽 글 · 판본 · 고쳐쓰기 · 보낸 글 어디에도 없으면 — 작가가 비운 것이 아니다 — 「쓰던 글 되살리기」를 띄운다.
+   손으로 다 지우면(빈 칸으로 입력) 그 글감의 한 벌도 지운다. 200개까지 */
+var DK_KEY = "dari.dk";
+function dkAll(){ try{ return JSON.parse(localStorage.getItem(DK_KEY)) || {}; }catch(e){ return {}; } }
+function dkPut(id, t){
+  var a = dkAll();
+  if(t && t.trim()) a[id] = { t:t, at:Date.now() }; else if(a[id]) delete a[id]; else return;
+  var ks = Object.keys(a); if(ks.length > 200) ks.sort(function(x, y){ return a[x].at - a[y].at; }).slice(0, ks.length - 200).forEach(function(k){ delete a[k]; });
+  try{ localStorage.setItem(DK_KEY, JSON.stringify(a)); }catch(e){}
+}
+function sq(t){ return String(t || "").replace(/\s+/g, ""); }
+function dkLost(m){
+  if(!m || m.sentAt || (m.draft || "").trim()) return "";
+  var k = dkAll()[m.id], x = k && sq(k.t); if(!x) return "";
+  var hay = [m.base, m.seed, m.fixText, m.sent].concat(verList(m).map(function(v){ return v.t; })).map(sq);
+  return hay.some(function(h){ return h && h.indexOf(x) > -1; }) ? "" : k.t;
+}
+function tpRenderRestore(){
+  var b = $("#tpRestore"), t = dkLost(cur());
+  b.hidden = !t; if(t) b.textContent = "쓰던 글 되살리기 · " + fmt(len(t)) + "자";
+}
+$("#tpRestore").addEventListener("click", function(){
+  var m = cur(), t = dkLost(m); if(!t) return tpRenderRestore();
+  tpEl.input.value = t; m.draft = t; m.editedAt = Date.now();
+  save(); tpRender(); tpRenderRestore();
+  var n = t.length; tpEl.input.focus(); tpEl.input.setSelectionRange(n, n); tpFollowCaret();
+  toast("쓰던 글을 되살렸습니다 · " + fmt(len(t)) + "자", 2600);
+});
 function tpStash(){
   var m = cur(); if(!m || !tpOn()) return;
   var v = tpEl.input.value;
@@ -838,7 +870,7 @@ function tpRender(){ tpRenderBtns(); tpRenderStrip(); tpRenderPrev(); tpRenderMo
 function tpFixOnce(){
   var m = cur(), t = tpOutgoing(); if(!m || !t) return;
   m.fixText = t; m.fixN = (m.fixN || 0) + 1;
-  tpEl.input.value = ""; m.draft = "";
+  tpEl.input.value = ""; m.draft = ""; m.editedAt = Date.now();
   save(); tpRender(); tpEl.input.focus();
 }
 function tpToggleFix(){
@@ -1289,6 +1321,7 @@ $("#tpAskSrc").addEventListener("click", function(){ askHelp("src"); });
 tpEl.input.addEventListener("input", function(){
   var m = cur(); if(!m) return;
   m.draft = tpEl.input.value; m.editedAt = Date.now();
+  dkPut(m.id, m.draft); tpRenderRestore();
   save(); tpRenderBtns(); tpRenderMirror(); tpRenderCount(); tpFollowCaret();
   if(!m.base) tpRenderStrip(), m.fix || tpRenderPrev();
 });
@@ -1724,7 +1757,10 @@ async function pull(){
     var lu = loc.u || 0;
     if(at === lu){ loc.r = at; return; }
     if(at > lu){
-      var keep = (loc._d && !loc.sentAt && !d.sentAt && loc.draft && loc.draft.trim()) ? loc.draft : "";
+      /* 2026년 12월 17일(작가가 짚음 — 맥에서 쓰던 오른쪽 글이 사라졌다): 이미 올린 쓰던 글도, 이쪽에서 더 나중에 고쳤으면(editedAt) 지킨다.
+         저쪽이 이 글을 보지 못한 채 옛 글감(빈 쓰던 글)을 올리면 통째로 덮여 사라졌다. 저쪽이 나중에 고쳤으면(왼쪽으로 · 고쳐쓰기) 저쪽 것을 따른다 */
+      var mineNewer = (loc.editedAt || 0) > (d.editedAt || 0);
+      var keep = ((loc._d || mineNewer) && !loc.sentAt && !d.sentAt && loc.draft && loc.draft.trim()) ? loc.draft : "";
       var mine = verList(loc);
       Object.keys(loc).forEach(function(k){ delete loc[k]; });
       for(var k in d) loc[k] = d[k];
