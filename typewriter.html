@@ -352,12 +352,12 @@ body.phone #phEd.on{display:flex;flex-direction:column;gap:10px;position:fixed;l
   #print .i{color:#12405c}
   #print .ttl{
     font-family:var(--font-title);font-size:14pt;line-height:1.4;
-    margin:0 0 .5em;white-space:pre-wrap;
+    margin:0 0 1.2em;white-space:pre-wrap;
   }
   #print .bd{white-space:pre-wrap;text-align:justify;text-justify:inter-character}
   #print .meta{
     font-family:var(--font-ui);font-size:9pt;line-height:1.5;letter-spacing:.04em;
-    color:#333;margin:0 0 2.4em;white-space:normal;
+    color:#333;margin:2.4em 0 0;white-space:normal;text-align:right;break-inside:avoid;
     -webkit-print-color-adjust:exact;print-color-adjust:exact;
   }
 }
@@ -1474,10 +1474,9 @@ function delDoc(id){
 /* 아래위 여백. 따로 정한 적이 없으면 예전 값(A4 2.5cm, 그 밖은 2cm)을 쓴다 */
 function printV(){ return CFG.pv==null?(CFG.paper==='a4'?2.5:2):CFG.pv; }
 function doPrint(cells,docId){
-  /* 찍을 때마다 쇄를 올린다 */
+  /* 2026년 12월 17일(작가가 정함): 쇄는 세지 않는다 — 인쇄 창을 열기만 해도 올라가 뜻이 없었다(d.pr은 남은 값 그대로 두고 보이지 않는다).
+     인쇄 정보는 글의 맨 뒤, 오른쪽 정렬: 작품 제목(작품이 없으면 종이 제목) · 원고 매수 · 출력 날짜 */
   const rec=docId?DB.docs.find(x=>x.id===docId):null;
-  let pr=1;
-  if(rec){ rec.pr=(rec.pr||0)+1; pr=rec.pr; saveDB(); }
   const te=titleEnd(cells);
   const build=(from,to)=>{
     const out=[]; let run=null;
@@ -1496,12 +1495,13 @@ function doPrint(cells,docId){
     return out.join('');
   };
   const now=new Date(), pad=n=>String(n).padStart(2,'0');
-  const stamp=now.getFullYear()+'.'+pad(now.getMonth()+1)+'.'+pad(now.getDate())+' '+pad(now.getHours())+':'+pad(now.getMinutes());
-  const meta='<div class="meta">'+stamp+' &nbsp;·&nbsp; '+pr+'쇄 &nbsp;·&nbsp; 원고지 '+(liveChars(cells)/200).toFixed(1)+'매</div>';
+  const stamp=now.getFullYear()+'.'+pad(now.getMonth()+1)+'.'+pad(now.getDate());
+  const wk=rec?wkFor(rec):(!docId&&NEWWK?NEWWK:null), name=wk?wkTitle(wk):(docTitle(cells)||'제목 없음');
+  const meta='<div class="meta">'+esc(name)+' &nbsp;·&nbsp; 원고지 '+(liveChars(cells)/200).toFixed(1)+'매 &nbsp;·&nbsp; '+stamp+'</div>';
   const head='<div class="ttl">'+build(0,te)+'</div>';
   const body=build(te<cells.length?te+1:te,cells.length);
   const P=$('#print');
-  P.innerHTML=head+meta+'<div class="bd">'+body+'</div>';
+  P.innerHTML=head+'<div class="bd">'+body+'</div>'+meta;
   P.className=CFG.loose?'loose':'';
   let st=document.getElementById('pageRule');
   if(!st){st=document.createElement('style'); st.id='pageRule'; document.head.appendChild(st);}
@@ -1665,7 +1665,7 @@ function drawer(){
         return '<div class="doc">'
           +(g.id?'<span class="ord"><button data-up="'+gi+':'+di+'" title="앞으로"'+(di?'':' disabled')+'>↑</button><button data-dn="'+gi+':'+di+'" title="뒤로"'+(di<g.docs.length-1?'':' disabled')+'>↓</button></span>':'')
           +'<span class="nm" data-open="'+d.id+'">'+esc(d.title||'제목 없음')+'</span>'
-          +'<span class="meta">'+sheets(cells).toFixed(1)+'매'+(d.pr?' · '+d.pr+'쇄':'')+' · '+day+(d.note?' · '+esc(d.note):'')+'</span>'
+          +'<span class="meta">'+sheets(cells).toFixed(1)+'매 · '+day+(d.note?' · '+esc(d.note):'')+'</span>'
           +'<span class="act">'
           +'<button data-open="'+d.id+'">열기</button>'
           +'<button data-tidy="'+d.id+'">정리</button>'
