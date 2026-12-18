@@ -114,6 +114,15 @@ a.strip:hover{background:rgba(155,59,50,.035)}
 .rtg .c i{position:relative;z-index:1;display:block;width:min(11px,74%);aspect-ratio:1;border-radius:50%;border:1px solid var(--faint);box-sizing:border-box;background:var(--paper)}
 .rtg .c.on i{background:var(--ink);border-color:var(--ink)}
 .rtg .c.tch i{border-color:var(--ink-soft);background:linear-gradient(90deg,var(--ink-soft) 50%,var(--paper) 50%)}
+.rtg .c.alt i{border-radius:0;border-color:var(--seal);background:var(--paper);transform:rotate(45deg) scale(.82)}   /* 대신 한 일을 적은 날(2026년 12월 19일) — 마름모 */
+.rtalt{margin-top:10px;border-top:1px dashed var(--faint);padding-top:8px;font-size:14px}
+.rtalt .hd{font-size:13px;color:var(--ink-soft);letter-spacing:.06em;margin-bottom:4px}
+.rtalt .hd small{font-size:12px;letter-spacing:0}
+.rtalt ul{list-style:none;margin:0;padding:0}
+.rtalt li{display:flex;gap:10px;align-items:baseline;padding:2px 0;line-height:1.5}
+.rtalt .d{flex:none;width:3.2em;color:var(--ink-soft);font-variant-numeric:tabular-nums}
+.rtalt .n{flex:none;color:var(--ink-soft);white-space:nowrap}
+.rtalt .w{min-width:0;word-break:keep-all;overflow-wrap:anywhere}
 .rtg .c.now i{border-color:var(--ink)}
 .rtg .c.lk::before{content:"";position:absolute;left:-50%;width:100%;top:50%;height:2px;margin-top:-1px;background:var(--ink)}
 .rtg .c.n1 i{background:#d8d2c5} .rtg .c.n2 i{background:#bfb9ad} .rtg .c.n3 i{background:#a59f94} .rtg .c.n4 i{background:#8b867c}
@@ -768,6 +777,7 @@ const RT_FROM='2026-11-28', RT_DAYS=30, RT_DAYS_PHONE=14;
 const rtNarrow=window.matchMedia('(max-width:520px)');   /* 아이폰 폭에서는 최근 14일만(2026년 12월 1일, 작가가 정함) */
 const rtN=()=>rtNarrow.matches?RT_DAYS_PHONE:RT_DAYS;
 const RT_LOG=/^— (\d{1,2}\/\d{1,2}(?: \d{2}:\d{2})?) · (.*)$/;
+const RT_ALT=/^— (\d{1,2})\/(\d{1,2})(?: \d{2}:\d{2})? · 대신 · (.+)$/;
 let rtRemote=null;
 let rtOpen=null;   /* 오늘 다섯을 다 했을 때 접힌 다섯 줄을 펼쳤는가(이 창에서만, 날이 바뀌면 다시 접힌다) */
 function rtState(){
@@ -791,6 +801,13 @@ function rtData(){
   const start=f>old?f:old, days=[];
   for(let n=0;n<N;n++){ const d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+n), k=keyOf(d), at=(by[k]||RT_AM.map(()=>0)).slice(), need=RT_AM.filter(x=>!x.from||x.from<=k).length;
     days.push({k, d, at, need, fut:k>today, today:k===today, n:at.filter((v,j)=>v&&(!RT_AM[j].from||RT_AM[j].from<=k)).length}); }
+  /* 대신 한 일(2026년 12월 19일, 작가가 정함): 루틴을 못 한 날 마당에서 적은 줄 「— 12/19 09:30 · 대신 · 무엇」을 그 루틴의 방점 페이지에서 읽는다(마당의 ALT_RE와 같은 꼴 — 바꾸면 함께). 줄에 연도가 없어 오늘보다 뒤의 날짜는 지난해로 본다 */
+  const alt={};
+  D.tasks.forEach(t=>{ if(!t||!t.rep||t.done||t.echo) return; const i=RT_AM.findIndex(x=>x.re.test(String(t.text||''))); if(i<0) return;
+    String(t.note||'').split('\n').forEach(l=>{ const m=l.trim().match(RT_ALT); if(!m) return; const mo=+m[1], dd=+m[2];
+      const y=(mo>d0.getMonth()+1||(mo===d0.getMonth()+1&&dd>d0.getDate()))?d0.getFullYear()-1:d0.getFullYear(), k=y+'-'+pad(mo)+'-'+pad(dd);
+      const a=alt[k]||(alt[k]={}); (a[i]=a[i]||[]).push(m[3].trim()); }); });
+  days.forEach(x=>{ x.alt=alt[x.k]||{}; });
   return {days, touch:RT_AM.map((x,i)=>touched(i))};
 }
 function renderRoutine(){
@@ -817,10 +834,12 @@ function renderRoutine(){
   RT_AM.forEach((r,j)=>{
     h+=`<span class="nm rr">${esc(r.name)}</span>`+R.days.map((x,i)=>{
       if(x.fut) return `<span class="c rr"></span>`;
-      const on=!!x.at[j], tch=!on&&x.today&&R.touch[j];
-      return `<span class="c rr${on?' on':tch?' tch':''}${x.today?' now':''}${on&&i&&R.days[i-1].at[j]?' lk':''}" title="${day(x)} · ${on?hm(x.at[j]):tch?'손댐':x.today?'아직':'안 함'}"><i></i></span>`; }).join('');
+      const on=!!x.at[j], al=!on&&x.alt[j]?x.alt[j].join(' / '):'', tch=!on&&!al&&x.today&&R.touch[j];
+      return `<span class="c rr${on?' on':al?' alt':tch?' tch':''}${x.today?' now':''}${on&&i&&R.days[i-1].at[j]?' lk':''}" title="${day(x)} · ${on?hm(x.at[j]):al?esc('대신 · '+al):tch?'손댐':x.today?'아직':'안 함'}"><i></i></span>`; }).join('');
   });
-  h+=`</div><div class="rtnote">다 한 날 ${full}</div>`;
+  /* 대신 한 일 모아 보기: 보이는 날들 가운데 가까운 날부터 다섯 줄(그 루틴을 끝낸 날의 것은 뺀다) */
+  const alts=[]; R.days.slice().reverse().forEach(x=>{ if(x.fut) return; RT_AM.forEach((r,j)=>{ if(!x.at[j]&&x.alt[j]) alts.push(`<li><span class="d">${x.d.getMonth()+1}/${x.d.getDate()}</span><span class="n">${esc(r.name)}</span><span class="w">${esc(x.alt[j].join(' / '))}</span></li>`); }); });
+  h+=`</div><div class="rtnote">다 한 날 ${full}</div>`+(alts.length?`<div class="rtalt"><div class="hd">대신 한 일${alts.length>5?` <small>가까운 다섯 · 모두 ${alts.length}</small>`:''}</div><ul>${alts.slice(0,5).join('')}</ul></div>`:'');
   el.innerHTML=h;
   const tg=$('rtTg'); if(tg) tg.onclick=()=>{ rtOpen=fold?tdk:null; renderRoutine(); };
 }
