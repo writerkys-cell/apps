@@ -392,7 +392,7 @@ html{scroll-padding-top:var(--stickH,7rem)}
     <span id="tCount"></span>
   </div>
   <div id="tTools">
-    <div id="tWorkRow"><label for="tWork">타이핑 작품</label><select id="tWork"></select><span id="tWorkNote"></span></div>
+    <div id="tWorkRow"><label for="tWork">작품</label><select id="tWork"></select><span id="tWorkNote"></span></div>
     <span id="tZoom" style="margin-left:auto"><button id="zOut" title="원고 글자 작게 · ⌃−">가−</button><span id="zPct"></span><button id="zIn" title="원고 글자 크게 · ⌃=">가+</button></span>
     <button class="tBtn" id="tNovel" title="이 씬의 떠들기를 모델 문장의 문체로 소설화 — 복사하고 클로드를 엽니다">소설화</button>
     <button class="tBtn" id="tDraft" title="클로드가 소설화해 준 초안을 붙여 둡니다 — 최종 문장을 넣을 때 얼마나 다듬었는지 재고, 다음 소설화의 짝에 함께 붙습니다">초안</button>
@@ -817,6 +817,7 @@ function pull(){
 var pushT = null;
 function schedulePush(){ clearTimeout(pushT); pushT = setTimeout(push, 1800); }
 function push(){
+  cgSoon();
   if(!sbOn() || NOTABLE) { netShow(); return Promise.resolve(); }
   var ids = Object.keys(DIRTY).filter(function(id){ return TOPICS[id]; }), snap = {};
   ids.forEach(function(id){ snap[id] = DIRTY[id]; });
@@ -864,19 +865,45 @@ function confOut(){
   return o;
 }
 
-/* ---------- 타이핑 작품(전에는 보태기 작품) ---------- */
-/* 고르는 목록에는 본고 작품만 낸다(2026년 12월 2일, 작가가 정함) — 초고와 개정은 뺀다. 이미 이어 둔 씬의 이음은 건드리지 않는다 */
-function pickable(w){ return !!w && w.kind === "본고"; }
+/* ---------- 작품 — 스크리브너 프로젝트(2026년 12월 18일, 작가가 정함. 전에는 타이핑 작품, 그 전에는 보태기 작품) ---------- */
+/* 다른 앱들(snap · 궁리 · 다리 · 타자기)처럼 작품을 스크리브너 파일 이름으로 알아본다. 맥의 scrivcount가 올리는 botaegi_kv의 scriv 줄(projs: 프로젝트 이름 → 글자)에서
+   이름만 읽는다(읽기만). 작품 id는 'scv:'+이름. writerKYS · 템플릿은 여러 글이 함께 쓰는 프로젝트라 뺀다.
+   타이핑의 초고(값 본고) 작품도 전처럼 고를 수 있지만, 같은 이름의 스크리브너 프로젝트가 있으면 스크리브너 것 하나만 낸다(dup).
+   이미 타이핑 번호에 이어 둔 씬의 이음은 건드리지 않는다 — 스크리브너 작품을 처음 열 때 같은 이름에 쓴 것이 있으면 옮길지 묻는다(offerMerge) */
+var SCV_NAMES = [];
+function nkey(v){ var x = String(v || ""); try{ x = x.normalize("NFC"); }catch(e){} return x.replace(/\s+/g, "").toLowerCase(); }
+/* 방점에서 제목을 바꾼 작품도 같은 작품으로 — 같은 브라우저의 작품 코드 표(jakpum.v1, 티켓 · snap · 다리 · 궁리가 적는다)를 읽기만 한다 */
+function jakRow(name){
+  var k = nkey(name), m = null, ks, i; if(!k) return null;
+  try{ m = (JSON.parse(localStorage.getItem("jakpum.v1") || "null") || {}).m; }catch(e){}
+  if(!m || typeof m !== "object") return null;
+  if(m[k]) return m[k];
+  ks = Object.keys(m);
+  for(i = 0; i < ks.length; i++) if(m[ks[i]] && nkey(m[ks[i]].n) === k) return m[ks[i]];
+  for(i = 0; i < ks.length; i++) if(m[ks[i]] && (m[ks[i]].al || []).indexOf(k) >= 0) return m[ks[i]];
+  return null;
+}
+function wkey(name){ var j = jakRow(name); return nkey(j && j.c ? j.c : name); }
+function isScv(wid){ return String(wid || "").indexOf("scv:") === 0; }
+function wLabel(w){ return w.scv ? w.title : w.title + (w.kind ? " · " + (w.kind === "본고" ? "타이핑 초고" : w.kind) : ""); }
+function pickable(w){ return !!w && w.kind === "본고" && !w.dup; }
 function loadWorks(){
   if(!sbOn()) return;
-  sb("botaegi_kv?select=data&id=eq.works").then(function(r){ return r.ok ? r.json() : null; }).then(function(rows){
-    if(!rows) return;
-    var d = rows[0] && rows[0].data;
-    WORKS = Array.isArray(d) ? d.filter(function(w){ return w && w.id && w.title; }) : [];
+  sb("botaegi_kv?select=id,data&id=in.(works,scriv)").then(function(r){ return r.ok ? r.json() : null; }).then(function(rows){
+    if(!Array.isArray(rows)) return;
+    function row(id){ var x = rows.filter(function(r){ return r && r.id === id; })[0]; return x ? x.data : null; }
+    var d = row("works"), sc = row("scriv");
+    var tp = Array.isArray(d) ? d.filter(function(w){ return w && w.id && w.title; }) : [];
+    SCV_NAMES = Object.keys((sc && sc.projs) || {}).filter(function(n){ return String(n).trim() && n !== "writerKYS" && n !== "템플릿"; }).sort();
+    var sv = SCV_NAMES.map(function(n){ return { id:"scv:" + n, title:n, kind:"본고", scv:true }; }), has = {};
+    sv.forEach(function(w){ has[wkey(w.title)] = 1; });
+    tp.forEach(function(w){ if(has[wkey(w.title)]) w.dup = true; });
+    WORKS = sv.concat(tp);
     var fixed = false;
     WORKS.forEach(function(w){ var x = WSTATE.map[w.id]; if(x && x.open && x.name !== w.title){ x.name = w.title; fixed = true; } });
     if(fixed) wsSave();
     if(cur()) renderWork(); else renderAll();
+    cgSoon();
   }).catch(function(){});
 }
 function renderWork(){
@@ -885,14 +912,14 @@ function renderWork(){
   sel.innerHTML = "";
   function opt(v, label){ var o = document.createElement("option"); o.value = v; o.textContent = label; sel.appendChild(o); }
   opt("", "잇지 않음");
-  WORKS.filter(pickable).forEach(function(w){ opt(w.id, w.title + (w.kind ? " · " + (w.kind === "본고" ? "초고" : w.kind) : "")); });
+  WORKS.filter(pickable).forEach(function(w){ opt(w.id, wLabel(w)); });
   var l = LINKS.map[t.id];
   if(l && l.work_id && !WORKS.some(function(w){ return pickable(w) && w.id === l.work_id; })){
     var lw = WORKS.filter(function(w){ return w.id === l.work_id; })[0];   /* 본고가 아닌 작품(초고·개정)에 이어 둔 씬 — 이음은 그대로 보인다 */
-    opt(l.work_id, lw ? lw.title + (lw.kind ? " · " + (lw.kind === "본고" ? "초고" : lw.kind) : "") : (l.work_title || "작품") + " · 완성했거나 목록에 없음");
+    opt(l.work_id, lw ? wLabel(lw) : (l.work_title || "작품") + (isScv(l.work_id) ? "" : " · 완성했거나 목록에 없음"));
   }
   sel.value = l && l.work_id ? l.work_id : "";
-  $("tWorkNote").textContent = l && l.work_id ? (TIMER_OFF ? "" : "이 씬의 몰입 시간이 이 작품의 1매당 시간 옆에 '떠들기까지'로 들어갑니다") : (WORKS.length ? "" : "타이핑 작품 목록을 불러오지 못했습니다");
+  $("tWorkNote").textContent = l && l.work_id ? (TIMER_OFF ? "" : "이 씬의 몰입 시간이 이 작품의 1매당 시간 옆에 '떠들기까지'로 들어갑니다") : (WORKS.length ? "" : "작품 목록을 불러오지 못했습니다");
 }
 function setWork(t, wid){
   if(wid){
@@ -902,7 +929,7 @@ function setWork(t, wid){
   }else delete LINKS.map[t.id];
   LINKS._at = Date.now(); LINKS._dirty = true; keep("links", LINKS);
   schedulePush(); renderWork();
-  toast(wid ? "타이핑 작품과 이었습니다" : "잇지 않습니다");
+  toast(wid ? "작품과 이었습니다" : "잇지 않습니다");
 }
 
 /* ---------- 씬 ---------- */
@@ -989,7 +1016,7 @@ var normName = function(v){ return String(v || "").replace(/\s+/g, " ").trim(); 
 function mergeFrom(wid, name){
   var nmw = normName(name); if(!nmw) return [];
   var no = load("mergeNo", {}), skip = no[wid] || [];
-  return workIds().filter(function(k){ return k !== wid && !isDone(k) && !isBare(k) && skip.indexOf(k) < 0 && normName(workName(k)) === nmw; });
+  return workIds().filter(function(k){ return k !== wid && !isDone(k) && !isBare(k) && skip.indexOf(k) < 0 && wkey(workName(k)) === wkey(nmw); });
 }
 function moveWork(from, to, name){
   var n = 0;
@@ -1010,7 +1037,7 @@ function offerMerge(wid, name){
   mergeFrom(wid, nmw).forEach(function(k){
     var sc = workScenes(k, true).length, sy = synOf(k), sn = sy && (sy.text || "").trim() ? clen(sy.text) : 0;
     var what = ["씬 " + sc + "개" + (sc > workScenes(k).length ? "(보관 포함)" : ""), sn ? "시놉시스 " + sn.toLocaleString() + "자" : ""].filter(Boolean).join(" · ");
-    if(confirm("「" + nmw + "」의 이름으로 전에 쓴 것이 있습니다 — " + what + ".\n\n지금 여는 「" + nmw + "」(타이핑 초고)로 옮길까요? 옮기면 두 카드가 하나로 합쳐집니다.\n\n취소하면 빈 작품으로 열고, 이 짝은 다시 묻지 않습니다.")){
+    if(confirm("「" + nmw + "」의 이름으로 전에 쓴 것이 있습니다 — " + what + ".\n\n지금 여는 「" + nmw + "」(" + (isScv(wid) ? "스크리브너 작품" : "타이핑 초고") + ")로 옮길까요? 옮기면 두 카드가 하나로 합쳐집니다.\n\n취소하면 빈 작품으로 열고, 이 짝은 다시 묻지 않습니다.")){
       moveWork(k, wid, nmw);
       toast("「" + nmw + "」로 옮겼습니다 · " + what, 3600);
     }else{
@@ -1088,8 +1115,15 @@ function workCard(wid){
   d.innerHTML = '<button class="open"><span class="wname">' + esc(workName(wid)) + '</span>' + (done ? "" : '<span class="wsyn' + (prev ? "" : " none") + '">' + esc(prev || "떠들기를 쌓고 클로드에게 건네면 여기에 시놉시스가 옵니다.") + '</span>') + '<span class="wmeta">' + esc(meta) + '</span></button>';
   d.querySelector(".open").onclick = function(){ openWork(wid); };
   /* 보태기에서 완성해 목록에서 빠진 작품 — 옮기자고 한 번 권한다(목록을 불러왔을 때만) */
-  if(!done && WORKS.length && !WORKS.some(function(w){ return w.id === wid; })){
-    var x = document.createElement("button"); x.className = "wdone"; x.textContent = "타이핑에서 완성됨 · 끝난 작품으로 옮기기";
+  /* 타이핑 번호의 옛 작품인데 같은 이름의 스크리브너 프로젝트가 있으면 — 그 작품으로 옮기자고 권한다(2026년 12월 18일). 누르면 스크리브너 작품을 열며 옮길지 묻는다 */
+  var sv = !done && !isScv(wid) ? SCV_NAMES.filter(function(n){ return wkey(n) === wkey(workName(wid)); })[0] : null;
+  if(sv && !isBare(wid)){
+    var z = document.createElement("button"); z.className = "wdone"; z.textContent = "스크리브너 작품 「" + sv + "」로 옮기기";
+    z.onclick = function(){ var no = load("mergeNo", {}); if(no["scv:" + sv]){ delete no["scv:" + sv]; keep("mergeNo", no); } openWork("scv:" + sv, sv); };
+    d.appendChild(z);
+  }else
+  if(!done && WORKS.length && !(isScv(wid) && !SCV_NAMES.length) && !WORKS.some(function(w){ return w.id === wid; })){
+    var x = document.createElement("button"); x.className = "wdone"; x.textContent = "작품 목록에 없습니다(완성했거나 이름이 바뀜) · 끝난 작품으로 옮기기";
     x.onclick = function(){ finishWork(wid); };
     d.appendChild(x);
   }
@@ -1295,7 +1329,7 @@ function renderHome(){
   var W = $("works"); W.innerHTML = "";
   var ids = workIds(), active = ids.filter(function(w){ return !isDone(w); }), doneIds = ids.filter(isDone);
   doneIds.sort(function(a, b){ return WSTATE.map[b].done - WSTATE.map[a].done; });
-  if(!active.length) W.innerHTML = '<div class="empty">' + (doneIds.length ? "쓰고 있는 작품이 없습니다." : "아직 작품이 없습니다.") + ' 아래에서 타이핑 작품을 골라 열거나, 씬을 만들어 작품에 이으세요.</div>';
+  if(!active.length) W.innerHTML = '<div class="empty">' + (doneIds.length ? "쓰고 있는 작품이 없습니다." : "아직 작품이 없습니다.") + ' 아래에서 작품을 골라 열거나, 씬을 만들어 작품에 이으세요.</div>';
   active.forEach(function(wid){ W.appendChild(workCard(wid)); });
   /* 본보기 모음 */
   var sh = shelfScenes(), topT = topScene();
@@ -1315,8 +1349,8 @@ function renderHome(){
   doneIds.forEach(function(wid){ DL.appendChild(workCard(wid)); });
   /* 새 작품 — 보태기 목록에서 아직 자료가 없는 것 */
   var nw = $("newWork"), keepW = nw.value; nw.innerHTML = "";
-  var o0 = document.createElement("option"); o0.value = ""; o0.textContent = WORKS.length ? "타이핑 작품으로 새 작품 열기…" : "타이핑 작품 목록을 불러오지 못했습니다"; nw.appendChild(o0);
-  WORKS.filter(function(w){ return pickable(w) && ids.indexOf(w.id) < 0; }).forEach(function(w){ var o = document.createElement("option"); o.value = w.id; o.textContent = w.title + (w.kind ? " · " + (w.kind === "본고" ? "초고" : w.kind) : ""); nw.appendChild(o); });
+  var o0 = document.createElement("option"); o0.value = ""; o0.textContent = WORKS.length ? "스크리브너 작품으로 새 작품 열기…" : "작품 목록을 불러오지 못했습니다"; nw.appendChild(o0);
+  WORKS.filter(function(w){ return pickable(w) && ids.indexOf(w.id) < 0; }).forEach(function(w){ var o = document.createElement("option"); o.value = w.id; o.textContent = wLabel(w); nw.appendChild(o); });
   if(keepW && [].some.call(nw.options, function(o){ return o.value === keepW; })) nw.value = keepW;
   $("newWorkRow").hidden = nw.options.length < 2;
   /* 작품과 잇지 않은 씬 */
@@ -2647,13 +2681,102 @@ document.addEventListener("keydown", function(e){
     else if(!$("resetDlg").hidden){ $("resetDlg").hidden = true; e.preventDefault(); }
   }
 }, true);
-document.addEventListener("visibilitychange", function(){ if(document.visibilityState === "visible"){ tick(); fireRestCut(); if(NOW && NOW.cutDue) waitCut(); pull(); } });
+document.addEventListener("visibilitychange", function(){ if(document.visibilityState === "visible"){ tick(); fireRestCut(); if(NOW && NOW.cutDue) waitCut(); pull(); cgSoon(); } });
 window.addEventListener("online", function(){ pull(); });
 window.addEventListener("resize", function(){ document.querySelectorAll("#sheet textarea").forEach(autosize); measureSticky(); });
 
 /* 설정의 기본 몰입 시간이 목록에 없으면 더한다 */
 (function(){ var mo = $("mins"); if(![].some.call(mo.options, function(o){ return o.value === String(CONF.focusMin); })){ var o = document.createElement("option"); o.value = String(CONF.focusMin); o.textContent = CONF.focusMin + "분"; mo.appendChild(o); } })();
 
+/* ---------- 초고로(2026년 12월 18일, 작가가 정함) ----------
+   떠들기에서 만든 것을 그 작품의 스크리브너 「초고」 폴더에 둔다 — 타자기와 같은 길. 맥의 글감통 서버(/api/chogo)가
+   writerKYS/초고/<작품>/스크리브너/Notes/에 글 파일로 두면 스크리브너가 「외부 폴더와 동기화」로 스스로 들여온다. 이 앱도 클로드도 .scriv 안은 건드리지 않는다.
+   보내는 것은 셋(작가가 정함): 보관하지 않은 씬(씬마다 문서 하나 — 끝난 씬은 덮어씌우기 전의 원문) · 시놉시스(마지막 판 하나) · 초안(클로드가 소설로 옮긴 것).
+   최종 문장 · 시놉시스의 이전 판 · 지시문은 보내지 않는다. 제목 앞에 「떠들기 ·」. 문서 번호는 tt-(씬) · ttd-(초안) · tts-(시놉시스) — 서버가 파일 이름 끝에 (tw-번호)로 적어 다시 찾는다.
+   · 작품 = 스크리브너 프로젝트 이름(scvOf). 스크리브너와 이어지지 않은 작품 · 끝낸 작품 · 작품과 잇지 않은 씬은 보내지 않는다.
+   · 맥에서만. 보낸 글의 지문을 이 기기에 적어(tteo.chogo) 바뀐 것만 다시 보낸다. 보관하거나 지운 씬의 파일은 그대로 둔다.
+   · 작품 폴더가 아직 스크리브너와 이어지지 않았으면 서버가 빈 폴더만 만들고, 하루 한 번 알린다. */
+var CG_ON = !(/iPhone|iPad|iPod/.test(navigator.userAgent || "") || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent || "")));
+var CG = (function(){ var o = load("chogo", null); o = o && typeof o === "object" ? o : {}; return { s:o.s || {}, n:o.n || {} }; })();
+var cgT = null, cgBusy = false, cgDown = 0, cgBase = "";
+function cgHash(x){ var a = 5381, b = 52711, i, c; x = String(x); for(i = 0; i < x.length; i++){ c = x.charCodeAt(i); a = ((a << 5) + a + c) | 0; b = ((b << 5) + b) ^ c; } return (a >>> 0).toString(36) + (b >>> 0).toString(36); }
+function cgSoon(ms){ if(!CG_ON) return; clearTimeout(cgT); cgT = setTimeout(cgFlush, ms == null ? 3000 : ms); }
+function cgBases(){ var b = "http://localhost:8790"; try{ var c = JSON.parse(localStorage.getItem("jeongri.conf") || "null"); if(c && c.mbBase) b = String(c.mbBase); }catch(e){} b = b.replace(/\/+$/, ""); return b === "https://localhost:8791" ? [b] : [b, "https://localhost:8791"]; }
+function cgPost(o){
+  var L = cgBase ? [cgBase] : cgBases(), i = 0;
+  function next(){
+    if(i >= L.length){ cgBase = ""; return Promise.resolve(null); }
+    var b = L[i++];
+    return fetch(b + "/api/chogo", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(o) })
+      .then(function(r){ if(r.status === 404) return { old:true }; cgBase = b; return r.json(); })
+      .catch(function(){ return next(); });
+  }
+  return next();
+}
+/* 이 작품의 스크리브너 프로젝트 이름 — 스크리브너 작품이면 그 이름, 타이핑 번호의 옛 작품이면 이름이 같은 프로젝트 */
+function scvOf(wid){
+  if(!wid) return "";
+  if(isScv(wid)){ var n = wid.slice(4); return n === "writerKYS" || n === "템플릿" ? "" : n; }
+  var k = wkey(workName(wid)), ids = workIds(), i;
+  for(i = 0; i < SCV_NAMES.length; i++) if(wkey(SCV_NAMES[i]) === k) return ids.indexOf("scv:" + SCV_NAMES[i]) < 0 ? SCV_NAMES[i] : "";   /* 같은 프로젝트의 스크리브너 작품을 따로 열어 두었으면 그쪽만 보낸다 */
+  return "";
+}
+/* 씬을 글 파일로 — 글꼴이 따라가지 않으므로 표시로 가른다: 인물 이름은 줄 하나로, 속말은 ( ), 지문은 〔 〕, 질문은 「질문:」, 메모는 [메모] */
+function cgScene(t){
+  var blocks = isFinal(t) ? ((t.origs[0] || {}).blocks || []) : t.blocks, out = [], last = null;
+  blocks.forEach(function(b){
+    var x = String(b.t || "").replace(/\n{2,}/g, "\n").trim(); if(!x || b.c === NOVEL || b.c === MADE) return;
+    if(b.c === STAGE){ out.push("〔" + x + "〕"); last = null; }
+    else if(b.c === ASK){ out.push("질문: " + x); last = null; }
+    else if(b.c === MEMO){ out.push("[메모] " + x); last = null; }
+    else if(b.c === FILL){ out.push("[채우기] " + x); last = null; }
+    else{ var n = charName(t, b.c); if(n !== last){ out.push(n); last = n; } out.push(b.inner ? "(" + x + ")" : x); }
+  });
+  if(!out.length) return "";
+  var cast = t.chars.map(function(c){ return c.name; }).filter(Boolean).join(", ");
+  return (cast ? "등장: " + cast + "\n" : "") + out.join("\n");
+}
+function cgItems(){
+  var out = [];
+  function sid(pre, id){ id = String(id); return pre + (/^[A-Za-z0-9_-]{1,32}$/.test(id) ? id : cgHash(id)); }
+  workIds().forEach(function(wid){
+    if(isDone(wid)) return;
+    var work = scvOf(wid); if(!work) return;
+    var sy = synOf(wid), st = sy ? String(sy.text || "").trim() : "";
+    if(st) out.push({ work:work, id:sid("tts-", cgHash(nkey(work))), title:"떠들기 · 시놉시스", text:st });
+    workScenes(wid).forEach(function(t){
+      var title = String(t.title || "").replace(/\s+/g, " ").trim() || "제목 없는 씬", x = cgScene(t);
+      if(x) out.push({ work:work, id:sid("tt-", t.id), title:"떠들기 · " + title, text:x });
+      var d = t.draft && String(t.draft.text || "").trim();
+      if(d) out.push({ work:work, id:sid("ttd-", t.id), title:"떠들기 · 초안(클로드) · " + title, text:d });
+    });
+  });
+  return out;
+}
+function cgFlush(){
+  if(!CG_ON || cgBusy) return;
+  if(cgDown && Date.now() - cgDown < 600000) return;
+  var items = cgItems(), day = new Date().toDateString(), skip = {}, i = 0;
+  cgBusy = true;
+  function done(){ cgBusy = false; }
+  function step(){
+    if(i >= items.length) return done();
+    var o = items[i++], key = cgHash(o.work + "\u0001" + o.title + "\u0001" + o.text) + "." + o.text.length;
+    if(skip[o.work] || CG.s[o.id] === key) return step();
+    return cgPost(o).then(function(r){
+      if(!r || r.old){ cgDown = Date.now(); return done(); }   /* 서버가 꺼져 있거나 옛 서버 — 10분 뒤에 다시 */
+      if(r.ok){ CG.s[o.id] = key; keep("chogo", CG); }
+      else if(r.setup){
+        skip[o.work] = 1;
+        if(CG.n[o.work] !== day){ CG.n[o.work] = day; keep("chogo", CG); toast("‘" + o.work + "’의 초고 폴더가 아직 스크리브너와 이어지지 않았습니다 — 스크리브너의 「파일 › 동기화 › 외부 폴더와」로 이으면 떠들기가 「초고」로 들어갑니다", 7000); }
+      }
+      return step();
+    }).catch(done);
+  }
+  step();
+}
+
+/* 2026년 12월 18일: 스크리브너의 글감 창이 #작품=scv:<프로젝트 이름>&이름=<이름>으로 그 작품을 연다(초고 궁리 시간). 타이핑 · 책상의 옛 주소(타이핑 작품 id)도 그대로 받는다 */
 /* 책상의 「떠들기」가 넘긴 작품(2026년 12월 2일, 작가가 정함): 주소 끝의 #작품=<타이핑 작품 id>&이름=<제목> — 그 작품 화면을 연다. 받은 뒤 주소에서 지운다.
    떠들기가 이미 떠 있으면 책상이 # 뒤만 바꾸므로 hashchange에서도 받는다 */
 function fromHash(){
