@@ -686,6 +686,16 @@ async function loadWrite(k){
 }
 /* 그날 고친 쪽 — 타이핑의 ‘그날 고친 쪽수’(revDayPages)와 같은 셈: 작품마다 그날 마지막으로 적은 쪽 − 그 전날까지의 쪽(없으면 회차를 시작한 쪽).
    works 줄에는 작품마다 지금 열린 회차 하나만 올라온다. open은 개정 회차가 열린 작품이 있는가 */
+/* 개정 매수(2026년 12월 18일, 작가가 정함) — 개정판도 오전에 스크리브너로 새로 입력한다. 방점의 끝내지 않은 개정 일(kind rev)에 붙은 스크리브너 링크의
+   프로젝트에서 그날 늘어난 글자(scriv 줄의 by)를 초고에서 빼서 「개정 ○매」로 따로 보인다. 방점의 loadWriteGoal · 아침 말 gather.py와 같은 셈(바꾸면 함께).
+   방점 목록은 rtState(이 브라우저의 방점 저장소 또는 받아 온 표). 원고 칸의 평균은 그대로(지난날 어느 것이 개정이었는지 모른다) */
+const scvOf=u=>{ if(!/^(x-scrivener-item|scrivener):/i.test(String(u||'').trim())) return ''; let s=String(u); try{ s=decodeURIComponent(s); }catch(e){} const m=/([^\/]+)\.scriv(?=[\/?#]|$)/i.exec(s.normalize('NFC')); return m?m[1].trim():''; };
+const pjKey=v=>String(v||'').normalize('NFC').replace(/\s+/g,'').toLowerCase();
+function revScv(k){
+  const D=rtState(), set=new Set(((D&&D.tasks)||[]).filter(t=>t&&!t.done&&!t.echo&&/^(rev|gae)$/.test(t.kind||'')&&scvOf(t.url)).map(t=>pjKey(scvOf(t.url))));
+  const byP=(W&&W.scriv&&W.scriv.by&&W.scriv.by[k])||{}; let n=0; Object.keys(byP).forEach(p=>{ if(set.has(pjKey(p))) n+=Math.max(0,+byP[p]||0); });
+  return {n, on:set.size>0, has:p=>set.has(pjKey(p))};
+}
 function revToday(k){
   const o={n:0, list:[], open:false};
   (W&&W.works||[]).forEach(w=>{
@@ -904,18 +914,18 @@ function renderToday(){
   else if(!W){ sw.innerHTML=`<div class="strip-head"><span class="strip-name">글쓰기</span></div><div class="strip-sub">${Werr?'<span class="err">'+esc(Werr)+'</span>':'불러오는 중'}</div>`; }
   else{
     /* 2026년 11월 20일: 오늘의 초고 매수와 개정 쪽수만 보인다(시간·하루 목표·게이지·‘글쓰기 중’ 없음). 초고는 4baek + 타이핑의 나아감, 개정은 타이핑의 쪽 기록 */
-    const advT=(W.adv&&+W.adv[k])||0, tpT=(W.advTp&&+W.advTp[k])||0, rv=revToday(k), bits=[];
+    const rs=revScv(k), advT=Math.max(0,((W.adv&&+W.adv[k])||0)-rs.n), tpT=(W.advTp&&+W.advTp[k])||0, rv=revToday(k), bits=[];   /* rs: 개정 매수(12월 18일) */
     /* 2026년 12월 2일: 본고를 따로 세는 날(bonSince부터)에는 본고 매수가 오늘 쓴 매수이고, 재료(초고)는 옆에 따로 */
     const split=!!(W.bonSince&&k>=W.bonSince), matT=split?((W.advAll&&+W.advAll[k])||0)-advT:0, sgn=n=>(n>0?'+':'')+n.toLocaleString('ko-KR')+'자';
     if(split){ if(advT) bits.push(sgn(advT)); }   /* 2026년 12월 4일(작가가 정함) — 재료(옛 초고) 표시를 뺐다. 타이핑의 저장 값 '본고'를 이제 「초고」라고 부른다. 세는 것은 그대로(bon) */
     else if(advT) bits.push((advT>0?'+':'')+advT.toLocaleString('ko-KR')+'자'+(tpT&&tpT!==advT?' · 그 가운데 타이핑 '+(tpT/200).toFixed(1)+'매':''));
-    { const byP=W.scriv&&W.scriv.by&&W.scriv.by[k]; if(byP) Object.keys(byP).forEach(n=>bits.push('스크리브너 「'+esc(n)+'」 '+sgn(+byP[n]||0))); }   /* 2026년 12월 15일 — 스크리브너 프로젝트마다 오늘 늘어난 글자 */
+    { const byP=W.scriv&&W.scriv.by&&W.scriv.by[k]; if(byP) Object.keys(byP).forEach(n=>bits.push((rs.has(n)?'개정 「':'스크리브너 「')+esc(n)+'」 '+sgn(+byP[n]||0))); }   /* 2026년 12월 15일 — 스크리브너 프로젝트마다 오늘 늘어난 글자 */
     rv.list.forEach(x=>bits.push('『'+esc(x.title)+'』 '+x.to+'쪽까지 고쳤습니다'));
     let sub=bits.length?bits.join(' · '):'아직 쓰지 않았습니다';
     if(!W.sbOn&&!split) sub+=' · <span class="empty">4baek의 분량이 아직 올라오지 않았습니다(4baek을 한 번 열어 주세요)</span>';
     if(Werr) sub+=` <span class="err">· ${esc(Werr)}</span>`;
     sw.innerHTML=`<div class="strip-head"><span class="strip-lead"><span class="strip-name">글쓰기</span><span class="avg" id="avgW"></span></span>
-    <span class="strip-num"><span class="of">초고</span> ${(advT/200).toFixed(1)}매${rv.open||rv.n?` <span class="of">· 개정</span> ${rv.n}쪽`:''}</span></div>
+    <span class="strip-num"><span class="of">초고</span> ${(advT/200).toFixed(1)}매${rs.on||rs.n?` <span class="of">· 개정</span> ${(rs.n/200).toFixed(1)}매`:''}${rv.n?` <span class="of">· 고친</span> ${rv.n}쪽`:''}</span></div>
     <div class="strip-sub">${sub}</div>`;
     sw.classList.remove('met');
   }

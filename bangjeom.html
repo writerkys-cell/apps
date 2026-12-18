@@ -1369,7 +1369,7 @@ const btProj = () => {
   return null;
 };
 const sgProj = () => cfg.sgUrl && cfg.sgKey ? {url:cfg.sgUrl, key:cfg.sgKey} : (cfg.url && cfg.key ? {url:cfg.url, key:cfg.key} : null);
-// G.write: {chars, pages, rev} 또는 null. chars는 오늘 쓴 초고의 글자, pages는 오늘 고친 쪽, rev는 개정 회차가 열린 작품이 있는가(2026년 11월 20일부터. 시간·목표·진행 중은 없다)
+// G.write: {chars, pages, rev, revc, revOn} 또는 null(revc · revOn: 2026년 12월 18일 — 개정 일의 스크리브너 프로젝트에서 늘어난 글자, 그런 일이 있는가). chars는 오늘 쓴 초고의 글자, pages는 오늘 고친 쪽, rev는 개정 회차가 열린 작품이 있는가(2026년 11월 20일부터. 시간·목표·진행 중은 없다)
 // G.read: {pages} 또는 null. 오늘 읽은 쪽수뿐이다(2026년 11월 19일부터. 서가가 독서 시간을 재지 않는다). 목표도 진행 중도 없다
 const G = {write:null, read:null, fomo:null, err:{write:'', read:''}, at:0};   // fomo: 다른 기기의 fomo가 올린 오늘의 수(botaegi_kv의 fomo 줄)
 // 글쓰기 분량(2026년 11월 20일부터): 시작이 글쓰기 시간을 재지 않는다. 시작의 글쓰기 칸과 같은 기준이니(시작_인계.md ‘글쓰기 분량 전환’) 그쪽이 바뀌면 여기도 고칠 것.
@@ -1391,7 +1391,13 @@ async function loadWriteGoal(){
        bonSince가 아직 없으면(타이핑의 옛 판) 전처럼 chars에 모두 담고 mat은 null — 화면도 전처럼 "초고 N매" */
     const bs = days && days.bonSince, split = !!bs && key >= bs, bon = split ? (+(days.bon && days.bon[key]) || 0) : 0;
     const scv = +((get('scriv') || {}).adv || {})[key] || 0;   // 2026년 12월 15일 — 스크리브너에서 쓴 글자(맥의 scrivcount가 올리는 scriv 줄)를 더한다. 시작의 loadWrite와 같은 셈
-    const chars = (split ? bon : all) + scv, mat = split ? all - bon : null;
+    /* 2026년 12월 18일(작가가 정함) — 개정 매수는 따로. 끝내지 않은 개정 일에 붙은 스크리브너 링크의 프로젝트에서 그날 늘어난 글자(scriv 줄의 by)는
+       초고에서 빼서 revc로. 시작의 loadWrite · 아침 말 gather.py와 같은 셈(바꾸면 함께) */
+    const nk = v => String(v || '').normalize('NFC').replace(/\s+/g, '').toLowerCase();
+    const revSet = new Set(S.tasks.filter(t => t && !t.done && !t.echo && isRevK(t.kind) && scvCode(t.url)).map(t => nk(scvCode(t.url))));
+    const byK = (((get('scriv') || {}).by || {})[key]) || {};
+    const revc = Object.keys(byK).reduce((n, p) => n + (revSet.has(nk(p)) ? Math.max(0, +byK[p] || 0) : 0), 0);
+    const chars = Math.max(0, (split ? bon : all) + scv - revc), mat = split ? all - bon : null;
     let pages = 0, rev = false;
     (Array.isArray(works) ? works : []).forEach(w => {
       if(!w || !Array.isArray(w.rev_log)) return;
@@ -1400,7 +1406,7 @@ async function loadWriteGoal(){
       w.rev_log.filter(x => x && x.t != null && x.p != null).sort((a, b) => a.t - b.t).forEach(x => { const kk = dayKey(x.t); if(kk < key) before = +x.p; else if(kk === key) upto = +x.p; });
       if(upto != null) pages += Math.max(0, upto - before);
     });
-    G.write = {chars, mat, pages, rev}; G.err.write = '';
+    G.write = {chars, mat, pages, rev, revc, revOn:revSet.size > 0}; G.err.write = '';
   }catch(er){ G.write = null; G.err.write = '글쓰기 분량을 읽지 못함'; }
 }
 // 서가의 seoga_reads에서 오늘 날짜인 줄만 받는다. 옛 줄(kind 'read')은 toPage - fromPage(0보다 작으면 0),
@@ -1424,7 +1430,7 @@ async function loadReadGoal(){
   }catch(er){ G.read = null; G.err.read = '서가를 읽지 못함'; }
 }
 const GOAL_NAME = {write:'글쓰기', read:'독서'};
-const goalStat = k => G[k] ? (k === 'read' ? `${GOAL_NAME[k]} ${G[k].pages}쪽` : `${GOAL_NAME[k]} 초고 ${(G[k].chars/200).toFixed(1)}매${G[k].rev || G[k].pages ? ' · 개정 ' + G[k].pages + '쪽' : ''}`) : `${GOAL_NAME[k]} · ${G.err[k] || '아직 안 읽음'}`;
+const goalStat = k => G[k] ? (k === 'read' ? `${GOAL_NAME[k]} ${G[k].pages}쪽` : `${GOAL_NAME[k]} 초고 ${(G[k].chars/200).toFixed(1)}매${G[k].revOn || G[k].revc ? ' · 개정 ' + (G[k].revc/200).toFixed(1) + '매' : ''}${G[k].pages ? ' · 고친 ' + G[k].pages + '쪽' : ''}`) : `${GOAL_NAME[k]} · ${G.err[k] || '아직 안 읽음'}`;
 let goalP = null;
 // 5분 안에 읽은 것은 다시 읽지 않는다. force면 새로 읽는다. 읽는 중에 또 부르면 그 읽기를 같이 기다린다
 async function refreshGoals(force){
@@ -1894,6 +1900,11 @@ function novTask(){
   const k = v => String(v || '').normalize('NFC').replace(/\s+/g, '').toLowerCase();
   return (s && (L.find(t => String(t.id) === String(s.id)) || L.find(t => k(scvCode(t.url)) === k(s.code)))) || L.slice().sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : 1)[0] || null;
 }
+/* 개정 1 · 2(2026년 12월 18일, 작가가 정함) — 마당 「소설」 칸에서 고른 작품(novTask)이 개정 일이면 원고 타이핑 · 초고 궁리가 화면에서 「개정 1」 · 「개정 2」.
+   안쪽 이름 · 단축어 · 시간은 그대로. 개정 2도 맥에서 스크리브너를 연다(고쳐 입력하는 시간). 재는 중인 것은 cur.rv. 마당의 REV_LAB · amLab · amNov와 같다(바꾸면 둘 다) */
+const REV_LAB = {pen:'개정 1', gungri:'개정 2'}, isRevK = k => /^(rev|gae)$/.test(k || '');
+const amRevLab = t => { const a = amOf(t); if(!a || !a.nov) return ''; const w = novTask(); return w && isRevK(w.kind) ? REV_LAB[a.nov] : ''; };
+const tTxt = t => amRevLab(t) || t.text;
 /* 시간 재기(2026년 12월 17일, 작가가 정함): 시작만 여기서 적고, 끝은 마당의 「소설」 칸에서. 같은 브라우저의 'madang.run'과 미래의 표 madang 줄 'soseol-run'에 같은 모양으로 — 마당의 RUN 설명을 볼 것(바꾸면 함께) */
 let novRunR = null;
 async function novRunPull(){ if(!sb) return; try{ const { data, error } = await sb.from('madang').select('data').eq('id', 'soseol-run').maybeSingle(); if(!error && data && data.data) novRunR = data.data; }catch(e){} }
@@ -1902,22 +1913,22 @@ function novRun(){ let o = null; try{ o = JSON.parse(localStorage.getItem('madan
   return {cur: n.cur || null, at:+n.at || 0, lim, limAt:+l.limAt || 0}; }
 function novRunStart(am, rep, t){
   const o = novRun(), at = Math.max(Date.now(), o.at + 1);
-  o.cur = {k:am.nov, rid:rep ? String(rep.id) : '', tid:t ? String(t.id) : '', code:t ? scvCode(t.url) : '', n:t ? String(t.text || '').replace(/\s+/g, ' ').trim() + (t.kind === 'rev' && !/개정/.test(t.text) ? ' (개정)' : '') : '', at, dev:''}; o.at = at;
+  o.cur = {k:am.nov, rid:rep ? String(rep.id) : '', tid:t ? String(t.id) : '', code:t ? scvCode(t.url) : '', n:t ? String(t.text || '').replace(/\s+/g, ' ').trim() + (t.kind === 'rev' && !/개정/.test(t.text) ? ' (개정)' : '') : '', rv:!!(t && isRevK(t.kind)), at, dev:''}; o.at = at;
   novRunR = Object.assign({v:1}, o);
   try{ localStorage.setItem('madang.run', JSON.stringify(Object.assign({}, o, {dirty:true}))); }catch(e){}
   if(sb) sb.from('madang').upsert({id:'soseol-run', data:novRunR, device:'bangjeom', updated_at:new Date().toISOString()}).then(() => {}, () => {});
 }
 function amNovGo(am, rep){
   const R = novRun(), LAB = {pen:'원고 타이핑', gungri:'초고 궁리'}, live = R.cur && Date.now() - R.cur.at <= (R.lim[R.cur.k] + 10) * 60000, again = live && R.cur.k === am.nov;
-  if(am.nov === 'pen' && isTouchApple){ toast('타이핑은 맥에서 엽니다 · 스크리브너 원고가 맥에 있습니다'); return; }
-  if(live && !again){ toast(`「${LAB[R.cur.k]}」 시간이 돌고 있습니다 · 마당의 「소설」 칸에서 먼저 「끝」을 누르세요`); return; }
-  const t = again ? byId(R.cur.tid) : novTask();
+  const t = again ? byId(R.cur.tid) : novTask(), rv = again ? !!R.cur.rv : !!(t && isRevK(t.kind)), sv = am.nov === 'pen' || rv;   // sv: 스크리브너를 연다(원고 타이핑, 개정 1 · 2)
+  if(sv && isTouchApple){ toast(rv ? `「${REV_LAB[am.nov]}」는 맥에서 엽니다 · 스크리브너 원고가 맥에 있습니다` : '타이핑은 맥에서 엽니다 · 스크리브너 원고가 맥에 있습니다'); return; }
+  if(live && !again){ toast(`「${(R.cur.rv ? REV_LAB : LAB)[R.cur.k]}」 시간이 돌고 있습니다 · 마당의 「소설」 칸에서 먼저 「끝」을 누르세요`); return; }
   if(again && !t){ toast('이미 재고 있습니다'); return; }
   if(!again) novRunStart(am, rep, t);
   const click = u => { const a = document.createElement('a'); a.href = u; document.body.appendChild(a); a.click(); a.remove(); };
   /* 2026년 12월 18일(작가가 정함): 이름은 「원고 타이핑」 · 「초고 궁리」. 초고 궁리도 맥에서는 원고 타이핑처럼 그 작품의 스크리브너 링크를 연다
      (원고를 보며 인스펙터의 글감 창에서 다리 · 타자기로). 아이패드는 타자기, 아이폰은 궁리 — 아래 G. 마당의 amNov와 같다 */
-  if(am.nov === 'pen' || !isTouchApple){
+  if(sv || !isTouchApple){
     if(again){ click(showUrl(t.url)); toast('이미 재고 있습니다 · 원고만 다시 엽니다'); return; }
     click(scUrl(am.sc));
     if(t){ setTimeout(() => click(showUrl(t.url)), 900); toast(`단축어 「${am.sc}」 · ${t.text}`); }
@@ -2372,7 +2383,7 @@ function renderGoals(){
     if(!g) return `<span class="err">${esc(GOAL_NAME[k])} · ${esc(G.err[k] || '아직 안 읽음')}</span>`;
     const name = EMBED && k === 'write' ? GOAL_NAME[k] : `<a href="${esc(GOAL_URL[k])}" target="_blank" rel="noopener">${GOAL_NAME[k]}</a>`;   // 시작 안에서는 시작으로 가는 링크가 필요 없다
     if(k === 'read') return `<span>${name} <b>${g.pages}쪽</b></span>`;   // 독서는 오늘 읽은 쪽수만. 목표가 없다
-    return `<span>${name} 초고 <b>${(g.chars/200).toFixed(1)}매</b>${g.rev || g.pages ? ` · 개정 <b>${g.pages}쪽</b>` : ''}</span>`;   // 글쓰기도 오늘의 분량만(2026년 11월 20일). 시간·목표·진행 중이 없다
+    return `<span>${name} 초고 <b>${(g.chars/200).toFixed(1)}매</b>${g.revOn || g.revc ? ` · 개정 <b>${(g.revc/200).toFixed(1)}매</b>` : ''}${g.pages ? ` · 고친 <b>${g.pages}쪽</b>` : ''}</span>`;   // 개정 ○매(2026년 12월 18일) — 개정 일의 스크리브너 프로젝트. 고친 ○쪽은 타이핑 시절의 개정 회차   // 글쓰기도 오늘의 분량만(2026년 11월 20일). 시간·목표·진행 중이 없다
   });
   // fomo의 오늘(2026년 11월 22일, 작가가 정함): '○○:○○에 고름 · 다음 ○○:○○' 자리에 '포모도로 한 수 / 하기로 한 수 · 무효'를 보인다. 시작에 끼운 방점에서도 그대로 보인다.
   // 30분마다 다시 고르는 것(SLOT)은 그대로 돈다. 보이는 글자만 바꿨다. fomo를 쓰지 않은 날(셋 다 0)에는 전처럼 고른 때를 보인다
@@ -2447,12 +2458,12 @@ function renderStage(){
   }
 
   const title = macOnly(a)
-    ? `<span class="txt">${esc(a.text)}</span>`                                // 맥에서만 하는 일 — 아이패드·아이폰에서는 누를 수 없다
+    ? `<span class="txt">${esc(tTxt(a))}</span>`                                // 맥에서만 하는 일 — 아이패드·아이폰에서는 누를 수 없다
     : tkGo(a) || stepOf(a) || isTagKind(a.kind) || a.gam || amApp(a) || amPick(a) || amSc(a) || amGo(a)
-    ? `<a class="txt" href="#" data-go="${a.id}">${esc(a.text)}</a>`          // 태그가 있으면 태그의 길로(goTask). 오전 타이핑도(2026년 12월 2일 — 카드의 단축어 단추를 뺐다)
+    ? `<a class="txt" href="#" data-go="${a.id}">${esc(tTxt(a))}</a>`          // 태그가 있으면 태그의 길로(goTask). 오전 타이핑도(2026년 12월 2일 — 카드의 단축어 단추를 뺐다)
     : a.url
-    ? `<a class="txt" href="${esc(showUrl(a.url))}"${/^https?:/i.test(a.url) ? ' target="_blank" rel="noopener"' : ''}>${esc(a.text)}</a>`
-    : `<span class="txt">${esc(a.text)}</span>`;
+    ? `<a class="txt" href="${esc(showUrl(a.url))}"${/^https?:/i.test(a.url) ? ' target="_blank" rel="noopener"' : ''}>${esc(tTxt(a))}</a>`
+    : `<span class="txt">${esc(tTxt(a))}</span>`;
   // 페이지에 적은 것이 있으면 미리 보여준다. 누르면 페이지가 열린다. 없으면 아래 「페이지 열기」 버튼뿐이다
   const memo = previewNote(a.note)
     ? `<div class="memo"><p id="memoEdit" class="nt clamp" title="누르면 페이지가 열립니다">${fmtNote(previewNote(a.note))}</p></div>`
@@ -2875,7 +2886,7 @@ function renderList(){
     const pjN = !LF.startsWith('p:') && kidsOf(t).length ? `<button type="button" class="pjn" data-lf="p:${t.id}" title="누르면 이 프로젝트의 일만 봅니다">매달린 일 ${kidsOf(t).length}</button>` : '';
     return `<li class="${t.done?'done':''} ${kidSet.has(t.id)?'kid':''} ${isAsk(t) && !t.done?'asking':''} ${t.id===act && !t.hold?'act':''} ${t.hold && !t.done?'hold':''} ${repResting(t) || (gm && gamIdle(t))?'repdone':''}">
       <span class="gutter">${dot}</span>
-      <span class="body">${t.done ? '' : freshTag(t)}${urgTag(t)}${kindTag(t.kind, t)}${repTag(t)}<span class="ttl${goable(t) ? ' go' : ''}"${goable(t) ? ` data-go="${t.id}" title="${amSc(t) ? '누르면 단축어 「' + amSc(t).sc + '」 실행' + (amSc(t).nov === 'pen' ? ' · 고른 작품의 원고를 엽니다' : amSc(t).nov ? ' · 궁리를 엽니다' : '') : amGo(t) ? (isTouchApple ? '누르면 모닝을 엽니다' : '누르면 음악을 켜고 모닝을 엽니다') : amApp(t) ? '누르면 어느 글의 프리를 할지 고릅니다 — 단축어가 돌고 책상에 그 글이 뜹니다' : tkGo(t) ? '누르면 티켓이 이 일을 고른 채 열립니다' : stepOf(t) ? (stepOf(t).kind === 'read' ? `누르면 서가가 「${String(stepOf(t).text || '').trim()}」의 쪽수 적기를 연 채 열립니다` : `누르면 티켓이 「${String(stepOf(t).text || '').trim()}」 일을 고른 채 열립니다`) : GO_TIP[t.kind || ''] || ''}"` : ''}>${esc(t.text)}</span>${linkTag(t.url)}${pjL}${pjN}${t.ref && !t.done ? `<span class="repinfo">${esc(t.ref.name)}</span>` : ''}${freeN[t.id] ? `<button type="button" class="repinfo" data-frees="${t.id}" style="background:none;border:0;padding:0;font-family:inherit;cursor:pointer;text-decoration:underline dotted" title="이 글에 건 프리 — 누르면 이 줄 아래에 ${freeOpen.has(t.id) ? '접습니다' : '펼칩니다'}. 끝내면 이 일의 페이지에 적힙니다. 문제들은 제목을 눌러 책상에서도 봅니다">프리 ${freeN[t.id]}${freeOpen.has(t.id) ? ' · 접기' : ''}</button>` : ''}${t.done ? '' : dueTag(t)}${ri}${gamInfo(t)}${t.fresh && !t.done
+      <span class="body">${t.done ? '' : freshTag(t)}${urgTag(t)}${kindTag(t.kind, t)}${repTag(t)}<span class="ttl${goable(t) ? ' go' : ''}"${goable(t) ? ` data-go="${t.id}" title="${amSc(t) ? '누르면 단축어 「' + amSc(t).sc + '」 실행' + (amSc(t).nov === 'pen' || amRevLab(t) ? ' · 고른 작품의 원고를 엽니다' : amSc(t).nov ? ' · 궁리를 엽니다' : '') : amGo(t) ? (isTouchApple ? '누르면 모닝을 엽니다' : '누르면 음악을 켜고 모닝을 엽니다') : amApp(t) ? '누르면 어느 글의 프리를 할지 고릅니다 — 단축어가 돌고 책상에 그 글이 뜹니다' : tkGo(t) ? '누르면 티켓이 이 일을 고른 채 열립니다' : stepOf(t) ? (stepOf(t).kind === 'read' ? `누르면 서가가 「${String(stepOf(t).text || '').trim()}」의 쪽수 적기를 연 채 열립니다` : `누르면 티켓이 「${String(stepOf(t).text || '').trim()}」 일을 고른 채 열립니다`) : GO_TIP[t.kind || ''] || ''}"` : ''}>${esc(tTxt(t))}</span>${linkTag(t.url)}${pjL}${pjN}${t.ref && !t.done ? `<span class="repinfo">${esc(t.ref.name)}</span>` : ''}${freeN[t.id] ? `<button type="button" class="repinfo" data-frees="${t.id}" style="background:none;border:0;padding:0;font-family:inherit;cursor:pointer;text-decoration:underline dotted" title="이 글에 건 프리 — 누르면 이 줄 아래에 ${freeOpen.has(t.id) ? '접습니다' : '펼칩니다'}. 끝내면 이 일의 페이지에 적힙니다. 문제들은 제목을 눌러 책상에서도 봅니다">프리 ${freeN[t.id]}${freeOpen.has(t.id) ? ' · 접기' : ''}</button>` : ''}${t.done ? '' : dueTag(t)}${ri}${gamInfo(t)}${t.fresh && !t.done
         ? `<span class="tags">${TAG_BTNS.map(([k, lab]) => `<button data-tag="${k}" data-tid="${t.id}" class="${tagPick && tagPick.id === t.id && tagPick.kind === k ? 'sel' : ''}">${lab}</button>`).join('')}</span>` : ''}${t.note
         ? `<span class="note nt clamp ${noteOpen.has(t.id)?'open':''}" data-note="${t.id}"${t.done ? '' : ' title="누르면 페이지가 열립니다"'}>${fmtNote(t.note)}</span>` : ''}</span>
       ${ed}${ct}${dn}${up}${pg}${mv}

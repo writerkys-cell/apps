@@ -851,8 +851,8 @@ function drawAm(){
     const theirs = t.repLast === today, m = AMS.mark[t.id];
     if (m && m.on === theirs) { delete AMS.mark[t.id]; amSave(); }   // 방점이 받았다
     const on = m && m.on !== theirs ? m.on : theirs, wait = !!(m && m.on !== theirs);
-    const tt = esc(t.text.trim());
-    if (a.sc || a.open) return `<li class="lk${on ? ' on' : ''}${wait ? ' wait' : ''}" data-id="${esc(String(t.id))}"><label aria-label="${tt} 끝냄"><input type="checkbox"${on ? ' checked' : ''}><span class="no">${i + 1}</span></label><button type="button" class="go" data-go="${i}">${tt}</button></li>`;
+    const tt = esc(t.text.trim()), lab = a.nov ? amLab(a) : '';   // 개정 1 · 2(2026년 12월 18일): 「소설」 칸에서 개정 일을 고르면 화면의 이름만 바뀐다
+    if (a.sc || a.open) return `<li class="lk${on ? ' on' : ''}${wait ? ' wait' : ''}" data-id="${esc(String(t.id))}"><label aria-label="${tt} 끝냄"><input type="checkbox"${on ? ' checked' : ''}><span class="no">${i + 1}</span></label><button type="button" class="go" data-go="${i}"${lab ? ` title="${tt}"` : ''}>${lab ? esc(lab) : tt}</button></li>`;
     return `<li class="${on ? 'on' : ''}${wait ? ' wait' : ''}" data-id="${esc(String(t.id))}"><label><input type="checkbox"${on ? ' checked' : ''}><span class="no">${i + 1}</span><span class="tt">${tt}</span></label></li>`;
   });
   $('#amList').innerHTML = rows.join('');
@@ -910,18 +910,19 @@ $('#amList').addEventListener('click', e => {
   if (b && /iPhone|iPod/.test(navigator.userAgent)){ b.dataset.open = 'gungri.html'; b.dataset.app = 'gungri'; b.textContent = '궁리'; b.title = '궁리 — 문제 하나를 적고 15분 동안 쏟아낸 뒤, 건질 문장을 방점 · 다리로 보냅니다'; } }
 const GUNGRI_APP = () => /iPhone|iPod/.test(navigator.userAgent) ? { f:'gungri.html', app:'gungri', n:'궁리', q:'' } : { f:'typewriter.html', app:'typewriter', n:'타자기', q:'&' + encodeURIComponent('궁리') + '=1' };
 function amNov(am){
-  if (am.nov === 'pen' && IOS){ toast('타이핑은 맥에서 엽니다. 스크리브너 원고가 맥에 있습니다.'); return; }
   const live = RUN.cur && !runVoid(), again = live && RUN.cur.k === am.nov;
-  if (live && !again){ toast(`「${RUN_LAB[RUN.cur.k]}」 시간이 돌고 있습니다. 「소설」 칸에서 먼저 「끝」을 누르세요.`); $('#novRun').scrollIntoView({ block:'nearest' }); return; }
   let w = novSel();
+  const rv = again ? !!RUN.cur.rv : !!(w && w.rev), sv = am.nov === 'pen' || rv;   // sv: 스크리브너를 연다(원고 타이핑, 그리고 개정 1 · 2)
+  if (sv && IOS){ toast(rv ? `「${REV_LAB[am.nov]}」는 맥에서 엽니다. 스크리브너 원고가 맥에 있습니다.` : '타이핑은 맥에서 엽니다. 스크리브너 원고가 맥에 있습니다.'); return; }
+  if (live && !again){ toast(`「${runLab(RUN.cur)}」 시간이 돌고 있습니다. 「소설」 칸에서 먼저 「끝」을 누르세요.`); $('#novRun').scrollIntoView({ block:'nearest' }); return; }
   if (again){   // 재는 중에 다시 누르면 그 작품만 다시 연다 — 단축어도 시간도 새로 시작하지 않는다
     w = (novList() || []).find(x => x.id === RUN.cur.tid) || null;
     if (!w){ toast('이미 재고 있습니다.'); return; }
-    if (am.nov === 'pen' || !IOS){ const a = document.createElement('a'); a.href = w.url; document.body.appendChild(a); a.click(); a.remove(); } else { const G = GUNGRI_APP(); if (IOS){ try{ sessionStorage.setItem('madang.in', '1'); }catch(e){} location.href = G.f + novHash(w) + G.q; } else openApp(G.f + novHash(w) + G.q, G.app); }
+    if (sv || !IOS){ const a = document.createElement('a'); a.href = w.url; document.body.appendChild(a); a.click(); a.remove(); } else { const G = GUNGRI_APP(); if (IOS){ try{ sessionStorage.setItem('madang.in', '1'); }catch(e){} location.href = G.f + novHash(w) + G.q; } else openApp(G.f + novHash(w) + G.q, G.app); }
     toast('이미 재고 있습니다. 작품만 다시 엽니다.'); return;
   }
   runStart(am, w);
-  if (am.nov === 'pen' || !IOS){   // 초고 궁리도 맥에서는 스크리브너(12월 18일)
+  if (sv || !IOS){   // 초고 궁리도 맥에서는 스크리브너(12월 18일)
     runSc(am.sc);
     if (w){ setTimeout(() => { const a = document.createElement('a'); a.href = w.url; document.body.appendChild(a); a.click(); a.remove(); }, 900); toast(`단축어 「${am.sc}」 · ${w.name}`); }
     else toast(`단축어 「${am.sc}」 실행. 고른 작품이 없어 원고는 열지 않았습니다.`);   // (스크리브너 링크가 없는 작품도 여기로 — novList는 링크가 있는 것만 낸다)
@@ -1912,7 +1913,7 @@ const nfmt = n => Math.round(n).toLocaleString('ko-KR');
 function novList(){
   const { T } = amTasks(); if (!T) return null;
   return T.filter(t => t && !t.done && !t.echo && !t.gam && !t.hold && /^(write|bon|gae|rev)$/.test(t.kind || '') && jakCode(t.url))
-    .map(t => ({ id: String(t.id), code: jakCode(t.url), url: String(t.url).trim(), due: String(t.due || '').slice(0, 10), name: oneLine(t.text) + (t.kind === 'rev' && !/개정/.test(t.text) ? ' (개정)' : '') }));
+    .map(t => ({ id: String(t.id), code: jakCode(t.url), url: String(t.url).trim(), due: String(t.due || '').slice(0, 10), name: oneLine(t.text) + (t.kind === 'rev' && !/개정/.test(t.text) ? ' (개정)' : ''), rev: /^(rev|gae)$/.test(t.kind || '') }));
 }
 const novProj = code => { const P = (NOV.sc && NOV.sc.projs) || {}, k = Object.keys(P).find(n => jakNorm(n) === jakNorm(code)); return k ? { name: k, ...P[k] } : null; };
 const novDue = w => { const p = novProj(w.code); return (p && p.due) || w.due || ''; };
@@ -1969,7 +1970,7 @@ function drawNov(){
 $('#novPick').addEventListener('click', e => {
   const b = e.target.closest('[data-nov]'); if (!b) return;
   const w = (novList() || []).find(x => x.id === b.dataset.nov); if (!w) return;
-  NOV.sel = { id: w.id, code: w.code, at: Date.now() }; NOV.dirty = true; novSave(); drawNov(); novSync(true);
+  NOV.sel = { id: w.id, code: w.code, at: Date.now() }; NOV.dirty = true; novSave(); drawNov(); drawAm(); novSync(true);
   const n = document.querySelector(`#novPick [data-nov="${CSS.escape(w.id)}"]`); if (n) n.focus({ preventScroll: true });
 });
 /* ── 타이핑 · 궁리의 시간(2026년 12월 17일, 작가가 정함) ──
@@ -1981,6 +1982,13 @@ $('#novPick').addEventListener('click', e => {
      티켓이 그 사이에 덮었을 수 있으니, 다시 받아 들어 있는 것을 본 뒤에만 줄에서 뺀다. 장부 이름은 티켓의 ledKey와 같은 법(바꾸면 함께).
      그 시간에 같은 장부의 표를 끊었으면 겹친 만큼 뺄지 먼저 묻는다(x.ov → x.ans) */
 const RUN_KEY = 'madang.run', RUN_ROW = 'soseol-run', LED_KEY = 'madang.led', RUN_OVER = 10, RUN_LAB = { pen:'원고 타이핑', gungri:'초고 궁리' };
+/* 개정 1 · 2(2026년 12월 18일, 작가가 정함) — 개정판도 장편과 같은 무게로 오전에 한다. 「소설」 칸에서 고른 작품이 방점의 개정 일이면
+   원고 타이핑 · 초고 궁리가 화면에서 「개정 1」 · 「개정 2」가 된다. 안쪽 이름 · 단축어(타이핑 · 궁리) · 시간(54 · 69분)은 그대로.
+   개정 2도 개정 1처럼 맥에서 그 작품의 스크리브너를 연다(고쳐 입력하는 시간). 재는 중인 것은 cur.rv로 알고, 장부의 rt도 「개정 1」 · 「개정 2」.
+   방점의 amNovGo · 루틴 줄과 같다(바꾸면 둘 다). 아침 말 gather.py가 rt 「개정 1」 · 「개정 2」를 오전 · 오후로 읽는다 */
+const REV_LAB = { pen:'개정 1', gungri:'개정 2' };
+const runLab = c => c ? (c.rv ? REV_LAB[c.k] : RUN_LAB[c.k]) : '';
+function amLab(am){ const w = am && am.nov ? novSel() : null; return w && w.rev ? REV_LAB[am.nov] : ''; }
 const runRead = () => { const o = lsJson(RUN_KEY) || {}, l = o.lim || {}; return { cur: o.cur && o.cur.at && RUN_LAB[o.cur.k] ? o.cur : null, at: +o.at || 0, lim: { pen: +l.pen || 54, gungri: +l.gungri || 69 }, limAt: +o.limAt || 0, dirty: !!o.dirty }; };
 let RUN = runRead(), LOUT = (() => { const o = lsJson(LED_KEY); return o && Array.isArray(o.out) ? o.out : []; })(), LED = null, ledAt = 0, ledBusy = false, runBusy = false, runAt = 0, ledErr = '';
 const runSave = () => lsSet(RUN_KEY, RUN), ledSave = () => lsSet(LED_KEY, { out: LOUT });
@@ -1993,23 +2001,23 @@ const runTask = k => { const { T } = amTasks(), a = runAm(k); return T ? T.find(
 function runSet(cur){ RUN.cur = cur; RUN.at = Math.max(Date.now(), RUN.at + 1); RUN.dirty = true; runSave(); drawRun(); runSync(true); }
 function runStart(am, w){
   const t = runTask(am.nov);
-  runSet({ k: am.nov, rid: t ? String(t.id) : '', tid: w ? w.id : '', code: w ? w.code : '', n: w ? w.name : '', at: Date.now(), dev: HARU_DEV }); novLed(true);
+  runSet({ k: am.nov, rid: t ? String(t.id) : '', tid: w ? w.id : '', code: w ? w.code : '', n: w ? w.name : '', rv: !!(w && w.rev), at: Date.now(), dev: HARU_DEV }); novLed(true);
 }
 function runEnd(){
   const c = RUN.cur; if (!c) return;
   const bad = runVoid(), end = Date.now(), used = Math.max(1, Math.round((end - c.at) / 60000)), t = runTask(c.k);
   runSc('알람끝');
-  if (!bad && c.tid){ LOUT.push({ id: 'rt' + (+c.at).toString(36), tid: c.tid, n: c.n, rt: RUN_LAB[c.k], min: RUN.lim[c.k], at: +c.at, end, used }); ledSave(); }
+  if (!bad && c.tid){ LOUT.push({ id: 'rt' + (+c.at).toString(36), tid: c.tid, n: c.n, rt: runLab(c), min: RUN.lim[c.k], at: +c.at, end, used }); ledSave(); }
   runSet(null);
   if (t){ if (!(t.repLast === keyOf(new Date()))) amCheck(t, true); } else if (c.rid) amSend('done', c.rid, null);
   drawNov(); novLed(true);
-  toast(bad ? `「${RUN_LAB[c.k]}」 끝 · 시간은 무효라 더하지 않았습니다.` : c.tid ? `「${RUN_LAB[c.k]}」 끝 · ${c.n} ${durKo(used)}` : `「${RUN_LAB[c.k]}」 끝 · 고른 작품이 없어 시간은 더하지 않았습니다.`);
+  toast(bad ? `「${runLab(c)}」 끝 · 시간은 무효라 더하지 않았습니다.` : c.tid ? `「${runLab(c)}」 끝 · ${c.n} ${durKo(used)}` : `「${runLab(c)}」 끝 · 고른 작품이 없어 시간은 더하지 않았습니다.`);
 }
 function drawRun(){
   const el = $('#novRun'), c = RUN.cur, ask = LOUT.find(x => x.ov && !x.ans); let h = '';
   if (c && runVoid() && keyOf(new Date(c.at)) !== keyOf(new Date())){ runSet(null); return; }   // 어제 잊은 것은 치운다
   if (c){
-    const m = Math.floor(runMin()), lim = RUN.lim[c.k], nm = `<b>${RUN_LAB[c.k]}</b>${c.n ? ' · ' + esc(c.n) : ''}`;
+    const m = Math.floor(runMin()), lim = RUN.lim[c.k], nm = `<b>${runLab(c)}</b>${c.n ? ' · ' + esc(c.n) : ''}`;
     h = runVoid() ? `<p>${nm}<small>${lim + RUN_OVER}분을 넘겨 시간이 무효가 되었습니다. 장부에 더하지 않습니다.</small></p><button type="button" data-run="end" title="루틴만 끝낸 것으로 체크합니다">끝</button><button type="button" class="lt" data-run="drop" title="체크하지 않고 치웁니다">지우기</button>`
       : `<p>${nm} · ${m}분째<small>${m >= lim ? `${lim}분이 지났습니다. ${lim + RUN_OVER}분을 넘기면 시간이 무효가 됩니다.` : `${hm(c.at)}에 시작 · ${lim}분`}</small></p><button type="button" data-run="end" title="루틴을 체크하고 쓴 시간을 장부에 더합니다">끝</button><button type="button" class="lt" data-run="cancel" title="시간도 체크도 남기지 않습니다">취소</button>`;
   }
@@ -2110,7 +2118,7 @@ async function novSync(force){
       const r = await fetch(K.mr.url + '/rest/v1/madang?select=data&id=eq.' + NOV_ROW, { headers: h, cache:'no-store' });
       if (r.ok){
         const j = await r.json(), d = j && j[0] && j[0].data;
-        if (d && d.id && (!NOV.sel || (+d.at || 0) > (+NOV.sel.at || 0))){ NOV.sel = { id: String(d.id), code: String(d.code || ''), at: +d.at || 0 }; NOV.dirty = false; }
+        if (d && d.id && (!NOV.sel || (+d.at || 0) > (+NOV.sel.at || 0))){ NOV.sel = { id: String(d.id), code: String(d.code || ''), at: +d.at || 0 }; NOV.dirty = false; drawAm(); }
         if (NOV.dirty && NOV.sel){
           const was = NOV.sel.at, p = await fetch(K.mr.url + '/rest/v1/madang', { method:'POST', headers:{ ...h, 'Content-Type':'application/json', Prefer:'resolution=merge-duplicates,return=minimal' },
             body: JSON.stringify({ id: NOV_ROW, data: { v:1, ...NOV.sel }, device:'madang', updated_at: new Date().toISOString() }) });
