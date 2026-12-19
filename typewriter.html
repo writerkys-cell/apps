@@ -77,6 +77,9 @@ body.typing #bar:hover,body.typing #bar:focus-within{opacity:1}
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 #titleView.none{color:var(--ink-3)}
+/* 머리줄의 작품 꼬리표(12/19, 작가가 정함 — 새 종이를 끼우고 서랍에 가지 않고 바로 고른다) */
+#wkPick{flex:none;max-width:200px;margin-right:10px;font-family:var(--font-ui);font-size:13px;color:var(--ink-2);background:transparent;border:1px solid var(--edge);border-radius:3px;padding:3px 4px;cursor:pointer;text-overflow:ellipsis}
+#wkPick.none{color:var(--ink-3)}
 #titleView .gn{color:var(--ink-3)}
 /* 위쪽 줄의 단추(2026년 12월 1일, 작가가 정함): 종이 · 쓰기 · 보내기 세 묶음, 드물게 쓰는 것은 ⋯ 안에. 저장 단추는 뺐다(⌘S와 저절로 저장).
    2026년 12월 2일: 인쇄와 잠금도 ⋯ 안으로 — 위쪽 줄은 새 종이 · 서랍 | 타이핑 음악 | 다리로 | ⋯ */
@@ -92,7 +95,7 @@ body.typing #bar:hover,body.typing #bar:focus-within{opacity:1}
 #moreMenu[hidden]{display:none}
 #moreMenu button.t{text-align:left;white-space:nowrap;margin:0}
 body.typing #bar.menu{opacity:1}
-@media (max-width:640px){ #mark{display:none} #bar{gap:8px;padding:0 10px} .tools{gap:6px} }
+@media (max-width:640px){ #mark{display:none} #bar{gap:8px;padding:0 10px} .tools{gap:6px} #wkPick{max-width:110px;margin-right:4px} }
 button.t{
   border:0;background:transparent;cursor:pointer;
   font-family:var(--font-ui);font-size:12px;color:var(--ink-2);
@@ -292,6 +295,10 @@ kbd{font-family:var(--font-type);font-size:11.5px;background:var(--desk-2);borde
 
 
 /* 알림 */
+/* 막 보낸 종이 되살리기(12/19, 작가가 정함) — 「다리로」 뒤 새 종이의 아래에. 실수면 서랍에 가지 않고 여기서 */
+#sentBar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:80;font-family:var(--font-ui);font-size:12.5px;color:var(--ink-3);white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
+#sentBar button{margin-left:10px;background:none;border:0;border-bottom:1px solid currentColor;padding:0 0 1px;font:inherit;color:var(--ink-2);cursor:pointer}
+#sentBar button:hover{color:var(--ink)}
 #toast{
   position:fixed;left:50%;bottom:36px;transform:translateX(-50%) translateY(8px);
   z-index:90;background:var(--ink);color:var(--paper);
@@ -376,6 +383,7 @@ body.phone #phEd.on{display:flex;flex-direction:column;gap:10px;position:fixed;l
 
 <div id="bar">
   <span id="mark">김연수 타자기</span>
+  <select id="wkPick" title="이 종이의 작품 꼬리표 — 다리로 보낼 때 이 작품으로 갑니다"></select>
   <span id="titleView">제목 없음</span>
   <div class="tools">
     <span class="grp" id="gPaper">
@@ -546,6 +554,7 @@ body.phone #phEd.on{display:flex;flex-direction:column;gap:10px;position:fixed;l
 </div></div>
 
 
+<div id="sentBar" hidden></div>
 <div id="toast"></div>
 <div id="print"></div>
 <input type="file" id="fileIn" accept="application/json" style="display:none">
@@ -650,6 +659,7 @@ function selRange(){
   return [Math.min(S.anchor,S.cur),Math.max(S.anchor,S.cur)];
 }
 function render(hold){
+  if(SENT&&(S.id||S.cells.length)) sentHide();
   const sr=selRange(), out=[]; let run=null;
   const te=titleEnd(S.cells);
   const tk=tickMap(S.cells);
@@ -705,9 +715,18 @@ function groupNameOf(id){
 addEventListener('focus',()=>{ GN.id=null; try{ showTitle(); }catch(e){} });
 addEventListener('storage',e=>{ if(e.key==='bangjeom.state'||e.key===WK_KEY){ if(e.key===WK_KEY) try{ WKM=JSON.parse(e.newValue||'null')||WKM; }catch(_){} GN.id=null; try{ showTitle(); }catch(e){} } });
 function showTitle(){
-  const t=docTitle(S.cells), el=$('#titleView'), g=S.id?groupNameOf(S.id):(NEWWK?wkTitle(NEWWK):'');
-  el.innerHTML=(g?'<span class="gn">'+esc(g)+' · </span>':'')+esc(t||'제목 없음');
+  const t=docTitle(S.cells), el=$('#titleView');
+  el.innerHTML=esc(t||'제목 없음');   /* 작품 이름은 왼쪽의 꼬리표 칸에(12/19) */
   el.classList.toggle('none',!t);
+  try{ wkPickDraw(); }catch(e){}   /* 처음 그릴 때는 작품 목록이 아직 준비되지 않았을 수 있다 — 곧 wkRedraw가 다시 그린다 */
+}
+/* 머리줄의 작품 꼬리표 — 지금 종이의 작품을 보이고, 고르면 바로 단다. 아직 저장되지 않은 새 종이면 첫 글자를 칠 때 붙는다(NEWWK) */
+function wkPickDraw(){
+  const sel=document.getElementById('wkPick'); if(!sel) return;
+  const cur=wkOf(S.id), c=cur?jakNorm(wkCode(cur)):'', W=works();
+  let h=W.map(w=>'<option value="'+esc(w.id)+'"'+(c&&jakNorm(w.code)===c?' selected':'')+'>'+esc(w.name)+'</option>').join('');
+  if(c&&!W.some(w=>jakNorm(w.code)===c)) h+='<option value="" selected>'+esc(wkTitle(cur))+'</option>';
+  if(sel.innerHTML!==h) sel.innerHTML=h;
 }
 function gauge(){
   const m=sheets(S.cells);
@@ -1388,7 +1407,7 @@ function saveDoc(loud){
   if(!d){
     d={id:S.id||('d'+Date.now().toString(36)),created:Date.now(),sessions:[]};
     S.id=d.id; DB.docs.unshift(d);
-    if(NEWWK){ const w=NEWWK; NEWWK=null; setWk(d,w); }   /* + 로 끼운 종이 — 처음 저장될 때 작품 꼬리표를 단다 */
+    { const w=NEWWK||WK_DEF(); NEWWK=null; setWk(d,w); }   /* 처음 저장될 때 작품 꼬리표를 단다 — 고르지 않았으면 writerKYS(12/19, 작가가 정함: 「작품 없음」은 없다) */
   }
   d.title=t; d.t=p.t; d.k=p.k; d.i=p.i; d.d=p.d; d.g=p.g; d.c=p.c; d.updated=Date.now();
   if(SESS){
@@ -1646,6 +1665,12 @@ function setWk(d,wk){
 const ordOf=d=>{ const r=WKM.o[d.id]; return r&&typeof r.n==='number'?r.n:(d.created||0); };
 const setOrd=(id,n)=>{ WKM.o[id]={n,at:Date.now()}; };
 /* 타자기 안에서 만든 작품(tw:…)을 걷는다 — 방점의 목록을 서버에서 받은 뒤에만(BT). 이름이 같은 쓰기 일로, 없으면 그 밖으로 */
+function wkAdopt(){
+  const L=DB.docs.filter(d=>!wkFor(d)); if(!L.length) return;
+  const now=Date.now(), w=WK_DEF();
+  L.forEach(d=>{ d.wk=w; WKM.m[d.id]={id:w.id,name:w.name,at:now}; });
+  saveDB(); wkSoon(); wkRedraw();
+}
 function wkMigrate(){
   if(!BT||!BT.L) return;
   const live=Object.keys(WKM.w).filter(id=>/^tw:/.test(id)&&!WKM.w[id].x); if(!live.length) return;
@@ -1662,7 +1687,7 @@ function wkMigrate(){
 function wkRedraw(){ GN.id=null; try{ showTitle(); gauge(); }catch(e){} if($('#vDrawer').classList.contains('on')) drawer(); if(PHONE) phRender(); }
 async function wkSync(force){
   if(wkBusy||(!force&&Date.now()-wkAt<30000)) return;
-  let c=null; try{ c=frConf(); }catch(e){} if(!c) return;
+  let c=null; try{ c=frConf(); }catch(e){} if(!c){ wkAdopt(); return; }   /* 맞추기를 쓰지 않으면 이 기기의 종이만 본다 */
   wkBusy=true; wkAt=Date.now();
   try{
     const h={apikey:c.key,Authorization:'Bearer '+c.key};
@@ -1682,7 +1707,7 @@ async function wkSync(force){
     }else WKM.dirty=false;
     WKM.m=next.m; WKM.w=next.w; WKM.o=next.o; WKM.b=next.b; wkSave();
     if(JSON.stringify([WKM.m,WKM.w,WKM.o,WKM.b])!==before){ wkRedraw(); }
-    setTimeout(wkMigrate,0);
+    setTimeout(wkMigrate,0); setTimeout(wkAdopt,0);
   }catch(e){ /* 다음에 */ }
   finally{ wkBusy=false; }
 }
@@ -1721,7 +1746,7 @@ function drawer(){
   else{
     const named=DRAW.some(g=>g.name);
     const mv=(d,cur)=>'<select class="mv" data-mv="'+d.id+'" title="다른 작품으로 옮기기"><option value="">'+(cur?'옮기기…':'작품으로…')+'</option>'
-      +W.filter(w=>!cur||jakNorm(w.code)!==jakNorm(cur)).map(w=>'<option value="'+esc(w.id)+'">'+esc(w.name)+'</option>').join('')+(cur?'<option value="-">그 밖으로</option>':'')+'</select>';
+      +W.filter(w=>!cur||jakNorm(w.code)!==jakNorm(cur)).map(w=>'<option value="'+esc(w.id)+'">'+esc(w.name)+'</option>').join('')+'</select>';
     box.innerHTML=DRAW.map((g,gi)=>{
       const sum=g.docs.reduce((n,x)=>n+sheets(unpack(x.d)),0);
       const head=!named?'':'<div class="grp">'
@@ -1776,6 +1801,15 @@ function delGroup(gi,onlyClosed){
   toast('「'+g.name+'」의 종이 '+list.length+'편을 지웠습니다');
   drawer();
 }
+$('#wkPick').addEventListener('change',e=>{
+  const v=e.target.value, w=v?works().find(x=>x.id===v):null; if(!w){ showTitle(); return; }
+  const tag=wkTag(w), d=S.id?DB.docs.find(x=>x.id===S.id):null;
+  if(d){ setWk(d,tag); setOrd(d.id,Date.now()); wkSoon(); }
+  else NEWWK=tag;
+  GN.id=null; showTitle(); gauge();
+  toast('이 종이를 ‘'+w.name+'’에 달았습니다');
+  try{ if(!PHONE) ime.focus(); }catch(_){}
+});
 $('#docs').addEventListener('change',e=>{
   const sel=e.target.closest&&e.target.closest('select[data-mv]'); if(!sel||!sel.value) return;
   const d=DB.docs.find(x=>x.id===sel.dataset.mv); if(!d) return;
@@ -2363,7 +2397,8 @@ function hlRuns(cells){
   }
   return out;
 }
-function wkOf(id){ const d=id?DB.docs.find(x=>x.id===id):null; return d?wkFor(d):(!id&&NEWWK?NEWWK:null); }   /* 이 종이에 걸린 작품. 아직 저장되지 않은 + 종이면 그 작품 */   /* 이 종이에 걸린 작품(방점에서 건 것) */
+const WK_DEF=()=>({id:'scv:writerKYS',name:'writerKYS'});   /* 방점의 쓰기 일에 속하지 않은 것은 모두 writerKYS(12/19) */
+function wkOf(id){ const d=id?DB.docs.find(x=>x.id===id):null; return d?(wkFor(d)||WK_DEF()):(!id?(NEWWK||WK_DEF()):null); }   /* 이 종이에 걸린 작품. 아직 저장되지 않은 + 종이면 그 작품 */   /* 이 종이에 걸린 작품(방점에서 건 것) */
 function sentOf(id){ const d=id?DB.docs.find(x=>x.id===id):null; return d&&d.sent?d.sent:null; }
 function sentIdx(){
   const sd=sentOf(S.id); if(!sd) return null;
@@ -2412,6 +2447,33 @@ function paperText(cells){
   return t.replace(/[  ]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
 }
 const dariDay=d=>{ const t=new Date(d&&d.dari?d.dari.at:0); return (t.getMonth()+1)+'.'+t.getDate(); };
+/* 막 보낸 종이 — 새 종이의 아래에 「되살리기」. 새 종이에 치기 시작하거나 다른 종이를 열면 사라진다(서랍의 「보낸 종이」에는 30일 남는다) */
+var SENT=null;   /* var — render가 이 줄보다 먼저 불린다 */
+function sentShow(x){
+  SENT=x; const b=$('#sentBar');
+  b.innerHTML='「'+esc(x.title||'제목 없음')+'」 — 다리로 보냈습니다<button type="button" id="sentBack">되살리기</button>';
+  b.hidden=false;
+}
+function sentHide(){ SENT=null; const b=$('#sentBar'); if(b){ b.hidden=true; b.innerHTML=''; } }
+async function sentBack(){
+  const x=SENT; if(!x) return; sentHide();
+  const g=goneList(), i=g.findIndex(y=>y.at===x.at&&y.how==='dari'); if(i<0){ toast('되살릴 종이를 찾지 못했습니다 — 서랍의 「보낸 종이」를 보세요'); return; }
+  /* 아직 보낼 줄에 있으면 줄에서 빼고, 이미 다리에 올라갔으면 다리의 지운 표시로 덮는다(다리가 받으면 그 글감이 빠진다) */
+  const q=drQ(), inQ=q.some(y=>y.id===x.qid);
+  if(inQ) drSave(q.filter(y=>y.id!==x.qid));
+  else{
+    let gone=false;
+    try{ const ss=await drToken(); if(ss){ const r=await fetch(DR_URL+'/rest/v1/'+DR_TABLE+'?on_conflict=user_id,id',{method:'POST',
+      headers:{apikey:DR_KEY,Authorization:'Bearer '+ss.access_token,'Content-Type':'application/json',Prefer:'resolution=merge-duplicates,return=minimal'},
+      body:JSON.stringify([{id:DR_PRE+x.qid,user_id:ss.user,updated_at:Date.now(),data:{deleted:true}}])}); gone=r.ok; } }catch(e){}
+    if(!gone) x.left=true;
+  }
+  const before=DB.docs.length; goneBack(i);
+  const d=DB.docs.length>before?DB.docs[0]:null;
+  if(d){ if(S.dirty) saveDoc(false); openDoc(d.id); }
+  toast(x.left?'종이를 되살렸습니다 — 다리에 이미 들어간 글감은 지우지 못했으니 다리에서 지워 주세요':'종이를 되살렸습니다 — 다리로 보내기 전으로 돌아왔습니다');
+}
+document.addEventListener('click',e=>{ if(e.target&&e.target.id==='sentBack'){ e.preventDefault(); sentBack(); } });
 async function sendDari(id){
   if(!PHONE&&(!id||id===S.id)){ if(S.memo) closeMemo(); saveDoc(false); }
   const pid=id||S.id, d=pid?DB.docs.find(x=>x.id===pid):null;
@@ -2428,7 +2490,9 @@ async function sendDari(id){
   const now=Date.now(), q=drQ();
   q.push({id:'tw'+d.id+'-'+key,text,at:now,title,work:wk,doc:d.id});
   d.dari={at:now,key}; drSave(q); saveDB();
+  const onPaper=!PHONE&&S.id===d.id;
   sendAway(d,'dari');   /* 12/19: 보낼 줄(타자기.dari)에 글이 들어갔으니 서랍에서 뺀다 — 이어지지 않았어도 줄이 다리로 올린다 */
+  if(onPaper) sentShow({at:goneList()[0]&&goneList()[0].at, qid:'tw'+d.id+'-'+key, title});
   const res=await drFlush();
   const back=wk?' · ‘'+wkTitle(wk)+'’의 글감으로':' · 작품 꼬리표 없이';
   toast((res==='sent'?'종이 전체를 다리에 넣고 서랍에서 뺐습니다':res==='login'?'종이를 보낼 줄에 두고 서랍에서 뺐습니다 — 수첩에 로그인하면 다리에 올라갑니다':'종이를 보낼 줄에 두고 서랍에서 뺐습니다 — 이어지면 다리에 올라갑니다')+back,
