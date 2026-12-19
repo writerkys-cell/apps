@@ -131,6 +131,13 @@ header .day{margin-left:auto;margin-right:4px;font-family:"Gowun Batang",serif;c
 .haru .in input{flex:1;min-width:0;background:none;border:0;outline:0;color:#c9ff5a;caret-color:#39ff7a;font:inherit;font-size:16px;padding:2px 0}
 .haru .in input::placeholder{color:#1f9e4a}
 .haru .in:focus-within{border-bottom-color:#39ff7a}
+.haru .tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px}   /* 이름표(2026년 12월 19일) — 앱 · 몸 · 마음 · 기도. 고르지 않으면 기록 */
+.haru .tags button{font:inherit;font-size:13px;line-height:1.5;white-space:nowrap;border:1.2px solid #1f9e4a;border-radius:4px;padding:0 8px;background:none;color:#39ff7a;cursor:pointer}
+.haru .tags button[aria-pressed="true"]{background:#39ff7a;color:#020603;border-color:#39ff7a}
+.haru .tags button.col{margin-left:auto;border-style:dashed;color:#1f9e4a}
+.haru .tags button.col:hover{color:#39ff7a}
+.haru .tags button:focus-visible{outline:2px solid #c9ff5a;outline-offset:2px}
+.haru .tags + .in{margin-top:8px}
 .haru .last{display:block;margin-top:6px;font-size:12px;line-height:1.5;color:#1f9e4a;min-height:1.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .haru .when{color:#9dffbf}
 .haru .cur{display:inline-block;width:7px;height:13px;background:#39ff7a;vertical-align:-2px;animation:b 1.1s steps(1) infinite}
@@ -562,6 +569,7 @@ button:focus-visible,.keybtn:focus-visible{outline:3px solid #2a4a86;outline-off
       <a class="nm" id="haruT" href="haru.html" data-app="haru" title="누르면 하루가 열립니다">하루</a>
       <span class="like">일기장</span>
       <span class="when">있었던 일을 그때그때 한 줄.</span>
+      <span class="tags" id="haruTags" role="group" aria-label="이름표 — 고르지 않으면 그냥 기록입니다"></span>
       <label class="in"><span aria-hidden="true">&gt;</span><input id="haruIn" type="text" placeholder="한 줄 적고 엔터" aria-label="하루에 한 줄 적기" autocomplete="off" enterkeyhint="done"></label>
       <span class="last" id="haruLast" role="status"></span>
     </section>
@@ -1101,7 +1109,7 @@ ${sum.join('\n')}
 나무라지 말고, 평이한 문장으로 답해 주세요. 기록에 없는 것은 짐작이라고 밝혀 주세요.`;
 }
 async function advOpen(){
-  $('#advTx').value = '기록을 모으는 중…'; $('#advMsg').textContent = ''; $('#adv').showModal();
+  $('#advT').textContent = '조언 구하기'; $('#advTx').value = '기록을 모으는 중…'; $('#advMsg').textContent = ''; $('#adv').showModal();   // 같은 창을 「앱 모으기」도 쓴다
   const D = await advData();
   if (!D){ $('#advTx').value = ''; $('#advMsg').textContent = '방점의 기록을 받지 못했습니다. 인터넷이나 열쇠를 보세요.'; return; }
   $('#advTx').value = advText(D); $('#advTx').scrollTop = 0;
@@ -1325,6 +1333,48 @@ drawBangTags();
 const HARU_DEV = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'ipad'
   : /iPhone|iPod/.test(navigator.userAgent) ? 'iphone' : /Android/.test(navigator.userAgent) ? 'phone' : 'mac';
 const HARU_TIME = /^(\d{1,2})[:시]\s?(\d{2})?분?\s+/;
+/* 일기장의 이름표(2026년 12월 19일, 작가가 정함) — 앱 · 몸 · 마음 · 기도. 고르지 않으면 전처럼 '기록'. 한 줄을 보내면 풀린다.
+   · 줄의 tag에 그대로 싣는다(하루 · 나날 · 시작의 「하루 기록」이 말머리로 보인다 — 읽는 쪽은 고치지 않았다).
+   · 앱: 쓰다가 걸린 것. 그 자리에서 고치지 않고 적어만 둔다 → 「앱 모으기」가 최근 60일의 「앱」 줄을 모아 클로드에게 줄 글로 만든다(표 bangjeom_act의 log 줄, 읽기만).
+   · 몸: 잠 · 컨디션 · 아픈 곳. 마음: 그때의 마음. 기도: 원하는 것을 기도의 꼴로 말해 보는 연습(시작의 「기도」 — 미래의 날로 보내는 것 — 와는 따로다) */
+const HARU_TAGS = [['앱', '쓰다가 걸린 것 한 줄'], ['몸', '잠 · 컨디션 · 아픈 곳'], ['마음', '지금 마음 한 줄'], ['기도', '원하는 것을 기도로 한 줄']];
+let haruTag = '';
+function drawHaruTags(){
+  $('#haruTags').innerHTML = HARU_TAGS.map(([k]) => `<button type="button" data-k="${k}" aria-pressed="${haruTag === k}">${k}</button>`).join('') + '<button type="button" class="col" data-col="1" title="「앱」으로 적은 줄을 모아 클로드에게 줄 글로 만듭니다">앱 모으기</button>';
+  const t = HARU_TAGS.find(x => x[0] === haruTag); $('#haruIn').placeholder = t ? t[1] : '한 줄 적고 엔터';
+}
+$('#haruTags').addEventListener('click', e => {
+  if (e.target.closest('[data-col]')){ appNotes(); return; }
+  const b = e.target.closest('button[data-k]'); if (!b) return;
+  haruTag = haruTag === b.dataset.k ? '' : b.dataset.k; drawHaruTags(); $('#haruIn').focus();
+});
+const APP_DAYS = 60;
+async function appNotes(){
+  const from = Date.now() - APP_DAYS * 86400000, recs = {};
+  const see = (target, text) => { let o; try{ o = JSON.parse(text); }catch(e){ return; } if (!o || !o.at) return; const v = +o.v || 0, old = recs[target]; if (!old || v >= old.v) recs[target] = { at:+o.at, tag:String(o.tag || ''), t:oneLine(o.t || ''), v, del:!!o.del }; };
+  let net = false;
+  $('#advT').textContent = '앱 모으기'; $('#advTx').value = '모으는 중…'; $('#advMsg').textContent = ''; $('#adv').showModal();
+  if (canSend()){
+    try{
+      for (let off = 0; off < 20000; off += 1000){
+        const r = await fetch(K.mr.url + '/rest/v1/bangjeom_act?select=target,text&list=eq.' + encodeURIComponent((K.list || '').trim() || 'bangjeom') + '&kind=eq.log&created_at=gte.' + encodeURIComponent(new Date(from - 86400000).toISOString()) + '&order=created_at.asc&limit=1000&offset=' + off, { headers:{ apikey:K.mr.key, Authorization:'Bearer ' + K.mr.key }, cache:'no-store' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const rows = await r.json(); rows.forEach(x => see(x.target, x.text)); if (rows.length < 1000) break;
+      }
+      net = true;
+    }catch(e){}
+  }
+  AMS.out.forEach(x => { if (x.kind === 'log') see(x.target, x.text); });   // 아직 보내지 못한 줄도
+  const L = Object.values(recs).filter(x => x.tag === '앱' && !x.del && x.t && x.at >= from).sort((a, b) => a.at - b.at);
+  const md = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${hm(t)}`; };
+  $('#advTx').value = L.length ? `아래는 내가 앱들(마당 · 방점 · 시작 · 티켓 …)을 쓰면서 걸린 것을 그때그때 적어 둔 줄입니다(마당 일기장의 「앱」 이름표, ${md(L[0].at).split(' ')[0]}~${md(L[L.length - 1].at).split(' ')[0]}, ${L.length}줄).
+
+먼저 시스템_지도.md를 읽고, 이 줄들을 앱별로 묶어 주세요. 되풀이해 적힌 것부터 무엇을 고치고 무엇을 뺄지 제안해 주세요. 한 번뿐인 것은 그냥 두자고 해도 됩니다. 고치기 전에 생각부터 말해 주세요.
+
+${L.map(x => md(x.at) + ' ' + x.t).join('\n')}
+` : '';
+  $('#advMsg').textContent = !L.length ? (net ? `최근 ${APP_DAYS}일에 「앱」으로 적은 줄이 없습니다. 일기장에서 「앱」을 고르고 적으면 여기에 모입니다.` : '기록을 받지 못했습니다. 인터넷이나 열쇠를 보세요.') : (net ? `${L.length}줄 · 복사해서 클로드에게 붙여 넣으세요.` : `받지 못해 이 기기에 남은 ${L.length}줄만 모았습니다.`);
+}
 $('#haruIn').addEventListener('keydown', e => {
   if (e.key !== 'Enter' || e.isComposing) return;
   e.preventDefault();
@@ -1336,11 +1386,15 @@ $('#haruIn').addEventListener('keydown', e => {
   }
   e.target.value = '';
   if (/^[!！]\s*\S/.test(text)){ bangAdd(oneLine(text.replace(/^[!！]\s*/, '')), ''); return; }
-  amSend('log', newId(), JSON.stringify({ at, tag:'기록', t:text, dev:HARU_DEV, v:Date.now() }));
+  const tag = haruTag || '기록';
+  amSend('log', newId(), JSON.stringify({ at, tag, t:text, dev:HARU_DEV, v:Date.now() }));
   const d = new Date(at);
-  $('#haruLast').textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ' ' + text;
+  $('#haruLast').textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ' ' + (haruTag ? '[' + haruTag + '] ' : '') + text;
+  if (haruTag){ haruTag = ''; drawHaruTags(); }
   toast(canSend() ? '하루에 적었습니다' : '열쇠 꾸러미에 미래 열쇠를 넣으면 하루로 보냅니다');
 });
+
+drawHaruTags();
 
 /* ── 오늘 칸(앱 이름을 2026년 12월 9일에 사이에서 「오늘」로 바꿨다 — 아래 글의 「사이」는 그 앱, 코드의 sai · SAIS는 그대로) (2026년 12월 7일, 작가가 정함) ──
    사이에서 왼쪽 동그라미로 고른 일(형광펜)을 여기에 체크 칸과 함께 보인다. 어제 고르고 못 한 일도 그대로 남는다(고르기는 날이 바뀌어도 남는다).
