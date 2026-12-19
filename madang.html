@@ -2153,7 +2153,7 @@ window.addEventListener('online', amFlush);
    작품 꼬리표: 다시(K.bt)의 botaegi_kv 'works' 중 kind '본고' · 끝나지 않은 것. 넣은 것은 'madang.dn'에 두고 못 올린 것은 로그인 · 연결되면 올린다.
    방점이 아니라 다리로 가는 길이다 — 할 일은 방점 칸에 */
 const DN_KEY = 'madang.dn', SESS_KEY = 'storyM.session';
-let DN = (() => { const o = lsJson(DN_KEY) || {}; return { items: Array.isArray(o.items) ? o.items.filter(x => x && x.id && x.data) : [], works: Array.isArray(o.works) ? o.works : [], worksAt: +o.worksAt || 0, work: o.work || '' }; })();
+let DN = (() => { const o = lsJson(DN_KEY) || {}; return { items: Array.isArray(o.items) ? o.items.filter(x => x && x.id && x.data) : [], works: Array.isArray(o.works) ? o.works.filter(w => w && String(w.id).indexOf('scv:') === 0) : [], worksAt: +o.worksAt || 0, work: String(o.work || '').indexOf('scv:') === 0 ? o.work : '' }; })();   /* 12/19: 전에 받아 둔 타이핑 작품은 버린다 */
 const dnSave = () => lsSet(DN_KEY, DN);
 const dnNormal = t => { const a = String(t || '').replace(/\r/g, '').split('\n').map(l => l.trim()); while (a.length && !a[0]) a.shift(); while (a.length && !a[a.length - 1]) a.pop(); return a.join('\n'); };
 const dnSess = () => { const x = lsJson(SESS_KEY); return x && x.access_token ? x : null; };
@@ -2190,7 +2190,8 @@ async function dnPullWorks(){
     /* 스크리브너 프로젝트도 작품이다(12월 16일) — snap · 궁리와 같은 목록: 프로젝트(id 'scv:'+파일 이름)가 먼저, 같은 코드의 타이핑 작품은 뺀다 */
     const sv = Object.keys((sc && sc.projs) || {}).filter(n => oneLine(n) && n !== 'writerKYS').sort().map(n => ({ id: 'scv:' + n, name: oneLine(n) })), has = new Set(sv.map(w => jakKey(w.name)));
     const was = DN.works.find(w => w.id === DN.work);
-    DN.works = sv.concat((Array.isArray(d) ? d : []).filter(w => w && w.id && oneLine(w.title) && w.kind === '본고' && !w.done).map(w => ({ id: String(w.id), name: oneLine(w.title) })).filter(w => !has.has(jakKey(w.name))));
+    void has;   /* 12/19(작가가 정함): 타이핑 앱은 쓰지 않는다 — 타이핑이 올린 작품(works 줄)은 꼬리표에 넣지 않는다. 나중에 올라와도. snap과 같다 */
+    DN.works = sv;
     if (was && !DN.works.some(w => w.id === DN.work)){ const w = DN.works.find(x => jakKey(x.name) === jakKey(was.name)); if (w) DN.work = w.id; }
     DN.worksAt = Date.now(); if (DN.work && !DN.works.some(w => w.id === DN.work)) DN.work = '';
     dnSave(); if ($('#dnd').open) dnTags();
@@ -2214,11 +2215,11 @@ async function dnFlush(){
   finally{ dnBusy = false; drawFlow(); setTimeout(() => dariPull(true), 0); }   // 넣은 글감이 「글감」 탭에 바로 뜨게
 }
 function dnTags(){
-  const all = [{ id:'', name:'작품 없음' }].concat(DN.works);
+  const all = [{ id:'', name:'writerKYS' }].concat(DN.works);   /* 12/19: 「작품 없음」은 없다 — 꼬리표 없는 글감은 다리에서 writerKYS로 간다(값은 그대로 '') */
   $('#dnTags').innerHTML = all.map(w => `<button type="button" data-dw="${esc(w.id)}" aria-pressed="${w.id === DN.work}">${esc(jakName(w.name))}</button>`).join('')
-    + (DN.works.length ? '' : `<span class="none">${K.bt.url && K.bt.key ? (DN.worksAt ? '스크리브너 프로젝트도, 타이핑의 초고 작품도 없습니다' : '작품 목록을 받는 중') : '작품 목록은 열쇠 꾸러미의 다시 열쇠가 있어야 보입니다'}</span>`);
+    + (DN.works.length ? '' : `<span class="none">${K.bt.url && K.bt.key ? (DN.worksAt ? '스크리브너 프로젝트가 아직 없습니다' : '작품 목록을 받는 중') : '작품 목록은 열쇠 꾸러미의 다시 열쇠가 있어야 보입니다'}</span>`);
   const w = DN.works.find(v => v.id === DN.work);
-  $('#dnHint').textContent = (w ? `「${jakName(w.name)}」 꼬리표를 달아 다리로 보냅니다. 다리에서 키우면 그 작품으로 갑니다. ` : '꼬리표가 없으면 다리에서 키워 「글감통으로」 보냅니다. ') + '⌘+엔터로 넣습니다.';
+  $('#dnHint').textContent = (w ? `「${jakName(w.name)}」 꼬리표를 달아 다리로 보냅니다. 다리에서 키우면 그 작품으로 갑니다. ` : '다리로 보냅니다. 다리에서 키우면 writerKYS로 갑니다. ') + '⌘+엔터로 넣습니다.';
 }
 function dnLoginDraw(){
   const need = !dnSess() && K.mr.url && K.mr.key;
