@@ -1373,7 +1373,7 @@ function sendPick(text){
    · 작품 꼬리표: 다시 프로젝트의 botaegi_kv 'works' 중 kind '본고' · 끝나지 않은 것(열쇠는 sijak.cfg의 bt → madang.keys의 bt).
    · 보내지 못한 것은 morning.dari에 두었다가 로그인 · 연결되면 올린다 */
 const DR_KEY = "morning.dari", SESS_KEY = "storyM.session", DPX = "dari:", NOWORK = "작품 없음";
-let DR = (() => { const o = lsGet(DR_KEY, {}) || {}; return { items: Array.isArray(o.items) ? o.items.filter(x => x && x.id && x.data) : [], works: Array.isArray(o.works) ? o.works : [], worksAt: +o.worksAt || 0, work: o.work || "" }; })();
+let DR = (() => { const o = lsGet(DR_KEY, {}) || {}; return { items: Array.isArray(o.items) ? o.items.filter(x => x && x.id && x.data) : [], works: Array.isArray(o.works) ? o.works.filter(w => w && /^scv:/.test(String(w.id))) : [], worksAt: +o.worksAt || 0, work: /^scv:/.test(String(o.work || "")) ? o.work : "" }; })();   /* 12/19 밤: 타이핑 작품은 흐름에서 뺐다 — 스크리브너 프로젝트만(snap과 같다) */
 const drSave = () => lsSet(DR_KEY, DR);
 let drCtx = null;
 const oneLine = t => String(t || "").replace(/\s+/g, " ").trim();
@@ -1415,18 +1415,19 @@ async function drSignIn(email, password){
 async function drPullWorks(){
   const b = btConn(); if (!b) return;
   try{
-    const r = await fetch(b.url + "/rest/v1/botaegi_kv?select=data&id=eq.works", { headers:{ apikey:b.key, Authorization:"Bearer " + b.key }, cache:"no-store" });
+    const r = await fetch(b.url + "/rest/v1/botaegi_kv?select=id,data&id=eq.scriv", { headers:{ apikey:b.key, Authorization:"Bearer " + b.key }, cache:"no-store" });   /* 12/19 밤(작가가 정함): 타이핑의 works 대신 스크리브너 프로젝트(scriv) — snap의 scvWorks와 같은 글 */
     if (!r.ok) return;
-    const j = await r.json(), d = j && j[0] && j[0].data; if (!Array.isArray(d)) return;
-    DR.works = d.filter(w => w && w.id && oneLine(w.title) && w.kind === "본고" && !w.done).map(w => ({ id:String(w.id), name:oneLine(w.title) }));
+    const j = await r.json(), sc = j && j[0] && j[0].data; if (!sc || !sc.projs) return;
+    const k = v => String(v || "").replace(/\s+/g, "").toLowerCase();
+    DR.works = Object.keys(sc.projs).filter(n => oneLine(n) && k(n) !== "writerkys").sort().map(n => ({ id:"scv:" + n, name:oneLine(n) }));
     DR.worksAt = Date.now(); if (DR.work && !DR.works.some(w => w.id === DR.work)) DR.work = "";
     drSave(); if ($("drBox").classList.contains("show")) drTags();
   }catch(e){ /* 지난번 목록으로 */ }
 }
 function drTags(){
-  const all = [{ id:"", name:NOWORK }].concat(DR.works);
+  const all = [{ id:"", name:"writerKYS" }].concat(DR.works);   /* 12/19 밤: 「작품 없음」은 없다 — 보이는 이름만 writerKYS(오늘 칸에 남기는 값 NOWORK는 그대로, 마당이 거른다) */
   $("drTags").innerHTML = all.map(w => `<button type="button" data-dw="${w.id.replace(/"/g, "&quot;")}" aria-pressed="${w.id === DR.work}"></button>`).join("")
-    + (DR.works.length ? "" : `<span class="none">${btConn() ? (DR.worksAt ? "진행 중인 초고 작품이 없습니다" : "작품 목록을 받는 중") : "작품 목록은 시작이나 마당에 다시 열쇠가 있어야 보입니다"}</span>`);
+    + (DR.works.length ? "" : `<span class="none">${btConn() ? (DR.worksAt ? "스크리브너 프로젝트가 없습니다" : "작품 목록을 받는 중") : "작품 목록은 시작이나 마당에 다시 열쇠가 있어야 보입니다"}</span>`);
   [...$("drTags").querySelectorAll("[data-dw]")].forEach((el, i) => el.textContent = all[i].name);
   const w = DR.works.find(v => v.id === DR.work);
   $("drHint").textContent = (w ? `「${w.name}」 꼬리표 — 다리에서 「인박스로」를 누르면 타이핑의 그 작품 인박스로 갑니다. ` : "꼬리표가 없으면 다리에서 「글감통으로」 보냅니다. ")
