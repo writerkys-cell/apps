@@ -905,12 +905,12 @@ const AM_HOW = {
     '「시작」을 누르면 글렌 굴드의 음악이 흘러나오고, 그 작품의 스크리브너 원고가 열립니다.',
     '원고를 다 쓴 뒤에는 프린트합니다. 날마다 지킬 것은 이 하나입니다.',
     '음악이 끝나면 「소설」 칸의 「끝」을 누릅니다. 그러면 체크도 되고, 쓴 시간이 그 작품의 장부에 더해집니다. 54분에서 10분을 넘기면 그 시간은 장부에 들어가지 않습니다.',
-    '더 쓰고 싶으면 「끝」 대신 「한번 더」를 누릅니다. 음악이 다시 나오고 새로 54분을 잽니다.'] },
+    '더 쓰고 싶으면 「끝」을 누른 뒤에 나오는 「한번 더」를 누릅니다. 쉬었다가 눌러도 됩니다. 음악이 다시 나오고 새로 54분을 잽니다.'] },
   '초고 궁리': { w:'이어서, 맥북, 69분', li:[
     '먼저 「소설」 칸에서 지금 쓰는 작품을 골랐는지 봅니다.',
     '「시작」을 누르면 그 작품의 스크리브너가 열립니다.',
     '그 날 인쇄한 원고를 보며 글감 창에서 일합니다. 다리로 글감을 키우거나, 타자기로 씬 · 시놉시스 · 초안을 칩니다.',
-    '음악이 끝나면 「소설」 칸의 「끝」을 누릅니다. 더 하고 싶으면 「한번 더」를 누릅니다.'] },
+    '음악이 끝나면 「소설」 칸의 「끝」을 누릅니다. 더 하고 싶으면 그 뒤에 나오는 「한번 더」를 누릅니다.'] },
   '호수 한 바퀴': { w:'오후, 호수공원', li:[
     '걷거나 달립니다. 「시작」을 누르면 단축어 「호수」가 돕니다.',
     '기록은 달리기 앱에 남깁니다.',
@@ -1125,6 +1125,7 @@ function amgOpen(i, title){
   $('#amgL').innerHTML = h.li.map(x => '<li>' + esc(x) + '</li>').join('');
   const phoneOnly = h.phone && !/iPhone|iPod/.test(navigator.userAgent);   // 아이폰에서만 「시작」(맥 · 아이패드는 안내만)
   $('#amgGo').hidden = phoneOnly;
+  { const t = am.nov ? runTask(am.nov) : null, m = t && AMS.mark[t.id]; $('#amgGo').textContent = t && (m ? m.on : t.repLast === keyOf(new Date())) && !RUN.cur ? '한번 더' : '시작'; }   // 오늘 이미 끝낸 타이핑 · 궁리는 「한번 더」
   $('#amgPh').hidden = !phoneOnly;
   $('#amgOff').checked = false;
   $('#amgSeat').hidden = !am.seat;
@@ -2329,6 +2330,7 @@ function runEnd(){
   const bad = runVoid(), end = Date.now(), used = Math.max(1, Math.round((end - c.at) / 60000)), t = runTask(c.k);
   runSc('알람끝');
   if (c.alt){   // 자리 지킴(2026년 12월 19일): 체크하지 않고 · 장부에 더하지 않고 · 대신 한 일로 적는다. 시간을 넘겼으면 자리 지킴 없이
+    lsSet(LAST_KEY, { k: c.k, rv: false, n: '', alt: c.alt, used, bad, at: end, day: keyOf(new Date()) });   // 자리 지킴도 「한번 더」(같은 날 작가가 고쳐 정함)
     runSet(null);
     const ok = altPut(AM.findIndex(a => a.nov === c.k), bad ? c.alt : `${c.alt} (자리 지킴 ${used}분)`, false, c.rid || (t && t.id));
     drawNov();
@@ -2336,30 +2338,43 @@ function runEnd(){
     return;
   }
   if (!bad && c.tid){ LOUT.push({ id: 'rt' + (+c.at).toString(36), tid: c.tid, n: c.n, rt: runLab(c), min: RUN.lim[c.k], at: +c.at, end, used }); ledSave(); }
+  lsSet(LAST_KEY, { k: c.k, rv: !!c.rv, n: c.tid ? c.n || '' : '', used, bad, at: end, day: keyOf(new Date()) });
   runSet(null);
   if (t){ if (!(t.repLast === keyOf(new Date())) && !(AMS.mark[t.id] && AMS.mark[t.id].on)) amCheck(t, true); } else if (c.rid) amSend('done', c.rid, null);   // 이미 이 기기가 체크했으면(「한번 더」의 둘째 판) 끝냄 쪽지를 또 보내지 않는다
   drawNov(); novLed(true);
   toast(bad ? `「${runLab(c)}」 끝 · 시간은 무효라 더하지 않았습니다.` : c.tid ? `「${runLab(c)}」 끝 · ${c.n} ${durKo(used)}` : `「${runLab(c)}」 끝 · 고른 작품이 없어 시간은 더하지 않았습니다.`);
 }
-/* 한번 더(2026년 12월 19일, 작가가 정함) — 음악이 끝난 뒤에도 더 쓰고 싶을 때. 무효 규칙은 그대로 두고, 지금까지를 「끝」으로 맺은 뒤(체크 · 장부)
-   단축어를 다시 돌려 같은 작품으로 새 판을 잰다. 스크리브너는 이미 열려 있으니 다시 열지 않는다. 자리 지킴이면 같은 글로 자리 지킴을 한 판 더.
-   「알람끝」 뒤 0.9초에 루틴의 단축어(한꺼번에 부르면 뒤의 것이 막힌다 — amNov와 같은 간격). 새 판도 같은 규칙(정해진 시간 + 10분) */
+/* 한번 더(2026년 12월 19일, 작가가 정함 — 같은 날 고쳐 정함): 음악이 끝나면 먼저 「끝」. 그 뒤 「소설」 칸에 「○○ 끝 · 작품 · n분」 줄과 「한번 더」가 오늘 하루 남는다.
+   · 마지막에 끝낸 것 하나(localStorage 'madang.runlast' {k, rv, n, used, bad, at, day} — 이 기기만). 새로 재기 시작하면(어느 기기든) · 「닫기」 · 날이 바뀌면 사라진다.
+   · 「한번 더」 = 그 루틴의 「시작」과 같다(amNov — 단축어, 지금 고른 작품, 맥이면 스크리브너). 재는 중에는 「한번 더」가 없다 — 음악이 끝나면 누를 것은 「끝」 하나.
+   · 자리 지킴으로 끝낸 것도 남긴다(L.alt — 작가가 같은 날 고쳐 정함): 「한번 더」는 문턱 없이 같은 일로 자리 지킴을 다시. 소설을 쓰려면 루틴의 「시작」. 안내 카드도 오늘 체크한 타이핑 · 궁리는 「시작」 대신 「한번 더」 */
+const LAST_KEY = 'madang.runlast';
+const runLast = () => { const o = lsJson(LAST_KEY); return o && o.day === keyOf(new Date()) && runAm(o.k) ? o : null; };
 function runAgain(){
-  const c = RUN.cur; if (!c) return;
-  const am = runAm(c.k), t = runTask(c.k);
-  runEnd();
-  setTimeout(() => runSc(am.sc), 900);
-  runSet({ k: c.k, rid: t ? String(t.id) : (c.rid || ''), tid: c.tid || '', code: c.code || '', n: c.n || '', rv: !!c.rv, ...(c.alt ? { alt: c.alt } : {}), at: Date.now(), dev: HARU_DEV }); novLed(true);
-  toast(`「${runLab(c)}」 한번 더 · 단축어 「${am.sc}」`);
+  const L = runLast(); if (!L || RUN.cur) return;
+  if (L.alt){   // 자리 지킴을 한 번 더: 문턱 창 없이 적어 둔 그 일 그대로. 스크리브너는 열지 않는다. 끝내면 또 한 줄(체크 · 장부 없음)
+    if (!canSend()){ toast('열쇠 꾸러미에 미래 열쇠가 없어 적지 못합니다'); return; }
+    const am = runAm(L.k), t = runTask(L.k);
+    try{ localStorage.removeItem(LAST_KEY); }catch(e){}
+    runSet({ k: L.k, rid: t ? String(t.id) : '', tid: '', code: '', n: '', rv: false, alt: L.alt, at: Date.now(), dev: HARU_DEV });
+    runSc(am.sc); toast(`단축어 「${am.sc}」 · 자리 지킴 — ${L.alt}`);
+    return;
+  }
+  try{ localStorage.removeItem(LAST_KEY); }catch(e){}
+  amNov(runAm(L.k)); drawRun();
 }
 function drawRun(){
   const el = $('#novRun'), c = RUN.cur, ask = LOUT.find(x => x.ov && !x.ans); let h = '';
   if (c && runVoid() && keyOf(new Date(c.at)) !== keyOf(new Date())){ runSet(null); return; }   // 어제 잊은 것은 치운다
   if (c){
     const m = Math.floor(runMin()), lim = RUN.lim[c.k], nm = c.alt ? `<b>자리 지킴 · ${runLab(c)}</b> · ${esc(c.alt)}` : `<b>${runLab(c)}</b>${c.n ? ' · ' + esc(c.n) : ''}`;
-    h = runVoid() ? `<p>${nm}<small>${lim + RUN_OVER}분을 넘겨 시간이 무효가 되었습니다. 장부에 더하지 않습니다.</small></p><button type="button" data-run="end" title="루틴만 끝낸 것으로 체크합니다">끝</button><button type="button" data-run="again" title="이 판을 맺고, 단축어를 다시 돌려 새 판을 잽니다">한번 더</button><button type="button" class="lt" data-run="drop" title="체크하지 않고 치웁니다">지우기</button>`
-      : `<p>${nm} · ${m}분째<small>${m >= lim ? `${lim}분이 지났습니다. ${lim + RUN_OVER}분을 넘기면 시간이 무효가 됩니다.` : `${hm(c.at)}에 시작 · ${lim}분`}</small></p><button type="button" data-run="end" title="${c.alt ? '체크하지 않고 「자리 지킴」으로 적습니다' : '루틴을 체크하고 쓴 시간을 장부에 더합니다'}">끝</button>${m >= lim ? '<button type="button" data-run="again" title="지금까지를 끝내고, 단축어를 다시 돌려 이어서 한 번 더 합니다">한번 더</button>' : ''}<button type="button" class="lt" data-run="cancel" title="시간도 체크도 남기지 않습니다">취소</button>`;
+    h = runVoid() ? `<p>${nm}<small>${lim + RUN_OVER}분을 넘겨 시간이 무효가 되었습니다. 장부에 더하지 않습니다.</small></p><button type="button" data-run="end" title="루틴만 끝낸 것으로 체크합니다">끝</button><button type="button" class="lt" data-run="drop" title="체크하지 않고 치웁니다">지우기</button>`
+      : `<p>${nm} · ${m}분째<small>${m >= lim ? `${lim}분이 지났습니다. ${lim + RUN_OVER}분을 넘기면 시간이 무효가 됩니다.` : `${hm(c.at)}에 시작 · ${lim}분`}</small></p><button type="button" data-run="end" title="${c.alt ? '체크하지 않고 「자리 지킴」으로 적습니다' : '루틴을 체크하고 쓴 시간을 장부에 더합니다'}">끝</button><button type="button" class="lt" data-run="cancel" title="시간도 체크도 남기지 않습니다">취소</button>`;
   }
+  const L = runLast();
+  if (c && L && +c.at > +L.at){ try{ localStorage.removeItem(LAST_KEY); }catch(e){} }   // 그 뒤에 새로 재기 시작했다
+  else if (!c && L && L.alt) h = `<p><b>자리 지킴 · ${runLab(L)} 끝</b> · ${esc(L.alt)}${L.bad ? '' : ' · ' + durKo(L.used)}<small>${hm(L.at)}에 끝냄 · 같은 일을 더 하려면 「한번 더」 · 소설을 쓰려면 ${runLab(L)}의 「시작」</small></p><button type="button" data-run="again" title="같은 일로 자리 지킴을 다시 시작합니다. 체크하지 않습니다">한번 더</button><button type="button" class="lt" data-run="shut" title="이 줄을 치웁니다">닫기</button>`;
+  else if (!c && L) h = `<p><b>${runLab(L)} 끝</b>${L.n ? ' · ' + esc(L.n) : ''}${L.bad ? '' : ' · ' + durKo(L.used)}<small>${hm(L.at)}에 끝냄${L.bad ? ' · 시간은 무효' : ''} · 더 하고 싶으면 「한번 더」</small></p><button type="button" data-run="again" title="단축어를 다시 돌리고 0분부터 새로 잽니다">한번 더</button><button type="button" class="lt" data-run="shut" title="이 줄을 치웁니다">닫기</button>`;
   if (ask) h += `<p>${esc(ask.rt)} ${durKo(ask.used)} 가운데 ${durKo(ask.ov)}이 티켓으로 잰 시간과 겹칩니다.</p><button type="button" data-run="cut" data-v="${esc(ask.id)}">겹친 시간 빼기</button><button type="button" class="lt" data-run="all" data-v="${esc(ask.id)}">모두 더하기</button>`;
   if (el._h !== h){ const f = el.contains(document.activeElement) ? document.activeElement.dataset.run : ''; el.innerHTML = el._h = h; if (f){ const b = el.querySelector(`[data-run="${f}"]`); if (b) b.focus({ preventScroll:true }); } }
 }
@@ -2367,6 +2382,7 @@ $('#novRun').addEventListener('click', e => {
   const b = e.target.closest('[data-run]'); if (!b) return; const a = b.dataset.run;
   if (a === 'end') runEnd();
   else if (a === 'again') runAgain();
+  else if (a === 'shut'){ try{ localStorage.removeItem(LAST_KEY); }catch(e){} drawRun(); }
   else if (a === 'cancel'){ runSc('알람끝'); runSet(null); toast('취소했습니다. 시간도 체크도 남기지 않았습니다.'); }
   else if (a === 'drop') runSet(null);
   else { const x = LOUT.find(y => y.id === b.dataset.v); if (x){ x.ans = a; ledSave(); drawRun(); novLed(true); } }
