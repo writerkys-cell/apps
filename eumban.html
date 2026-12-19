@@ -614,16 +614,35 @@ function listenLinks(a){
   let h = `<div class="listen">`
     + amHTML(a, 'lk on', '애플 뮤직', '애플 뮤직에서 찾기')
     + (sp ? out(mac ? `spotify:album:${a.sp.id}` : `https://open.spotify.com/album/${a.sp.id}`, '스포티파이') : add('sp', '스포티파이'))
-    + `<a class="yt" href="https://www.youtube.com/results?search_query=${qe}" target="_blank" rel="noopener">유튜브에서 찾기</a></div>`;
+    + ytHTML(a) + `</div>`;
+  return h + addBoxHTML(a);
+}
+/* 유튜브(2026-12-19): 저장한 영상 · 재생목록 링크가 있으면 「유튜브」로 바로, 없으면 「＋ 유튜브 링크」와 「유튜브에서 찾기」(검색).
+   맥은 유튜브 앱이 없어 브라우저 새 탭, 아이폰은 유튜브 앱이 있으면 대개 앱이 받는다. 공부한 음반 · 가진 음반 둘 다. */
+function ytHTML(a){
+  const qe = encodeURIComponent(`${a.artist || ''} ${a.title || ''}`.trim());
+  if (a.yt && a.yt.url) return `<a class="lk on" href="${esc(a.yt.url)}" target="_blank" rel="noopener">유튜브</a>`;
+  return `<button class="lk add ${view.addLink === a.id + ':yt' ? 'open' : ''}" data-act="addLink" data-id="${a.id}" data-k="yt">＋ 유튜브 링크</button>`
+    + `<a class="yt" href="https://www.youtube.com/results?search_query=${qe}" target="_blank" rel="noopener">유튜브에서 찾기</a>`;
+}
+function ytParse(t){
+  const m = String(t || '').trim().match(/https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\/[^\s<>"']+/i);
+  if (!m) return '';
+  try { const u = new URL(m[0]); u.searchParams.delete('si'); u.searchParams.delete('feature'); u.searchParams.delete('pp');
+    const ok = u.hostname.endsWith('youtu.be') ? u.pathname.length > 1 : (u.searchParams.get('v') || u.searchParams.get('list') || /^\/(?:browse|playlist|live|shorts|embed)\b|^\/@/.test(u.pathname));
+    return ok ? u.toString() : ''; } catch(e){ return ''; }
+}
+function addBoxHTML(a){
   const k = view.addLink && view.addLink.startsWith(a.id + ':') ? view.addLink.split(':')[1] : '';
-  if (k){
-    const name = k === 'am' ? '애플 뮤직' : '스포티파이';
-    const find = k === 'am' ? `https://music.apple.com/kr/search?term=${qe}` : (mac ? `spotify:search:${qe}` : `https://open.spotify.com/search/${qe}`);
-    h += `<div class="addbox"><p class="hint" style="margin:0 0 6px">${name}에서 이 음반을 찾아(<a href="${esc(find)}"${mac && k === 'sp' ? '' : ' target="_blank" rel="noopener"'}>찾아보기</a>) 공유 → 링크 복사한 것을 붙여 넣으세요.</p>
-      <div class="row" style="margin-top:0"><input type="text" id="addIn" placeholder="${k === 'am' ? 'https://music.apple.com/…' : 'https://open.spotify.com/album/…'}" aria-label="${name} 공유 링크"><button class="tb main" data-act="saveLink" data-id="${a.id}">저장</button><button class="tb quiet" data-act="addLink" data-id="${a.id}" data-k="${k}">닫기</button></div>
+  if (!k) return '';
+  const mac = DEV === 'mac', qe = encodeURIComponent(`${a.artist || ''} ${a.title || ''}`.trim());
+  const name = k === 'am' ? '애플 뮤직' : k === 'yt' ? '유튜브' : '스포티파이';
+  const find = k === 'am' ? `https://music.apple.com/kr/search?term=${qe}` : k === 'yt' ? `https://www.youtube.com/results?search_query=${qe}` : (mac ? `spotify:search:${qe}` : `https://open.spotify.com/search/${qe}`);
+  const ph = k === 'am' ? 'https://music.apple.com/…' : k === 'yt' ? 'https://youtu.be/… 또는 youtube.com/…' : 'https://open.spotify.com/album/…';
+  const tip = k === 'yt' ? '앨범 전체가 담긴 영상이나 재생목록을 찾아(' : `${name}에서 이 음반을 찾아(`;
+  return `<div class="addbox"><p class="hint" style="margin:0 0 6px">${tip}<a href="${esc(find)}"${mac && k === 'sp' ? '' : ' target="_blank" rel="noopener"'}>찾아보기</a>) 공유 → 링크 복사한 것을 붙여 넣으세요.</p>
+      <div class="row" style="margin-top:0"><input type="text" id="addIn" placeholder="${ph}" aria-label="${name} 공유 링크"><button class="tb main" data-act="saveLink" data-id="${a.id}" data-k="${k}">저장</button><button class="tb quiet" data-act="addLink" data-id="${a.id}" data-k="${k}">닫기</button></div>
       ${view.pickMsg && view.pick == null ? `<p class="hint">${esc(view.pickMsg)}</p>` : ''}</div>`;
-  }
-  return h;
 }
 
 function albumHTML(f, a, i, isNow){
@@ -837,6 +856,7 @@ function pickerHTML(a){
     <label class="l" for="linkIn" style="margin-top:0">애플 뮤직이나 스포티파이에서 찾은 음반의 공유 링크</label>
     <div class="row" style="margin-top:0"><input type="text" id="linkIn" placeholder="https://music.apple.com/… 또는 https://open.spotify.com/album/…" aria-label="공유 링크"><button class="tb main" data-act="useLink" data-id="${a.id}">가져오기</button></div>
     ${a.sp ? `<p class="hint">스포티파이 링크가 들어 있습니다(${esc(a.sp.name || '')}). <button class="tb quiet" data-act="dropSp" data-id="${a.id}" style="padding:1px 9px;font-size:12.5px">떼기</button></p>` : ''}
+    ${a.yt ? `<p class="hint">유튜브 링크가 들어 있습니다. <button class="tb quiet" data-act="dropYt" data-id="${a.id}" style="padding:1px 9px;font-size:12.5px">떼기</button></p>` : ''}
     <p class="hint" style="margin:14px 0 0">또는 아래에서 맞는 자켓을 누르세요. 같은 음반의 다른 판이 여럿일 수 있습니다.</p>
     <div class="row"><input type="text" id="pickQ" value="${esc(view.pickQ)}" aria-label="자켓 찾기"><button class="tb" data-act="pickSearch" data-id="${a.id}">찾기</button></div>
     ${view.pickMsg ? `<p class="hint">${esc(view.pickMsg)}</p>` : ''}
@@ -1153,7 +1173,9 @@ function ownDetailHTML(a){
     <div class="listen">
       ${a.path ? (mac ? `<a class="lk on" href="${esc(folderURL(a.path))}">폴더 열기</a>` : `<button class="lk add" data-act="oCopyPath" data-id="${a.id}">경로 복사</button>`) : ''}
       ${amHTML(a, 'lk on', '애플 뮤직', '애플 뮤직에서 찾기')}
+      ${ytHTML(a)}
     </div>
+    ${addBoxHTML(a)}
     ${a.path ? `<p class="hint opath">${esc(a.path)}</p>` : `<p class="hint opath">외장하드 경로가 없습니다 — 「고치기」에서 붙여 넣으면 「폴더 열기」가 생깁니다.</p>`}
     ${studyBoxHTML(a)}
     ${view.pick === a.id ? pickerHTML(a) : ''}
@@ -1216,11 +1238,13 @@ const OWN = {
     if (!a || ownedOf(a)) return;
     const f = S.fields.find(x => x.albums.includes(a));
     const year = (a.art && a.art.year) || (String(a.year || '').match(/\d{4}/) || [''])[0];
-    const o = touch({ id: uid(), c: Date.now(), artist: (a.art && a.art.artist) || String(a.artist || '').split(/\s*[·,(（]/)[0].trim(),   // 공부 쪽 음악가 칸은 연주자 목록이 길어 애플의 이름을 먼저 title: a.title, year, path: '', at: today(), note: '', heard: '',
+    const o = touch({ id: uid(), c: Date.now(), artist: (a.art && a.art.artist) || String(a.artist || '').split(/\s*[·,(（]/)[0].trim(),   // 공부 쪽 음악가 칸은 연주자 목록이 길어 애플의 이름을 먼저
+      title: a.title, year, path: '', at: today(), note: '', heard: '',
       from: { f: f ? f.id : '', a: a.id } });
     if (a.art) o.art = { ...a.art };
     if (a.songs && a.songs.length) o.songs = a.songs.map(x => ({ ...x }));
     if (a.sp) o.sp = { ...a.sp };
+    if (a.yt) o.yt = { ...a.yt };
     (S.owned = S.owned || []).push(o); save(); render();
     toast('가진 음반에 넣었습니다. 외장하드 경로는 가진 음반의 「고치기」에서 붙여 넣으세요.');
     if (cidOf(o)) fetchSongs(o);   // 애플 판이면 수록곡을 다시 받으며 장르 · 음반사도 채운다
@@ -1387,8 +1411,11 @@ document.addEventListener('click', async e => {
       location.href = 'music://'; break;
     }
     case 'addLink': { const key = id + ':' + b.dataset.k; view.addLink = view.addLink === key ? null : key; view.pickMsg = ''; render(); if (view.addLink) $('#addIn')?.focus(); break; }
-    case 'saveLink': { const v = $('#addIn').value; if (!v.trim()) return toast('링크를 붙여 넣어 주세요.'); document.activeElement?.blur(); useLink(A, v); break; }
+    case 'saveLink': { const v = $('#addIn').value; if (!v.trim()) return toast('링크를 붙여 넣어 주세요.');
+      if (b.dataset.k === 'yt'){ const u = ytParse(v); if (!u) return toast('유튜브 영상이나 재생목록 링크가 아닙니다.'); A.yt = { url: u }; touch(A); view.addLink = null; save(); render(); toast('유튜브 링크를 저장했습니다.'); break; }
+      document.activeElement?.blur(); useLink(A, v); break; }
     case 'useLink': { const v = $('#linkIn').value; if (!v.trim()) return toast('링크를 붙여 넣어 주세요.'); document.activeElement?.blur(); useLink(A, v); break; }
+    case 'dropYt': delete A.yt; touch(A); save(); render(); toast('유튜브 링크를 뗐습니다.'); break;
     case 'dropSp': delete A.sp; if (A.art && A.art.from === 'spotify') delete A.art; touch(A); save(); render(); break;
     case 'pickArt': searchArt(A, artQuery(A)); break;
     case 'pickSearch': { const q = $('#pickQ').value.trim(); if (q){ document.activeElement?.blur(); searchArt(A, q); } break; }
@@ -1488,6 +1515,21 @@ $('#fileIn').addEventListener('change', async e => {
 
 if (!curField() && S.fields.length) S.cur = S.fields[0].id;
 S.gone = S.gone || {};
+/* 2026-12-19 되살림: 12/10~12/19의 「가진 음반에 넣기」는 주석 실수로 제목 · 연도 · 경로 칸 없이 넣었다. 공부 쪽 음반에서 채운다 */
+(function fixMoved(){
+  let n = 0;
+  for (const o of S.owned || []) {
+    if (o.title || !o.from) continue;
+    const st = studyOf(o); if (!st) continue;
+    const a = st.a;
+    o.title = a.title || (a.art && a.art.name) || '';
+    o.year = o.year || (a.art && a.art.year) || (String(a.year || '').match(/\d{4}/) || [''])[0];
+    for (const [k, v] of [['path', ''], ['note', ''], ['heard', '']]) if (o[k] == null) o[k] = v;
+    if (!o.at) o.at = today();
+    touch(o); n++;
+  }
+  if (n) save();
+})();
 render();
 document.addEventListener('focusout', () => setTimeout(() => { if (needDraw && !typing()){ needDraw = false; render(); } }, 50));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
