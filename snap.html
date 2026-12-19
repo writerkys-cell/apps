@@ -55,6 +55,10 @@ h2{font-size:.82rem;font-weight:400;color:var(--soft);letter-spacing:.12em;margi
 .list .s{flex:none;font-size:.74rem;color:var(--faint);white-space:nowrap}
 .list .s.wait{color:var(--red)}
 .list .s.in{color:var(--acc)}
+.list .rw{display:flex;align-items:baseline;gap:.5rem}   /* 맥(2026년 12월 19일): 「다리에 있음」이 다리의 그 글감을 여는 링크 — 제목은 전처럼 고쳐 넣기 */
+.list .rw .row{flex:1;min-width:0;width:auto}
+.list a.s.go{text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.list a.s.go:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .list li.on .t{color:var(--acc)}
 .list .clash{font-size:.8rem;color:var(--red);margin-top:.35rem}
 .editing{display:flex;align-items:baseline;gap:.6rem;font-size:.8rem;color:var(--acc);margin-bottom:.2rem}
@@ -126,7 +130,7 @@ dialog .acts button{border:1px solid var(--ink);border-radius:8px;padding:.35rem
   <label>주소 <input id="mrUrl" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://xxxx.supabase.co"></label>
   <label>anon 키 <input id="mrKey" type="password" autocomplete="off"></label>
   <h3>다시 연결 (작품 꼬리표 목록)</h3>
-  <p>작품 꼬리표는 스크리브너 프로젝트와 타이핑의 초고 작품에서 고릅니다. 비워 두면 마당 열쇠의 「다시」를 빌립니다.</p>
+  <p>작품 꼬리표는 스크리브너 프로젝트에서 고릅니다. 어느 작품에도 속하지 않으면 writerKYS입니다. 비워 두면 마당 열쇠의 「다시」를 빌립니다.</p>
   <label>주소 <input id="btUrl" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://xxxx.supabase.co"></label>
   <label>anon 키 <input id="btKey" type="password" autocomplete="off"></label>
   <div class="acts"><button type="button" id="shut">닫기</button></div>
@@ -165,6 +169,8 @@ const defTitle = text => { let s = firstLine(text).replace(/\s+/g, ' '); const m
 const blank = () => ({ v:1, items:[], works:[], worksAt:0, work:'', draft:{ ti:'', tx:'' }, edit:'', mr:{ url:'', key:'' }, bt:{ url:'', key:'' }, mode:'dari', today:true, picks:{}, pm:{ v:1, notes:{}, off:{} }, pmAt:0 });
 let S = blank();
 function load(){ const p = lsJson(KEY); S = Object.assign(blank(), p && typeof p === 'object' ? p : {}); if (!Array.isArray(S.items)) S.items = []; if (!Array.isArray(S.works)) S.works = [];
+  /* 12/19(작가가 정함): 타이핑은 이 흐름에서 뺐다 — 전에 받아 둔 타이핑 작품(scv:가 아닌 것)도 버린다 */
+  S.works = S.works.filter(w => w && String(w.id).indexOf('scv:') === 0); if (S.work && String(S.work).indexOf('scv:') !== 0) S.work = '';
   S.draft = Object.assign({ ti:'', tx:'' }, S.draft || {}); S.mr = Object.assign({ url:'', key:'' }, S.mr || {}); S.bt = Object.assign({ url:'', key:'' }, S.bt || {});
   if (!S.picks || typeof S.picks !== 'object') S.picks = {}; S.pm = Object.assign({ v:1, notes:{}, off:{} }, S.pm || {}); if (!S.pm.notes) S.pm.notes = {}; if (!S.pm.off) S.pm.off = {}; }
 function store(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
@@ -268,7 +274,7 @@ async function jakPull(c, force){
   return ch;
 }
 const jakConf = () => { const m = mrConf(), c = lsJson('bangjeom.cfg') || {}; return m ? { url:m.url, key:m.key, list:nm(c.list) || 'bangjeom' } : null; };
-/* 티켓이 여는 주소 #작품=<코드|이름>(2026년 12월 16일, 작가가 정함) — 그 작품의 꼬리표를 골라 둔다. 목록에 없으면 「작품 없음」. 고치던 글이 있으면 건드리지 않는다.
+/* 티켓이 여는 주소 #작품=<코드|이름>(2026년 12월 16일, 작가가 정함) — 그 작품의 꼬리표를 골라 둔다. 목록에 없으면 writerKYS(꼬리표 없음). 고치던 글이 있으면 건드리지 않는다.
    목록을 새로 받은 뒤 한 번 더 찾고(want), 그 사이 작가가 손으로 고르면 그만둔다 */
 let want = null;
 function takeWork(){
@@ -297,7 +303,8 @@ async function pullWorks(){
     const tp = (Array.isArray(d) ? d : []).filter(w => w && w.id && nm(w.title) && w.kind === '본고' && !w.done).map(w => ({ id: String(w.id), name: nm(w.title) }));
     /* 같은 코드의 작품은 하나로 — 방점의 제목과 타이핑의 작품 이름이 같아도 스크리브너 것을 남긴다(12월 16일) */
     const sv = scvWorks(sc, []), has = new Set(sv.map(w => jakKey(w.name))), was = S.works.find(w => w.id === S.work);
-    S.works = sv.concat(tp.filter(w => !has.has(jakKey(w.name))));
+    void tp; void has;   /* 12/19(작가가 정함): 타이핑 앱은 쓰지 않는다 — 타이핑이 올린 작품(works 줄)은 꼬리표에 넣지 않는다. 나중에 올라와도 */
+    S.works = sv;
     if (was && !S.works.some(w => w.id === S.work)){ const w = S.works.find(x => jakKey(x.name) === jakKey(was.name)); if (w) S.work = w.id; }
     S.worksAt = Date.now();
     if (S.work && !S.works.some(w => w.id === S.work)) S.work = '';
@@ -570,21 +577,26 @@ function stat(){
   el.classList.toggle('err', !mrConf() || !readSess() || statErr);
 }
 function drawTags(){
-  const all = [{ id:'', name:'작품 없음' }].concat(S.works);
+  const all = [{ id:'', name:'writerKYS' }].concat(S.works);   /* 12/19: 「작품 없음」은 없다 — 꼬리표 없는 글감은 다리에서 writerKYS로 간다 */
   $('#tags').innerHTML = all.map(w => `<button type="button" data-work="${esc(w.id)}" aria-pressed="${w.id === S.work}">${esc(jakName(w.name))}</button>`).join('')
-    + (S.works.length ? '' : `<span class="none">${btConf() ? (S.worksAt ? '스크리브너 프로젝트도, 타이핑의 초고 작품도 없습니다' : '작품 목록을 받는 중') : '작품 목록은 설정의 다시 연결이 있어야 보입니다'}</span>`);
+    + (S.works.length ? '' : `<span class="none">${btConf() ? (S.worksAt ? '스크리브너 프로젝트가 아직 없습니다' : '작품 목록을 받는 중') : '작품 목록은 설정의 다시 연결이 있어야 보입니다'}</span>`);
   const w = S.works.find(x => x.id === S.work);
-  $('#hint').textContent = w ? `「${jakName(w.name)}」 꼬리표를 달아 다리로 보냅니다. 다리에서 키우면 그 작품으로 갑니다.` : '다리로 보냅니다.';
+  $('#hint').textContent = w ? `「${jakName(w.name)}」 꼬리표를 달아 다리로 보냅니다. 다리에서 키우면 그 작품으로 갑니다.` : '다리로 보냅니다. 다리에서 키우면 writerKYS로 갑니다.';
 }
 const ST = { in:['다리에 있음', 'in'], gone:['지움', ''] };
 const CLASH = { opened:'다리에서 이미 열었습니다', sent:'다리에서 이미 보냈습니다', gone:'다리에서 지웠습니다' };
 let openId = '';
+/* 맥에서만(2026년 12월 19일, 작가가 정함): 「다리에 있음」을 누르면 다리가 그 글감을 400자 화면에 연다(dari.html#글감=<id> — 노트의 「다리 시작」과 같은 길, 다리는 고치지 않았다).
+   다리가 열면 openedAt이 남아 이 목록에서는 빠진다. 아이폰 · 아이패드에서는 글자 그대로 */
+const DESK = !/iPhone|iPad|iPod|Android/.test(navigator.userAgent) && !(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const dariUrl = id => 'dari.html#' + encodeURIComponent('글감') + '=' + encodeURIComponent(id);
 function drawList(){
   const xs = S.items.filter(x => !(x.del && x.up >= x.u));
   $('#list').innerHTML = xs.length ? xs.slice(0, 50).map(x => {
     const wait = x.up < x.u, s = x.clash ? ['올리지 못함', 'wait'] : wait ? ['올리는 중', 'wait'] : S.edit === x.id ? ['고치는 중', 'in'] : ST[x.st] || ['', ''];
-    const d = x.data, w = d.work && d.work.name ? jakName(d.work.name) : '작품 없음', op = x.clash ? openId === x.id : false;
-    return `<li${S.edit === x.id ? ' class="on"' : ''}><button type="button" class="row" ${x.clash ? 'data-open' : 'data-edit'}="${esc(x.id)}"${x.clash ? ` aria-expanded="${op}"` : ''}><span class="t">${esc(titleOf(x))}</span><span class="s ${s[1]}">${esc(s[0])}</span></button>
+    const d = x.data, w = d.work && d.work.name ? jakName(d.work.name) : 'writerKYS', op = x.clash ? openId === x.id : false;
+    const go = DESK && s === ST.in;   // 다 올라가 「다리에 있음」인 줄만
+    return `<li${S.edit === x.id ? ' class="on"' : ''}>${go ? '<div class="rw">' : ''}<button type="button" class="row" ${x.clash ? 'data-open' : 'data-edit'}="${esc(x.id)}"${x.clash ? ` aria-expanded="${op}"` : ''}><span class="t">${esc(titleOf(x))}</span>${go ? '' : `<span class="s ${s[1]}">${esc(s[0])}</span>`}</button>${go ? `<a class="s in go" href="${dariUrl(x.id)}" target="dari" title="다리에서 이 글감을 엽니다 — 열면 이 목록에서는 빠집니다">${esc(s[0])} ›</a></div>` : ''}
       <div class="m">${esc(w)} · ${esc(when(d.at))}</div>
       ${x.clash ? `<div class="clash">${esc(CLASH[x.clash])} — 여기서 고친 것은 올리지 않았습니다. 눌러 펼쳐 복사하세요.</div>` : ''}
       ${op ? `<div class="body">${esc(d.base || d.seed)}</div><div class="acts"><button type="button" data-copy="${esc(x.id)}">복사</button><button type="button" data-del="${esc(x.id)}">목록에서 빼기</button></div>` : ''}</li>`;
