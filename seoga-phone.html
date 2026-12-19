@@ -99,14 +99,16 @@ const NOTE_URL='./sucheop.html', CURKEY='seoga.phone.cur';   /* 수첩(같은 �
    · 줄의 모양은 다리의 글감과 같다: {id:'sg'+서가 기록 id, seed, base, baseAt, draft:'', at, origin:'seoga', src:{kind,title,author,page,text}} — 맥의 서가가 보내는 것과 id가 같아 두 번 들어가지 않는다 */
 const DARIKEY='seoga.phone.dari', D_SESS='storyM.session', D_TABLE='jeongri', D_PRE='dari-';
 const D_URL=(localStorage.getItem('storyM.sbUrl')||'https://bmuslkayijcgosmgvnah.supabase.co').replace(/\/+$/,''), D_KEY=localStorage.getItem('storyM.sbKey')||'sb_publishable_sEHvPL_9_RHCZK4Fpw3zoA_VM7j9pyt';
-let dout=[], dbusy=false;   /* dout은 아래에서 lsGet이 정해진 뒤에 읽는다 */
+let dout=[], dbusy=false, dErr='';   /* dErr: 지난번에 못 올린 까닭(2026-12-19 밤) */
+/* 낡은 로그인(2026-12-19 밤, 작가가 정함): 서버가 로그인을 받지 않으면 기록을 지운다 — 그래야 「로그인」 단추가 다시 뜬다(전에는 「이어지면 저절로」만 보이고 막혔다) */
+const dDrop=()=>{ try{ localStorage.removeItem(D_SESS); }catch(e){} };   /* dout은 아래에서 lsGet이 정해진 뒤에 읽는다 */
 const dExp=t=>{ try{ return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp*1000; }catch(e){ return 0; } };
 async function dToken(){
   let ss=lsGet(D_SESS,null); if(!ss||!ss.access_token||!ss.user) return null;
   if(dExp(ss.access_token)-Date.now()<60000){
-    if(!ss.refresh_token) return null;
+    if(!ss.refresh_token){ dDrop(); return null; }
     const r=await fetch(D_URL+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:D_KEY,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:ss.refresh_token})});
-    if(!r.ok){ if(r.status===400||r.status===401) return null; throw new Error('auth '+r.status); }
+    if(!r.ok){ if(r.status===400||r.status===401){ dDrop(); return null; } throw new Error('auth '+r.status); }
     const j=await r.json(); ss={access_token:j.access_token,refresh_token:j.refresh_token,user:ss.user,email:ss.email}; lsSet(D_SESS,ss);
   }
   return ss;
@@ -119,10 +121,12 @@ async function dariFlush(){
     const ss=await dToken(); if(!ss) return 'login';
     const rows=dout.map(x=>({id:D_PRE+x.id,user_id:ss.user,updated_at:x.at,data:{id:x.id,seed:x.text,base:x.text,baseAt:x.at,draft:'',at:x.at,origin:'seoga',src:x.src,...(x.work?{work:x.work}:{})}}));
     const r=await fetch(D_URL+'/rest/v1/'+D_TABLE+'?on_conflict=user_id,id',{method:'POST',headers:{apikey:D_KEY,Authorization:'Bearer '+ss.access_token,'Content-Type':'application/json',Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(rows)});
-    if(!r.ok) return 'wait';
+    if(r.status===401){ dDrop(); dErr=''; return 'login'; }
+    if(!r.ok){ dErr='서버가 받지 않았습니다 ('+r.status+')'; return 'wait'; }
+    dErr='';
     const sent=new Set(rows.map(x=>x.id.slice(D_PRE.length))); dout=dout.filter(x=>!sent.has(x.id)); lsSet(DARIKEY,dout);
     return 'sent';
-  }catch(e){ return 'wait'; }
+  }catch(e){ dErr='서버에 닿지 않았습니다'; return 'wait'; }
   finally{ dbusy=false; }
 }
 /* 로그인 — 따로 화면을 만들지 않고 수첩의 로그인을 빌린다. 로그인이 없을 때만 링크를 보이고, 누르면 수첩이 열려 로그인한 뒤 '쪽 적기로 돌아가기'로 돌아온다.
@@ -132,7 +136,7 @@ function goLogin(){ try{ if(cur) sessionStorage.setItem(CURKEY,cur); }catch(e){}
 function dariNote(){
   const w=dout.length?`다리로 보낼 것 ${dout.length}개가 기다립니다. `:'';
   if(!dLogged()) return `<p class="hint">${w}다리로 보내려면 한 번 로그인해야 합니다. <button class="linkish" onclick="goLogin()">로그인</button> — 수첩이 열립니다. 로그인한 뒤 ‘쪽 적기로 돌아가기’를 누르세요.</p>`;
-  return w?`<p class="hint">${w}이어지면 저절로 올라갑니다.</p>`:'';
+  return w?`<p class="hint">${w}이어지면 저절로 올라갑니다.${dErr?' 지난번: '+esc(dErr)+'.':''}</p>`:'';
 }
 let lastFlush=null;   /* 방금 시작한 올리기 — 수첩으로 넘어가기 전에 잠깐 기다린다 */
 const lsGet=(k,d)=>{ try{ const v=JSON.parse(localStorage.getItem(k)); return v==null?d:v; }catch(e){ return d; } };
@@ -351,7 +355,7 @@ async function jakPull(c, force){
 function wkFresh(){ const e=document.querySelector('#wk'), b=view==='book'&&findB(cur), f=e&&e.closest('.field'); if(f&&b&&document.activeElement!==e) f.outerHTML=wkHTML(b); }
 function wkHTML(b){
   const l=(C.works||[]).filter((x,i,a)=>a.findIndex(y=>jakKey(y.name)===jakKey(x.name))===i), o=b.wk&&b.wk.id?b.wk:null, w=o&&(l.find(x=>x.id===o.id)||l.find(x=>jakKey(x.name)===jakKey(o.name))||o); if(w&&!l.includes(w)) l.push(w); if(!l.length) return '';
-  return `<div class="field"><label for="wk">어느 작품의 자료</label><select id="wk" onchange="setWk(this.value)" style="width:100%;font:inherit;font-size:16px;padding:10px;min-height:44px"><option value="">작품 없음</option>${l.map(x=>`<option value="${esc(x.id)}"${w&&w.id===x.id?' selected':''}>${esc(jakName(x.name))}</option>`).join('')}</select></div>`;
+  return `<div class="field"><label for="wk">어느 작품의 자료</label><select id="wk" onchange="setWk(this.value)" style="width:100%;font:inherit;font-size:16px;padding:10px;min-height:44px"><option value="">writerKYS</option>${l.map(x=>`<option value="${esc(x.id)}"${w&&w.id===x.id?' selected':''}>${esc(jakName(x.name))}</option>`).join('')}</select></div>`;
 }
 function setWk(v){
   const b=findB(cur); if(!b) return; const w=(C.works||[]).find(x=>x.id===v)||(b.wk&&b.wk.id===v?b.wk:null);
@@ -373,7 +377,7 @@ function bookHTML(){
     ${wkHTML(b)}
     <button class="toggle${scanWanted(b)?' on':''}" onclick="toggleScan()"><span class="box"></span>이 쪽을 스캔한다${b.lent?' · 빌린 책':''}</button>${isIOS()?'<button class="linkish" style="margin-left:6px" onclick="openVflat()">vFlat으로 찍기</button>':''}
     <div class="rowbtns"><button class="primary" onclick="${quoteOn?'saveQuote()':'save()'}">적기</button>${quoteOn?'':'<button class="linkish" onclick="saveToDari()">적고 다리로</button>'}<button class="linkish" onclick="back()">뒤로</button>${retLink()}</div>
-    <p class="hint">쪽만 적으면 현재 쪽이 바뀌고, 글만 적으면 그 쪽의 아이디어나 모델 문장으로 남습니다. 글과 함께 적은 쪽이 현재 쪽보다 앞이면 현재 쪽은 그대로 둡니다. 모델 문장은 서가의 모델 문장 뽑기에 나옵니다. 모델 문장은 적으면 늘 다리에도 들어가고, 맥의 다리에서 「모델로 저장」을 누르면 메모함의 모델 폴더로 바로 갑니다. 아이디어는 ‘적고 다리로’를 누른 것만 다리에 들어가 맥이나 아이패드의 다리에서 400자로 키웁니다. 「어느 작품의 자료」를 골라 두면 그 작품의 꼬리표가 함께 붙습니다.</p>${dariNote()}`;
+    <p class="hint">쪽만 적으면 현재 쪽이 바뀌고, 글만 적으면 그 쪽의 아이디어나 모델 문장으로 남습니다. 글과 함께 적은 쪽이 현재 쪽보다 앞이면 현재 쪽은 그대로 둡니다. 모델 문장은 서가의 모델 문장 뽑기에 나옵니다. 모델 문장은 적으면 늘 다리에도 들어가고, 맥의 다리에서 「모델로 저장」을 누르면 메모함의 모델 폴더로 바로 갑니다. 아이디어는 ‘적고 다리로’를 누른 것만 다리에 들어가 다리에서 다시 쓰며 키웁니다. 「어느 작품의 자료」를 골라 두면 그 작품의 꼬리표가 함께 붙습니다.</p>${dariNote()}`;
 }
 /* 모델 문장은 적으면 늘 다리로(2026년 12월 4일, 작가가 정함). 글이 없으면(쪽만) 그냥 적기. 스캔이 켜져 있으면 saveToDari가 그냥 적기로 넘긴다 */
 function saveQuote(){ if(document.getElementById('tx').value.trim()) saveToDari(); else save(); }
@@ -550,7 +554,7 @@ render();
 if(draft0&&view==='book'){ [['pg',draft0.pg],['tx',draft0.tx],['cm',draft0.cm]].forEach(([k,v])=>{ const e=document.getElementById(k); if(e&&v) e.value=v; }); }
 window.addEventListener('hashchange',()=>{ fromHash(); render(); window.scrollTo(0,0); }); setState(out.length?'on':'');
 load();
-const dariLater=()=>dariFlush().then(r=>{ if(r==='sent'&&view==='book') keepInputs(()=>{}); });
+const dariLater=()=>dariFlush().then(r=>{ if(view==='book'&&(r==='sent'||r==='login'||dErr)) keepInputs(()=>{}); });   /* 12/19 밤: 로그인이 낡았거나 못 올렸으면 아래 줄을 다시 그린다 */
 dariLater();
 window.addEventListener('online',()=>{ load(); dariLater(); });
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'){ try{ localStorage.removeItem(DRAFTKEY); }catch(e){} load(); dariLater(); } });
