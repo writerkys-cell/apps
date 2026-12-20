@@ -1253,11 +1253,18 @@ function amNov(am){
   if (again){   // 재는 중에 다시 누르면 그 작품만 다시 연다 — 단축어도 시간도 새로 시작하지 않는다
     w = (novList() || []).find(x => x.id === RUN.cur.tid) || null;
     if (!w){ toast('이미 재고 있습니다.'); return; }
+    if (!IOS && am.nov === 'gungri'){ dashOpen(w); toast('이미 재고 있습니다. 대시보드만 다시 엽니다.'); return; }
     if (sv || !IOS){ const a = document.createElement('a'); a.href = w.url; document.body.appendChild(a); a.click(); a.remove(); } else { const G = GUNGRI_APP(); if (IOS){ try{ sessionStorage.setItem('madang.in', '1'); }catch(e){} location.href = G.f + novHash(w) + G.q; } else openApp(G.f + novHash(w) + G.q, G.app); }
     toast('이미 재고 있습니다. 작품만 다시 엽니다.'); return;
   }
   runStart(am, w);
-  if (sv || !IOS){   // 초고 궁리도 맥에서는 스크리브너(12월 18일)
+  if (!IOS && am.nov === 'gungri'){   // 맥의 초고 궁리 · 개정 2는 대시보드(12월 20일). 단축어를 먼저 — 창 열기가 누름의 허락을 써 버리기 전에
+    runSc(am.sc);
+    if (w){ dashOpen(w); toast(`단축어 「${am.sc}」 · ${w.name} 대시보드(크롬)`); }
+    else toast(`단축어 「${am.sc}」 실행. 고른 작품이 없어 대시보드는 열지 않았습니다.`);
+    return;
+  }
+  if (sv || !IOS){   // 원고 타이핑 · 개정 1은 맥에서 스크리브너(초고 궁리는 12월 18일~19일 스크리브너, 12월 20일부터 대시보드)
     runSc(am.sc);
     if (w){ setTimeout(() => { const a = document.createElement('a'); a.href = w.url; document.body.appendChild(a); a.click(); a.remove(); }, 900); toast(`단축어 「${am.sc}」 · ${w.name}`); }
     else toast(`단축어 「${am.sc}」 실행. 고른 작품이 없어 원고는 열지 않았습니다.`);   // (스크리브너 링크가 없는 작품도 여기로 — novList는 링크가 있는 것만 낸다)
@@ -2313,6 +2320,11 @@ function novDays(p, due){   // 오늘부터 마감까지 쓰는 날(스크리브
   return n;
 }
 const novHash = w => '#' + encodeURIComponent('작품') + '=' + encodeURIComponent([w.code, w.name.replace(/\s*(\(개정\)|개정판)$/, '')].filter((x, i, a) => a.indexOf(x) === i).join('|'));
+/* 2026년 12월 20일(작가가 정함): 맥의 초고 궁리(개정 2도)는 그 작품의 장편 대시보드를 연다 — 타이핑은 그대로 스크리브너.
+   대시보드는 이 맥의 글감통 서버(localhost:8790)에만 있다. Dock의 마당(사파리 웹앱)에서는 범위 밖 주소라 기본 브라우저(크롬)로 열린다.
+   작품은 ?w=<스크리브너 프로젝트 이름>(jakCode). 방점의 amNovGo와 같다(바꾸면 둘 다) */
+const DASH = w => 'http://localhost:8790/jangpyeon?w=' + encodeURIComponent(w.code);
+const dashOpen = w => { try{ window.open(DASH(w), 'jangpyeon-' + w.code); }catch(e){} };
 function novHref(w){
   if (!IOS) return { href: w.url, app: '', lab: '원고 열기', tip: '스크리브너의 원고 폴더가 열립니다' };
   const ph = /iPhone|iPod/.test(navigator.userAgent), q = novHash(w);
@@ -2343,7 +2355,7 @@ function drawNov(){
     cells.push(['글감', `<a href="${esc(dq)}" data-app="dari" title="누르면 이 작품의 글감을 맨 위에 올린 채 다리가 열립니다">키울 것 ${a}</a><small>붙일 것 ${b}</small>`]);
   } else cells.push(['글감', `<a href="${esc(dq)}" data-app="dari">다리 열기</a>`]);
   const lt = ledTime(w); if (lt) cells.push(['든 시간', `${durKo(lt.all)}<small>이번 주 ${durKo(lt.wk)}</small>`]);
-  bd.innerHTML = `<div class="bk"><span class="ti">${esc(w.name)}</span><a class="go" href="${esc(g.href)}"${g.app ? ` data-app="${g.app}"` : ''} title="${esc(g.tip)}">${g.lab}</a></div>`
+  bd.innerHTML = `<div class="bk"><span class="ti">${esc(w.name)}</span><a class="go" href="${esc(g.href)}"${g.app ? ` data-app="${g.app}"` : ''} title="${esc(g.tip)}">${g.lab}</a>${IOS ? '' : `<a class="go" href="${esc(DASH(w))}" target="${esc('jangpyeon-' + w.code)}" title="이 작품의 장편 대시보드가 크롬에서 열립니다(이 맥의 글감통 서버)">대시보드</a>`}</div>`
     + (goal ? `<div class="bar" aria-hidden="true"><i style="width:${Math.min(100, ch / goal * 100).toFixed(1)}%"></i></div>` : '')
     + `<dl>${cells.map(c => `<div><dt>${c[0]}</dt><dd>${c[1]}</dd></div>`).join('')}</dl>`;
   pk.innerHTML = L.length > 1 ? L.map(x => `<button type="button" data-nov="${esc(x.id)}" aria-pressed="${x.id === w.id}">${esc(x.name)}</button>`).join('') : '';
