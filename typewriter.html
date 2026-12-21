@@ -2434,13 +2434,16 @@ async function srPull(force){
     const r=await fetch(c.url+'/rest/v1/bangjeom_act?select=target,text,created_at&list=eq.'+encodeURIComponent(c.list)+'&kind=eq.'+SR_KIND
       +'&created_at=gte.'+encodeURIComponent(since)+'&order=created_at.asc&limit=500',{headers:{apikey:c.key,Authorization:'Bearer '+c.key},cache:'no-store'});
     if(!r.ok) return 0;
-    const rows=(await r.json()||[]).filter(x=>x&&x.target&&!WKM.g[x.target]); if(!rows.length) return 0;
+    /* 12/21 밤 (3): 같은 target이 여럿이면 마지막 것이 이긴다(보낸 앱이 받기 전에 고친 것). text에 del이 있으면 거둔 것 — 종이를 만들지 않는다 */
+    const last={}; (await r.json()||[]).forEach(x=>{ if(x&&x.target&&!WKM.g[x.target]) last[x.target]=x; });
+    const rows=Object.keys(last).map(k=>last[k]); if(!rows.length) return 0;
     try{ await wkSync(true); }catch(e){}                 /* 다른 기기가 방금 받았는지 */
     let n=0;
     for(const x of rows){
       if(WKM.g[x.target]) continue;
       let o=null; try{ o=JSON.parse(x.text); }catch(e){}
       WKM.g[x.target]={at:Date.now()};
+      if(o&&o.del) continue;
       const text=String((o&&o.t)||'').replace(/\r\n?/g,'\n').trim(); if(!text) continue;
       const one=v=>String(v||'').replace(/\s+/g,' ').trim(), title=one(o.title), src=one(o.src);
       const p=pack(srCells([title,src?'출처: '+src:'',text].filter(Boolean).join('\n'))), at=+o.at||Date.parse(x.created_at)||Date.now();

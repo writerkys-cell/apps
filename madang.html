@@ -587,7 +587,7 @@ button:focus-visible,.keybtn:focus-visible{outline:3px solid #2a4a86;outline-off
   <div class="col c2">
     <section class="card sai" aria-labelledby="saiT">
       <div class="stabs" id="saiT" role="tablist" aria-label="오늘 칸"><button type="button" role="tab" data-st="todo" aria-selected="true"><mark>할일</mark><i id="cSaiT"></i></button><button type="button" role="tab" data-st="dari" aria-selected="false"><mark>글감</mark><i id="cSaiD"></i></button><a class="spick" href="sai.html" data-app="sai" title="누르면 「오늘」 앱이 열립니다 — 거기서 동그라미로 고른 일과 글감이 여기에 나옵니다">고르기 →</a></div>
-      <input id="dnIn" class="dnin" type="text" autocomplete="off" enterkeyhint="next" placeholder="떠오른 것 — 적고 엔터" aria-label="다리에 넣을 글감의 제목" hidden>
+      <input id="dnIn" class="dnin" type="text" autocomplete="off" enterkeyhint="next" placeholder="떠오른 것 — 적고 엔터" aria-label="서랍에 넣을 글감의 제목" hidden>
       <ul id="saiList"></ul>
       <p class="ms" id="saiMsg" role="status"></p>
     </section>
@@ -746,7 +746,7 @@ button:focus-visible,.keybtn:focus-visible{outline:3px solid #2a4a86;outline-off
   <textarea id="dnTx" placeholder="자세한 내용 — 비워도 됩니다"></textarea>
   <div class="login" id="dnLogin" hidden></div>
   <p class="hint" id="dnHint"></p>
-  <div class="acts"><button type="button" data-dn="close">그만두기</button><button type="button" class="go" data-dn="send">다리로 넣기</button></div>
+  <div class="acts"><button type="button" data-dn="close">그만두기</button><button type="button" class="go" data-dn="send">서랍에 넣기</button></div>
 </dialog>
 <div id="toast" role="status"></div>
 <div id="pull" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg><span>당겨서 새로고침</span></div>
@@ -2218,27 +2218,29 @@ async function dnPullWorks(){
 }
 let dnBusy = false;
 async function dnFlush(){
-  const x = dnSess(), q = DN.items.filter(i => !i.up);
-  if (dnBusy || !q.length || !x || !(K.mr.url && K.mr.key)) return;
+  /* 2026년 12월 21일 밤(작가가 정함): 넣는 곳이 다리에서 타자기의 서랍으로 — 방점의 쪽지 표에 kind 'seorap' 한 줄(target = 글감 id 'md…',
+     text = {at, t, title?, work(스크리브너 프로젝트 이름), src:''}). 타자기가 읽어 그 작품의 종이로 만든다. 로그인이 없어도 된다 */
+  const q = DN.items.filter(i => !i.up);
+  if (dnBusy || !q.length || !(K.mr.url && K.mr.key)) return;
   dnBusy = true;
   try{
-    const tok = await dnToken(); if (!tok) return;
-    const r = await fetch(K.mr.url + '/rest/v1/jeongri?on_conflict=user_id,id', { method:'POST', cache:'no-store',
-      headers:{ apikey: K.mr.key, Authorization:'Bearer ' + tok, 'Content-Type':'application/json', Prefer:'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify(q.map(i => ({ id: 'dari-' + i.id, user_id: x.user, data: i.data, updated_at: i.u }))) });
+    const r = await fetch(K.mr.url + '/rest/v1/bangjeom_act', { method:'POST', cache:'no-store',
+      headers:{ apikey: K.mr.key, Authorization:'Bearer ' + K.mr.key, 'Content-Type':'application/json', Prefer:'return=minimal' },
+      body: JSON.stringify(q.map(i => ({ list: (K.list || '').trim() || 'bangjeom', kind: 'seorap', target: i.id, device: 'madang',
+        text: JSON.stringify({ at: i.data.at, t: i.data.base || i.data.seed || '', title: i.data.title || '', work: i.data.work ? i.data.work.name || String(i.data.work.id || '') : '', src: '' }) }))) });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     q.forEach(i => i.up = i.u);
     DN.items = DN.items.filter(i => !i.up || Date.now() - i.data.at < 3 * 86400000);
-    dnSave(); toast(q.length > 1 ? `다리에 ${q.length}개 넣었습니다` : '다리에 넣었습니다');
-  }catch(e){ toast('다리에 넣지 못했습니다 · ' + e.message + ' — 남겨 두었다가 다시 올립니다'); }
-  finally{ dnBusy = false; drawFlow(); setTimeout(() => dariPull(true), 0); }   // 넣은 글감이 「글감」 탭에 바로 뜨게
+    dnSave(); toast(q.length > 1 ? `타자기의 서랍에 ${q.length}개 넣었습니다` : '타자기의 서랍에 넣었습니다');
+  }catch(e){ toast('서랍에 넣지 못했습니다 · ' + e.message + ' — 남겨 두었다가 다시 올립니다'); }
+  finally{ dnBusy = false; drawFlow(); }
 }
 function dnTags(){
   const all = [{ id:'', name:'writerKYS' }].concat(DN.works);   /* 12/19: 「작품 없음」은 없다 — 꼬리표 없는 글감은 다리에서 writerKYS로 간다(값은 그대로 '') */
   $('#dnTags').innerHTML = all.map(w => `<button type="button" data-dw="${esc(w.id)}" aria-pressed="${w.id === DN.work}">${esc(jakName(w.name))}</button>`).join('')
     + (DN.works.length ? '' : `<span class="none">${K.bt.url && K.bt.key ? (DN.worksAt ? '스크리브너 프로젝트가 아직 없습니다' : '작품 목록을 받는 중') : '작품 목록은 열쇠 꾸러미의 다시 열쇠가 있어야 보입니다'}</span>`);
   const w = DN.works.find(v => v.id === DN.work);
-  $('#dnHint').textContent = (w ? `「${jakName(w.name)}」 꼬리표를 달아 다리로 보냅니다. 다리에서 키우면 그 작품으로 갑니다. ` : '다리로 보냅니다. 다리에서 키우면 writerKYS로 갑니다. ') + '⌘+엔터로 넣습니다.';
+  $('#dnHint').textContent = (w ? `「${jakName(w.name)}」 꼬리표를 달아 타자기의 서랍에 넣습니다. 타자기에서 늘려 「초고로」. ` : '타자기의 서랍에 넣습니다(writerKYS 묶음). 타자기에서 늘려 「초고로」. ') + '⌘+엔터로 넣습니다.';
 }
 function dnLoginDraw(){
   const need = !dnSess() && K.mr.url && K.mr.key;
@@ -2254,7 +2256,7 @@ function dnOpen(title){
 function dnPut(){
   const ti = oneLine($('#dnTi').value), tx = dnNormal($('#dnTx').value);
   if (!ti && !tx){ $('#dnTi').focus(); return; }
-  if (!(K.mr.url && K.mr.key)){ toast('열쇠 꾸러미에 미래 열쇠를 넣어야 다리로 보냅니다'); return; }
+  if (!(K.mr.url && K.mr.key)){ toast('열쇠 꾸러미에 미래 열쇠를 넣어야 서랍으로 보냅니다'); return; }
   const body = tx || ti, now = Date.now(), w = DN.works.find(v => v.id === DN.work);
   const id = 'md' + now.toString(36) + Math.random().toString(36).slice(2, 7);
   const d = { id, seed: body, base: body, baseAt: now, draft: '', at: now, origin: 'madang' };
@@ -2262,7 +2264,6 @@ function dnPut(){
   if (w) d.work = { id: w.id, name: w.name };
   DN.items.push({ id, data: d, u: now, up: 0 }); dnSave();
   $('#dnIn').value = ''; $('#dnd').close(); drawFlow();
-  if (!dnSess()) toast('적어 두었습니다 · 로그인하면 다리로 갑니다(「떠오른 것」 칸에서 엔터 → 창에서 로그인)');
   dnFlush();
 }
 $('#dnIn').addEventListener('keydown', e => {
@@ -2295,8 +2296,7 @@ setInterval(() => { if (document.visibilityState === 'visible') dnFlush(); }, 60
 function drawFlow(){
   const D = lsJson('dari-v1'), din = lsJson('dari.in');
   const di = (D && Array.isArray(D.items) ? D.items : []).filter(Boolean), dh = new Set(di.map(m => m.id));
-  const nd = di.filter(m => !m.sentAt).length + (Array.isArray(din) ? din : []).filter(x => x && !dh.has(x.id)).length
-    + DN.items.filter(x => !dh.has(x.id) && Date.now() - x.data.at < 2 * 86400000).length;   // 노트 카드에서 넣은 것 — 이 기기의 다리가 받기 전에도 센다
+  const nd = di.filter(m => !m.sentAt).length + (Array.isArray(din) ? din : []).filter(x => x && !dh.has(x.id)).length;   // 12/21 밤: 「떠오른 것」은 타자기의 서랍으로 간다 — 다리의 수에 넣지 않는다
   const b = $('#nDari'); if (b){ b.textContent = nd; b.parentNode.classList.toggle('zero', !nd); }
 }
 /* ── 소설(2026년 12월 17일, 작가가 정함) ── 티켓 · 대출증 · 노트 · 글감통 칸을 빼고 그 자리에.

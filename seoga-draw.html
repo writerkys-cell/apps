@@ -92,11 +92,28 @@ async function dToken(){
   return ss;
 }
 function dMark(ids){ ids.forEach(id=>{ if(!dsent.includes(id)) dsent.push(id); }); if(dsent.length>500) dsent=dsent.slice(-500); lsSet(SENTKEY,dsent); }
+/* 서랍으로(2026년 12월 21일 밤, 작가가 정함) — 아이디어(코멘트)는 다리가 아니라 타자기의 서랍으로: 방점의 쪽지 표에 kind 'seorap' 한 줄
+   (target 'sg'+기록 id — 맥의 서가와 같다, text {at, t: 글(+ 코멘트), work, src: 「『제목』, 지은이, 쪽」}). 공개 열쇠로 올려 로그인이 없어도 된다.
+   모델 문장(quote)은 글감이 아니라 다리의 「모델로 저장」으로 가는 것이라 전처럼 다리의 표에 올린다(로그인이 있어야 한다) */
+const srLine=s=>[s&&s.title?'『'+s.title+'』':'',s&&s.author||'',s&&s.page?s.page+'쪽':''].filter(Boolean).join(', ');
+const srList=()=>{ try{ const c=JSON.parse(localStorage.getItem('bangjeom.cfg')||'null'); if(c&&c.list) return String(c.list).trim()||'bangjeom'; }catch(e){} return 'bangjeom'; };
+const isQ=x=>!!(x&&x.src&&x.src.kind==='quote');
+async function srFlush(){
+  const sr=dout.filter(x=>!isQ(x)); if(!sr.length) return '';
+  try{
+    const r=await fetch(D_URL+'/rest/v1/bangjeom_act',{method:'POST',headers:{apikey:D_KEY,Authorization:'Bearer '+D_KEY,'Content-Type':'application/json',Prefer:'return=minimal'},
+      body:JSON.stringify(sr.map(x=>({list:srList(),kind:'seorap',target:x.id,device:'seoga-draw',text:JSON.stringify({at:x.at,t:x.text+(x.src&&x.src.cmt?'\n\n'+x.src.cmt:''),work:x.work?(x.work.name||x.work.id||''):'',src:srLine(x.src)})})))});
+    if(!r.ok) return 'wait';
+    const s=new Set(sr.map(x=>x.id)); dout=dout.filter(x=>!s.has(x.id)); lsSet(DARIKEY,dout); dMark(sr.map(x=>x.id));
+    return 'sent';
+  }catch(e){ return 'wait'; }
+}
 /* 돌려주는 값: 'sent' 올림 · 'had' 이미 다리에 있어 올리지 않음 · 'login' 로그인이 없음 · 'wait' 끊겼거나 받지 않음 · '' 올릴 것이 없음 */
 async function dariFlush(){
   if(dbusy) return 'wait'; if(!dout.length) return '';
   dbusy=true;
   try{
+    const a=await srFlush(); if(a==='wait') return 'wait'; if(!dout.length) return a;
     const ss=await dToken(); if(!ss) return 'login';
     const H={apikey:D_KEY,Authorization:'Bearer '+ss.access_token,'Content-Type':'application/json'};
     const ids=dout.map(x=>D_PRE+x.id);
@@ -115,10 +132,11 @@ async function dariFlush(){
 }
 async function toDari(){ if(!cur) return;
   const id='sg'+cur.id;
-  if(dsent.includes(id)){ toast('이미 다리로 보낸 '+(mode==='quote'?'모델 문장':'아이디어')+'입니다'); return; }
+  const to=mode==='quote'?'다리':'서랍';
+  if(dsent.includes(id)){ toast('이미 '+to+'로 보낸 '+(mode==='quote'?'모델 문장':'아이디어')+'입니다'); return; }
   if(!dout.some(x=>x.id===id)){ dout.push({id,text:cur.t,at:Date.now(),src:{kind:mode==='quote'?'quote':'comment',title:cur.title||'',author:cur.author||'',page:cur.page||0,text:cur.t}}); lsSet(DARIKEY,dout); }
   const r=await dariFlush();
-  toast(r==='sent'?'다리에 넣었습니다':r==='had'?'이미 다리에 있습니다':r==='login'?'다리에는 로그인 뒤에 올라갑니다':'다리에는 이어지면 올라갑니다');
+  toast(r==='sent'?to+'에 넣었습니다':r==='had'?'이미 다리에 있습니다':r==='login'?'다리에는 로그인 뒤에 올라갑니다':to+'에는 이어지면 올라갑니다');
   render();
 }
 /* 로그인 — 수첩의 로그인을 빌린다. 로그인이 없을 때만 링크를 보인다. 누르면 수첩이 열리고, 로그인한 뒤 '밑줄 뽑기로 돌아가기'로 돌아온다.
@@ -126,8 +144,8 @@ async function toDari(){ if(!cur) return;
 const dLogged=()=>{ const ss=lsGet(D_SESS,null); return !!(ss&&ss.access_token&&ss.user); };
 function goLogin(){ try{ if(cur) sessionStorage.setItem(CURKEY,JSON.stringify({mode,id:cur.id})); }catch(e){} location.href=NOTE_URL+'#적기=&돌아갈곳=seoga-draw.html'; }
 function dariNote(){
-  const w=dout.length?`다리로 보낼 것 ${dout.length}개가 기다립니다. `:'';
-  if(!dLogged()) return `<p class="note">${w}다리로 보내려면 한 번 로그인해야 합니다. <button class="linkish" onclick="goLogin()">로그인</button> — 수첩이 열립니다. 로그인한 뒤 ‘밑줄 뽑기로 돌아가기’를 누르세요.</p>`;
+  const w=dout.length?`보낼 것 ${dout.length}개가 기다립니다. `:'';
+  if(!dLogged()) return `<p class="note">${w}모델 문장을 다리로 보내려면 한 번 로그인해야 합니다(아이디어는 로그인 없이 서랍으로 갑니다). <button class="linkish" onclick="goLogin()">로그인</button> — 수첩이 열립니다. 로그인한 뒤 ‘밑줄 뽑기로 돌아가기’를 누르세요.</p>`;
   return w?`<p class="note">${w}이어지면 저절로 올라갑니다.</p>`:'';
 }
 const dariLater=()=>dariFlush().then(r=>{ if(r==='sent'||r==='had') render(); });
@@ -189,7 +207,7 @@ function render(){
   if(!cur){ el.innerHTML=`<p class="note">${C.at?(mode==='quote'?'아직 모델 문장이 없습니다. 서가의 한눈에 탭 ‘모델 문장 적기’나, 책에 글을 적을 때 ‘모델 문장’을 골라 적으면 여기서 뽑힙니다.':'아직 아이디어가 없습니다.'):'받아오는 중입니다.'}</p>${foot}`; return; }
   const meta=[cur.title?'<b>'+esc(cur.title)+'</b>':'',esc(cur.author),cur.page?cur.page+'쪽':'',md(cur.date)].filter(Boolean).join(' · ');
   el.innerHTML=`<p class="q${cur.t.length>160?' long':''}">${esc(cur.t)}</p><div class="m">${meta}</div>
-    <div class="rowbtns"><button class="primary" onclick="draw()">다시 뽑기</button><button class="linkish" onclick="toDari()">${dsent.includes('sg'+cur.id)?'다리로 · 보냄':dout.some(x=>x.id==='sg'+cur.id)?'다리로 · 기다림':'다리로'}</button></div>
+    <div class="rowbtns"><button class="primary" onclick="draw()">다시 뽑기</button><button class="linkish" onclick="toDari()">${(n=>dsent.includes('sg'+cur.id)?n+' · 보냄':dout.some(x=>x.id==='sg'+cur.id)?n+' · 기다림':n)(mode==='quote'?'다리로':'서랍으로')}</button></div>
     ${dariNote()}${foot}`;
 }
 function saveCfg(){
