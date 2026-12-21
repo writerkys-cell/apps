@@ -2425,37 +2425,49 @@ function srWork(w){
   const k=jakNorm(g), hit=works().find(x=>jakNorm(x.code)===k||jakNorm(x.name)===k);
   return hit?wkTag(hit):{id:'scv:'+g,name:g};
 }
+function srMake(target,o,fallbackAt){
+  const text=String((o&&o.t)||'').replace(/\r\n?/g,'\n').trim(); if(!text) return false;
+  const one=v=>String(v||'').replace(/\s+/g,' ').trim(), title=one(o.title), src=one(o.src);
+  const p=pack(srCells([title,src?'출처: '+src:'',text].filter(Boolean).join('\n'))), at=+o.at||fallbackAt||Date.now();
+  const d={id:'d'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),created:at,sessions:[],title:title||(src?'출처: '+src:text.split('\n')[0]).slice(0,60),...p,updated:Date.now(),sr:String(target)};
+  DB.docs.unshift(d); setWk(d,srWork(o.work));
+  saveDB(); try{ syncPush(d.id,false); }catch(e){}
+  return true;
+}
+function srSaid(n){ if(!n) return; try{ if($('#vDrawer').classList.contains('on')) drawer(); if(PHONE) phRender(); }catch(e){} toast('글감 '+n+'개가 서랍에 들어왔습니다',3600); }
+/* 같은 브라우저의 받은편지함(12/21 밤 (4)) — 정리 · 타이핑처럼 쪽지를 올리지 않는 앱이 localStorage 'seorap.in'에 [{id, text, title?, work?, src?, at}]로 적어 둔다.
+   이 브라우저에서 타자기가 열릴 때 종이로 만들고 비운다. 받은 id도 WKM.g에 적는다 */
+function srDrain(){
+  let a=null; try{ a=JSON.parse(localStorage.getItem('seorap.in')||'null'); }catch(e){} if(!Array.isArray(a)||!a.length) return 0;
+  let n=0;
+  a.forEach(x=>{ if(!x||!x.id||WKM.g[x.id]) return; WKM.g[x.id]={at:Date.now()}; if(srMake(x.id,{t:x.text,title:x.title,work:x.work,src:x.src,at:x.at})) n++; });
+  try{ localStorage.removeItem('seorap.in'); }catch(e){}
+  if(n) wkSoon();
+  return n;
+}
 async function srPull(force){
   if(srBusy||(!force&&Date.now()-srAt<20000)) return 0;
-  let c=null; try{ c=frConf(); }catch(e){} if(!c) return 0;
+  let n=0; try{ n=srDrain(); }catch(e){}
+  let c=null; try{ c=frConf(); }catch(e){} if(!c){ srSaid(n); return n; }
   srBusy=true; srAt=Date.now();
   try{
     const since=new Date(Date.now()-30*86400000).toISOString();
     const r=await fetch(c.url+'/rest/v1/bangjeom_act?select=target,text,created_at&list=eq.'+encodeURIComponent(c.list)+'&kind=eq.'+SR_KIND
       +'&created_at=gte.'+encodeURIComponent(since)+'&order=created_at.asc&limit=500',{headers:{apikey:c.key,Authorization:'Bearer '+c.key},cache:'no-store'});
-    if(!r.ok) return 0;
-    /* 12/21 밤 (3): 같은 target이 여럿이면 마지막 것이 이긴다(보낸 앱이 받기 전에 고친 것). text에 del이 있으면 거둔 것 — 종이를 만들지 않는다 */
-    const last={}; (await r.json()||[]).forEach(x=>{ if(x&&x.target&&!WKM.g[x.target]) last[x.target]=x; });
-    const rows=Object.keys(last).map(k=>last[k]); if(!rows.length) return 0;
+    if(!r.ok) return n;
+    /* 같은 target이 여럿이면 마지막 것이 이긴다(보낸 앱이 받기 전에 고친 것). text에 del이 있으면 거둔 것 — 종이를 만들지 않고, 받은 것으로 적지도 않는다(12/21 밤 (4): 거둔 뒤 다시 보내면 들어오게) */
+    const last={}; (await r.json()||[]).forEach(x=>{ if(!x||!x.target||WKM.g[x.target]) return; let o=null; try{ o=JSON.parse(x.text); }catch(e){} last[x.target]={x,o}; });
+    const rows=Object.keys(last).map(k=>last[k]).filter(v=>v.o&&!v.o.del); if(!rows.length) return n;
     try{ await wkSync(true); }catch(e){}                 /* 다른 기기가 방금 받았는지 */
-    let n=0;
-    for(const x of rows){
-      if(WKM.g[x.target]) continue;
-      let o=null; try{ o=JSON.parse(x.text); }catch(e){}
-      WKM.g[x.target]={at:Date.now()};
-      if(o&&o.del) continue;
-      const text=String((o&&o.t)||'').replace(/\r\n?/g,'\n').trim(); if(!text) continue;
-      const one=v=>String(v||'').replace(/\s+/g,' ').trim(), title=one(o.title), src=one(o.src);
-      const p=pack(srCells([title,src?'출처: '+src:'',text].filter(Boolean).join('\n'))), at=+o.at||Date.parse(x.created_at)||Date.now();
-      const d={id:'d'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),created:at,sessions:[],title:title||(src?'출처: '+src:text.split('\n')[0]).slice(0,60),...p,updated:Date.now(),sr:String(x.target)};
-      DB.docs.unshift(d); setWk(d,srWork(o.work)); n++;
-      saveDB(); try{ syncPush(d.id,false); }catch(e){}
+    for(const v of rows){
+      if(WKM.g[v.x.target]) continue;
+      WKM.g[v.x.target]={at:Date.now()};
+      if(srMake(v.x.target,v.o,Date.parse(v.x.created_at))) n++;
     }
     wkSoon();
-    if(n){ try{ if($('#vDrawer').classList.contains('on')) drawer(); if(PHONE) phRender(); }catch(e){} toast('글감 '+n+'개가 서랍에 들어왔습니다',3600); }
     return n;
-  }catch(e){ return 0; }
-  finally{ srBusy=false; }
+  }catch(e){ return n; }
+  finally{ srBusy=false; srSaid(n); }
 }
 addEventListener('focus',()=>srPull());
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden) srPull(); });

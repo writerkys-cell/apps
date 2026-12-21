@@ -315,9 +315,13 @@ const picked = id => !!(S.pick[id] && S.pick[id].on);
 function markDari(e, on){
   const at = Date.now();
   S.pick[e.id] = { at, on:on ? 1 : 0 };
-  S.pq = S.pq.filter(x => x.target !== e.id);
+  S.pq = S.pq.filter(x => x.target !== e.id && x.target !== 'hr' + e.id);
   /* w = 그 기록을 적은 때(2026년 12월 5일) — 다리가 카드의 출처를 「하루 · 날짜」로 적는다 */
-  S.pq.push({ target:e.id, text:JSON.stringify({ at, on:on ? 1 : 0, ...(on ? { t:e.t, w:+e.at || at } : {}) }) });
+  /* 2026년 12월 21일 밤(작가가 정함): 글감은 다리가 아니라 타자기의 서랍으로 간다 — 방점의 쪽지 표 bangjeom_act에 kind 'seorap' 한 줄(text {at, t, title?, work?, src}). 타자기가 읽어 종이로 만든다.
+     보냄 표시(pick)는 전처럼 올리되 글(t)은 싣지 않는다 — 글이 없으면 다리가 들이지 않는다. 글은 seorap 줄로: target 'hr'+기록 열쇠(나날과 같다), 거두면 {del:1} */
+  const w = new Date(+e.at || at);
+  S.pq.push({ target:e.id, text:JSON.stringify({ at, on:on ? 1 : 0 }) });
+  S.pq.push({ kind:'seorap', target:'hr' + e.id, text:JSON.stringify(on ? { at:+e.at || at, t:e.t, src:'하루 · ' + (w.getMonth() + 1) + '월 ' + w.getDate() + '일' } : { at, del:1 }) });
   save(); flush();
 }
 let pulling = false;
@@ -379,7 +383,7 @@ async function flush(){
     while (S.pq.length){   // 다리로 보낸 표시
       const x = S.pq[0];
       const r = await fetch(`${c.url}/rest/v1/bangjeom_act`, { method:'POST', headers:hdr(c, { 'Content-Type':'application/json', Prefer:'return=minimal' }),
-        body: JSON.stringify({ list:c.list, kind:'pick', target:x.target, text:x.text, device:'haru-' + DEV }) });
+        body: JSON.stringify({ list:c.list, kind:x.kind || 'pick', target:x.target, text:x.text, device:'haru-' + DEV }) });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const i = S.pq.indexOf(x); if (i >= 0) S.pq.splice(i, 1);
       save();
@@ -442,10 +446,10 @@ function startEdit(id){
   $('what').value = `${hm(e.at)} ${e.bj ? '!' : ''}${e.t}`; grow();
   $('editNote').hidden = false;
   const sent = picked(e.id);
-  $('editNote').innerHTML = `${hm(e.at)}의 기록을 고치는 중 ${e.bj ? '' : `<a id="eDari">${sent ? '다리로 보낸 것 거두기' : '다리로'}</a>`}<a id="eDel" class="del">지우기</a><a id="eStop">그만</a>`;
+  $('editNote').innerHTML = `${hm(e.at)}의 기록을 고치는 중 ${e.bj ? '' : `<a id="eDari">${sent ? '서랍으로 보낸 것 거두기' : '서랍으로'}</a>`}<a id="eDel" class="del">지우기</a><a id="eStop">그만</a>`;
   if ($('eDari')) $('eDari').onclick = () => {
-    if (!sent){ markDari(e, 1); toast(cfg() ? '다리로 보냈습니다' : '연결하면 다리로 보냅니다'); }
-    else { if (!confirm('다리로 보낸 것을 거둘까요?\n다리가 이미 들였으면 다리에서 지웁니다.')) return; markDari(e, 0); toast('다리로 보낸 것을 거뒀습니다'); }
+    if (!sent){ markDari(e, 1); toast(cfg() ? '타자기의 서랍으로 보냈습니다' : '연결하면 서랍으로 보냅니다'); }
+    else { if (!confirm('서랍으로 보낸 것을 거둘까요?\n타자기가 이미 받았으면 타자기의 서랍에서 지웁니다.')) return; markDari(e, 0); toast('서랍으로 보낸 것을 거뒀습니다'); }
     endEdit(); $('what').value = ''; grow(); render();
   };
   $('eDel').onclick = () => { if (confirm('이 기록을 지울까요?')){ e.del = true; e.v = Date.now(); queue(e.id); toast('지웠습니다'); endEdit(); $('what').value=''; grow(); render(); } };
@@ -464,7 +468,7 @@ function dayLines(k){
   const waiting = new Set(S.out);
   const L = mine.map(x => ({ at:x.at, mine:true, id:x.id,
     html:(x.tag && x.tag !== '기록' ? `<span class="k">${esc(x.tag)}</span> ` : '') + moneyHtml(x) +   // 종류가 있던 때의 줄과 방점 줄만 말머리가 붙는다
-         (x.bj ? ` <span class="src">→ ${x.bjSent ? '방점으로 보냄' : '방점으로 보낼 것'}</span>` : '') + (picked(x.id) ? ' <span class="to">→ 다리</span>' : '') + (x.dev && x.dev !== DEV ? ` <span class="src">· ${DEV_KO[x.dev] || x.dev}</span>` : '') + (waiting.has(x.id) ? '<span class="wait">못 보냄</span>' : '') }));
+         (x.bj ? ` <span class="src">→ ${x.bjSent ? '방점으로 보냄' : '방점으로 보낼 것'}</span>` : '') + (picked(x.id) ? ' <span class="to">→ 서랍</span>' : '') + (x.dev && x.dev !== DEV ? ` <span class="src">· ${DEV_KO[x.dev] || x.dev}</span>` : '') + (waiting.has(x.id) ? '<span class="wait">못 보냄</span>' : '') }));
   for (const m of mac){
     if (m.kind === 'memo') L.push({ at:m.at, mac:true, html:`<span class="src">맥</span> [${esc(m.tag)}] ${esc(m.t)}${m.task ? ` <span class="src">· ${esc(m.task)} 하던 중</span>` : ''}` });
     else L.push({ at:m.at, mac:true, html:`<span class="src">맥</span> 자리 비움${m.back ? ` ${hm(m.at)}–${hm(m.back)} · ${Math.round((m.back - m.at)/60000)}분` : ''}${m.t ? ` <span class="src">· ${esc(m.t)}</span>` : ''}` });
