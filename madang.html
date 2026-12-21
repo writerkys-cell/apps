@@ -740,7 +740,7 @@ button:focus-visible,.keybtn:focus-visible{outline:3px solid #2a4a86;outline-off
   <div class="acts"><button type="button" data-pg="close">그만두기</button><button type="button" class="go" data-pg="send">페이지에 적기</button></div>
 </dialog>
 <dialog class="pgd dnd" id="dnd" aria-labelledby="dndT">
-  <h2 id="dndT">다리에 넣기</h2>
+  <h2 id="dndT">서랍에 넣기</h2>
   <input id="dnTi" class="ti" type="text" autocomplete="off" placeholder="제목 (비우면 첫 문장)" aria-label="제목">
   <div class="tags" id="dnTags" role="group" aria-label="작품 꼬리표"></div>
   <textarea id="dnTx" placeholder="자세한 내용 — 비워도 됩니다"></textarea>
@@ -932,7 +932,7 @@ const AM_HOW = {
     '필요하면 하루에 여러 번 합니다. 「끝」 뒤의 「한번 더」.'] },
   '모닝페이지 리뷰': { w:'밤, 맥북, 안 해도 되는 칸', li:[
     '「시작」을 누르면 음악이 나오고 모닝 앱의 지난 페이지가 열립니다.',
-    '지난 날의 모닝페이지를 읽고 주석을 답니다. 글감이 되겠으면 주석의 「다리로」를 누릅니다.',
+    '지난 날의 모닝페이지를 읽고 주석을 답니다. 글감이 되겠으면 주석의 「서랍으로」를 누릅니다.',
     '마치면 체크합니다.'] },
   '자기 전 읽기': { w:'밤, 아이폰, 최소 30분', phone:1, li:[
     '「시작」을 누르면 30분 알람이 생깁니다. 폰 서가의 「30분 읽기」를 눌러도 같습니다.',
@@ -1545,28 +1545,22 @@ const dRow = (d, u) => ({ id: String(d.id), title: dTitle(d), work: d.work && d.
   wait: !!(d.sentAt && !d.deleted && d.scv && d.scv.t && !d.scv.done && Date.now() - d.sentAt < 30 * 86400000) });   // wait = 스크리브너에 붙일 글감(다리의 scvWaiting + KEEP_SENT 30일, 글감 창의 SQL과 같은 뜻)
 const ddMerge = (a, b) => { const d = Object.assign({}, a || {}); Object.entries(b || {}).forEach(([id, x]) => { if (x && (!d[id] || (+x.at || 0) > (+d[id].at || 0))) d[id] = x; });
   const old = Date.now() - 14 * 86400000; Object.keys(d).forEach(id => { if (!(+d[id].at > old)) delete d[id]; }); return d; };
+/* 2026년 12월 21일 밤(작가가 정함): 글감은 다리가 아니라 타자기의 서랍에 있다 — 「글감」 탭 · 소설 칸 · 머리의 수가 서랍을 읽는다.
+   타자기가 꼬리표 표(madang 'tw-work')에 적어 두는 목록 data.s = {at, items:[{i, t, w, wn, n, u}]}(제목 · 작품 · 글자 수 · 고친 때, 본문은 없다)를 공개 열쇠로 읽는다. 로그인이 없어도 된다.
+   DARI.list의 한 줄 = {id, title, work(작품 이름), code(스크리브너 프로젝트 이름), n, at}. 이름(DARI · dari:)은 전 그대로 둔다 */
 async function dariPull(force){
-  if (dpBusy || !(K.mr && K.mr.url && K.mr.key) || !dnSess() || (!force && Date.now() - DARI.at < 60000)) return;
+  if (dpBusy || !(K.mr && K.mr.url && K.mr.key) || (!force && Date.now() - DARI.at < 60000)) return;
   dpBusy = true;
   try{
-    const tok = await dnToken(); if (!tok) return;
-    const map = {};
-    const r = await fetch(K.mr.url + '/rest/v1/jeongri?select=id,data,updated_at&id=like.dari-*&order=updated_at.desc&limit=1000', { headers:{ apikey: K.mr.key, Authorization:'Bearer ' + tok }, cache:'no-store' });
-    if (!r.ok){ dpErr = '다리를 받지 못했습니다 (HTTP ' + r.status + ')'; return; }
-    ((await r.json()) || []).forEach(x => { const d = x.data || {}, id = String(x.id).slice(5), u = dU(x.updated_at);
-      map[id] = d.deleted ? { id, u, live: false } : d.id ? dRow(d, u) : null; });
-    const L = lsJson('dari-v1');   // 같은 브라우저의 다리 — 고친 때가 늦은 쪽
-    if (L && Array.isArray(L.items)){
-      L.items.forEach(m => { if (!m || !m.id) return; const u = +m.u || 0, id = String(m.id); if (!map[id] || u > (map[id].u || 0)) map[id] = dRow(m, u); });
-      Object.keys(L.gone || {}).forEach(id => { const g = L.gone[id], at = +(g && g.at) || 0; if (map[id] && at >= (map[id].u || 0)) map[id].live = map[id].wait = false; });
-    }
-    const inb = lsJson('dari.in');   // 다리가 아직 들이지 않은 것
-    (Array.isArray(inb) ? inb : []).forEach(x => { if (!x || !x.id || map[x.id] || !String(x.text || '').trim()) return;
-      map[x.id] = dRow({ id: x.id, seed: x.text, work: x.work, at: x.created_at }, +x.created_at || 0); });
-    DARI.list = Object.values(map).filter(x => x && x.live).sort((a, z) => (z.at || 0) - (a.at || 0)).map(x => ({ id: x.id, title: x.title, work: x.work, at: x.at }));
-    DARI.wait = Object.values(map).filter(x => x && x.wait).map(x => ({ id: x.id, work: x.work }));
+    const h0 = { apikey: K.mr.key, Authorization:'Bearer ' + K.mr.key };
+    const r = await fetch(K.mr.url + '/rest/v1/madang?select=s:data->s&id=eq.tw-work', { headers: h0, cache:'no-store' });
+    if (!r.ok){ dpErr = '서랍을 받지 못했습니다 (HTTP ' + r.status + ')'; return; }
+    const rs = await r.json(), sr = (rs && rs[0] && rs[0].s) || {};
+    DARI.list = (Array.isArray(sr.items) ? sr.items : []).filter(x => x && x.i).sort((a, z) => (+z.u || 0) - (+a.u || 0))
+      .map(x => { const code = String(x.w || '').replace(/^scv:/, ''); return { id: String(x.i), title: String(x.t || '').trim() || '(제목 없는 종이)', work: code === 'writerKYS' ? '' : String(x.wn || code), code, n: +x.n || 0, at: +x.u || 0 }; });
+    DARI.wait = []; DARI.sat = +sr.at || 0;
     DARI.at = Date.now(); dpErr = '';
-    Object.keys(DARI.del).forEach(id => { if (!map[id] || !map[id].live || Date.now() - DARI.del[id] > 86400000) delete DARI.del[id]; });
+    DARI.del = {};
     /* 「오늘은 여기까지」 — 표 madang 'dari-dd'와 맞춘다 */
     const h = { apikey: K.mr.key, Authorization:'Bearer ' + K.mr.key };
     const q = await fetch(K.mr.url + '/rest/v1/madang?select=data&id=eq.' + DD_ROW, { headers: h, cache:'no-store' });
@@ -1580,38 +1574,16 @@ async function dariPull(force){
       }
       DARI.dd = m;
     }
-  }catch(e){ dpErr = '다리를 받지 못했습니다 · ' + (e.message || '연결'); }
-  finally{ dpBusy = false; dariSave(); drawSai(); drawNov(); }
+  }catch(e){ dpErr = '서랍을 받지 못했습니다 · ' + (e.message || '연결'); }
+  finally{ dpBusy = false; dariSave(); drawSai(); drawNov(); drawFlow(); }
 }
 function dariRows(){
   const today = keyOf(new Date()), P = saiPicks();
   const ddOn = (id, dmdd) => { const x = DARI.dd[id]; return x ? x.day === today : dmdd === today; };
-  let rows;
-  if (dnSess() && DARI.list){
-    rows = DARI.list.filter(x => !DARI.del[x.id]).map(x => ({ t: { id: 'dari:' + x.id, text: x.title, pjTitle: jakName(x.work), at: x.at }, on: ddOn(x.id, P.dm && P.dm['dari:' + x.id] && P.dm['dari:' + x.id].dd), app: '', dari: true }));
-  } else {   // 로그인이 없다 — 「오늘」에서 고른 다리 글감(예전 법)
-    const D = lsJson('dari-v1'), sentL = new Set((D && Array.isArray(D.items) ? D.items : []).filter(m => m && m.sentAt).map(m => 'dari:' + m.id));
-    rows = Object.keys(P.hl).filter(id => /^dari:/.test(id) && P.dm && P.dm[id] && !sentL.has(id) && !DARI.del[id.slice(5)]).sort((a, z) => P.hl[z] - P.hl[a])
-      .map(id => ({ t: { id, text: P.dm[id].t || '(글감)', pjTitle: P.dm[id].w && P.dm[id].w !== '작품 없음' ? jakName(P.dm[id].w) : '', at: 0 }, on: ddOn(id.slice(5), P.dm[id].dd), app: '', dari: true }));
-  }
+  const rows = (DARI.list || []).map(x => ({ t: { id: 'dari:' + x.id, text: x.title, pjTitle: x.work ? jakName(x.work) : '', at: x.at, n: x.n }, on: ddOn(x.id, P.dm && P.dm['dari:' + x.id] && P.dm['dari:' + x.id].dd), app: '', dari: true }));
   return rows.sort((a, b) => a.on - b.on);   // 오늘은 여기까지 한 글감은 아래로(같은 값끼리는 차례를 지킨다)
 }
-async function dariDel(id, li){
-  const x = dnSess();
-  if (!x){ $('#saiMsg').textContent = '다리의 글감을 지우려면 「글감」 탭의 「떠오른 것」 칸에서 엔터를 쳐 로그인해야 합니다.'; return; }
-  DARI.del[id] = Date.now(); dariSave(); li.classList.add('gone');
-  try{
-    const tok = await dnToken(); if (!tok) throw new Error('로그인이 풀렸습니다');
-    const r = await fetch(K.mr.url + '/rest/v1/jeongri?on_conflict=user_id,id', { method:'POST', cache:'no-store',
-      headers:{ apikey: K.mr.key, Authorization:'Bearer ' + tok, 'Content-Type':'application/json', Prefer:'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify([{ id: 'dari-' + id, user_id: x.user, data: { deleted: true }, updated_at: Date.now() }]) });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    if (DARI.list) DARI.list = DARI.list.filter(m => m.id !== id);
-    const k = 'dari:' + id; if (saiPicks().hl[k]){ SAIS.off[k] = Date.now(); delete SAIS.on[k]; lsSet(SAI_KEY, SAIS); setTimeout(() => saiSync(true), 0); }   // 「오늘」에서 고른 것이었으면 푼다
-    dariSave(); $('#saiMsg').textContent = '다리에서도 지웠습니다.';
-  }catch(e){ delete DARI.del[id]; dariSave(); $('#saiMsg').textContent = '지우지 못했습니다 · ' + (e.message || '연결'); }
-  setTimeout(drawSai, 200);
-}
+async function dariDel(id, li){ $('#saiMsg').textContent = '서랍의 종이는 타자기에서 지웁니다.'; }   // 12/21 밤: 서랍의 종이는 밖에서 지우지 않는다(× 단추도 뺐다)
 /* 할일 · 글감 탭(2026년 12월 13일, 작가가 정함): 할일 = 방점의 일 · 걸음 · 급한 일 · 아침 말에서 가는 중인 것, 글감 = 고른 다리 글감.
    열 때는 늘 할일. 탭 옆의 수 = 체크하지 않은 것. 「고르기 →」는 「오늘」 앱(전의 「오늘」 제목이 하던 일) */
 let SAI_TAB = 'todo';
@@ -1631,9 +1603,9 @@ function drawSai(){
   ul.innerHTML = (R || []).map(({ t, on, app, pend, dari }) => {
     const hd = '';
     const tt = esc(String(t.text || '').trim()), pn = saiPjName(t), pjn = pn ? `<span class="pjn">${esc(pn)}</span>` : '';
-    if (dari){ const g = { href: 'dari.html#' + encodeURIComponent('글감') + '=' + encodeURIComponent(String(t.id).slice(5)), tip: '누르면 다리가 이 글감의 글쓰기 화면으로 열립니다' };   // 2026년 12월 17일(작가가 정함): 노트를 거치지 않는다
-      const meta = pn ? esc(pn) : '';   // 날짜는 2026년 12월 13일에 뺐다(작가가 정함 — 불필요하다). 작품 꼬리표만
-      return `<li class="dari${on ? ' on' : ''}" data-dari="${esc(String(t.id).slice(5))}"><input type="checkbox" class="ck"${on ? ' checked' : ''} aria-label="${tt} 오늘은 여기까지" title="오늘은 여기까지 — 내일 다시 올라옵니다. 글감을 끝내는 것은 맥의 다리에서"><a class="lk go" href="${esc(g.href)}" data-app="dari" title="${esc(g.tip)}"><span class="tt">${tt}</span>${meta ? `<span class="pjn">${meta}</span>` : ''}</a><button type="button" class="dx" data-del aria-label="${tt} 지우기" title="두 번 누르면 다리에서도 지웁니다">×</button></li>`; }   /* 「다리」 꼬리표는 띄우지 않는다(2026년 12월 13일, 작가가 정함 — 「글감」 탭에 있다) */
+    if (dari){ const g = { href: 'typewriter.html#' + encodeURIComponent('종이') + '=' + encodeURIComponent(String(t.id).slice(5)), tip: '누르면 타자기가 이 종이로 열립니다' };   // 2026년 12월 17일(작가가 정함): 노트를 거치지 않는다
+      const meta = [pn ? esc(pn) : '', t.n ? t.n.toLocaleString() + '자' : ''].filter(Boolean).join(' · ');   // 12/21 밤: 글자 수도. 날짜는 2026년 12월 13일에 뺐다(작가가 정함 — 불필요하다). 작품 꼬리표만
+      return `<li class="dari${on ? ' on' : ''}" data-dari="${esc(String(t.id).slice(5))}"><input type="checkbox" class="ck"${on ? ' checked' : ''} aria-label="${tt} 오늘은 여기까지" title="오늘은 여기까지 — 내일 다시 올라옵니다. 글감을 끝내는 것은 타자기의 「초고로」"><a class="lk go" href="${esc(g.href)}" data-app="typewriter" title="${esc(g.tip)}"><span class="tt">${tt}</span>${meta ? `<span class="pjn">${meta}</span>` : ''}</a></li>`; }   /* 「다리」 꼬리표는 띄우지 않는다(2026년 12월 13일, 작가가 정함 — 「글감」 탭에 있다) */
     if (pend) return `<li class="pend"><input type="checkbox" class="ck" disabled><span class="lk"><span class="tt">${tt}<i class="wh">방점에 가는 중</i></span>${pjn}</span></li>`;
     const g = on ? null : saiGo(t, app);
     const inner = `<span class="tt">${tt}${g ? `<i class="wh">${esc(g.lab)}</i>` : ''}</span>${pjn}`;
@@ -1641,7 +1613,7 @@ function drawSai(){
     return `<li data-id="${esc(String(t.id))}"${on ? ' class="on"' : ''}>${pgBtn(t)}<input type="checkbox" class="ck"${on ? ' checked' : ''} aria-label="${tt} 끝냄">${body}</li>`;
   }).join('');
   const left = R ? R.filter(x => !x.on).length : 0;
-  if (SAI_TAB === 'dari'){ $('#saiMsg').textContent = dpErr || (!dnSess() && K.mr && K.mr.url ? '위의 「떠오른 것」 칸에서 엔터를 치고 로그인하면 다리의 인박스가 모두 보입니다.' : '') || (left ? '' : R.length ? '오늘은 글감을 다 했습니다.' : '다리의 인박스가 비었습니다.'); if ($('#pgd') && $('#pgd').open) pgDraw(); return; }
+  if (SAI_TAB === 'dari'){ $('#saiMsg').textContent = dpErr || (left ? '' : R.length ? '오늘은 글감을 다 했습니다.' : DARI.list ? '타자기의 서랍이 비었습니다.' : ''); if ($('#pgd') && $('#pgd').open) pgDraw(); return; }
   $('#saiMsg').textContent = !R ? (K.mr && K.mr.url ? (bjTried ? '방점 목록을 받지 못했습니다.' : '') : '열쇠 꾸러미에 미래 열쇠를 넣으면 보입니다.')
     : AMS.out.length ? '방점에 보내지 못한 것이 ' + AMS.out.length + '개 있습니다.'
     : left ? '' : R.length ? '고른 일을 다 했습니다.' : '「고르기 →」에서 동그라미로 고르면 여기에 나옵니다.';
@@ -2294,9 +2266,7 @@ setInterval(() => { if (document.visibilityState === 'visible') dnFlush(); }, 60
    같은 주소의 저장소를 읽기만 한다. 방점의 gamCount와 같은 셈: dari-v1의 넘기지 않은 글감(sentAt 없음) + 받은편지함 dari.in의 아직 들이지 않은 것.
    이 기기의 저장소만 센다 — 다른 기기에서 보낸 것(하루 · 글감통 · 모닝 · 타자기)은 이 기기에서 다리를 열어 들인 뒤에 수에 든다 */
 function drawFlow(){
-  const D = lsJson('dari-v1'), din = lsJson('dari.in');
-  const di = (D && Array.isArray(D.items) ? D.items : []).filter(Boolean), dh = new Set(di.map(m => m.id));
-  const nd = di.filter(m => !m.sentAt).length + (Array.isArray(din) ? din : []).filter(x => x && !dh.has(x.id)).length;   // 12/21 밤: 「떠오른 것」은 타자기의 서랍으로 간다 — 다리의 수에 넣지 않는다
+  const nd = (DARI.list || []).length;   // 12/21 밤: 다리가 아니라 타자기 서랍의 종이 수
   const b = $('#nDari'); if (b){ b.textContent = nd; b.parentNode.classList.toggle('zero', !nd); }
 }
 /* ── 소설(2026년 12월 17일, 작가가 정함) ── 티켓 · 대출증 · 노트 · 글감통 칸을 빼고 그 자리에.
@@ -2383,7 +2353,7 @@ const dashOpen = w => { try{ window.open(DASH(w), 'jangpyeon-' + w.code); }catch
 function novHref(w){
   if (!IOS) return { href: w.url, app: '', lab: '원고 열기', tip: '스크리브너의 원고 폴더가 열립니다' };
   const ph = /iPhone|iPod/.test(navigator.userAgent), q = novHash(w);
-  return ph ? { href: 'snap.html' + q, app: 'snap', lab: 'snap 열기', tip: '이 작품의 꼬리표를 고른 채 snap이 열립니다' } : { href: 'dari.html' + q, app: 'dari', lab: '다리 열기', tip: '이 작품의 글감을 맨 위에 올린 채 다리가 열립니다' };
+  return ph ? { href: 'snap.html' + q, app: 'snap', lab: 'snap 열기', tip: '이 작품의 꼬리표를 고른 채 snap이 열립니다' } : { href: 'typewriter.html#' + encodeURIComponent('작품') + '=' + encodeURIComponent(w.code + '|' + w.name), app: 'typewriter', lab: '타자기 열기', tip: '타자기가 이 작품으로 열립니다 — 서랍의 글감을 늘립니다' };   // 12/21 밤: 아이패드는 다리가 아니라 타자기
 }
 function drawNov(){
   document.querySelectorAll('#novT [data-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === NOV.tab)));
@@ -2407,11 +2377,11 @@ function drawNov(){
       cells.push(['하루에 쓸 양', rest <= 0 ? '목표를 채웠습니다' : n ? `${nfmt(Math.ceil(per / 10) * 10)}자<small>쓰는 날 ${n}일</small>` : '쓰는 날이 없습니다']);
     }
   } else cells.push(['마감', '없음']);
-  const k = jakKey(w.code), dq = 'dari.html#' + encodeURIComponent('작품') + '=' + encodeURIComponent(w.code);
-  if (dnSess() && DARI.list){
-    const a = DARI.list.filter(x => !DARI.del[x.id] && x.work && jakKey(x.work) === k).length, b = DARI.wait.filter(x => x.work && jakKey(x.work) === k).length;
-    cells.push(['글감', `<a href="${esc(dq)}" data-app="dari" title="누르면 이 작품의 글감을 맨 위에 올린 채 다리가 열립니다">키울 것 ${a}</a><small>붙일 것 ${b}</small>`]);
-  } else cells.push(['글감', `<a href="${esc(dq)}" data-app="dari">다리 열기</a>`]);
+  const k = jakKey(w.code), tq = 'typewriter.html#' + encodeURIComponent('작품') + '=' + encodeURIComponent(w.code + '|' + w.name);
+  if (DARI.list){   // 12/21 밤: 타자기 서랍의 이 작품 글감
+    const mine = DARI.list.filter(x => jakKey(x.code) === k || (x.work && jakKey(x.work) === k));
+    cells.push(['글감', `<a href="${esc(tq)}" data-app="typewriter" title="누르면 타자기가 이 작품으로 열립니다 — 서랍의 글감을 늘려 「초고로」">서랍에 ${mine.length}</a><small>${nfmt(mine.reduce((n, x) => n + x.n, 0))}자</small>`]);
+  } else cells.push(['글감', `<a href="${esc(tq)}" data-app="typewriter">타자기 열기</a>`]);
   const lt = ledTime(w); if (lt) cells.push(['든 시간', `${durKo(lt.all)}<small>이번 주 ${durKo(lt.wk)}</small>`]);
   bd.innerHTML = `<div class="bk"><span class="ti">${esc(w.name)}</span><a class="go" href="${esc(g.href)}"${g.app ? ` data-app="${g.app}"` : ''} title="${esc(g.tip)}">${g.lab}</a>${IOS ? '' : `<a class="go" href="${esc(DASH(w))}" target="${esc('jangpyeon-' + w.code)}" title="이 작품의 장편 대시보드가 크롬에서 열립니다(이 맥의 글감통 서버)">대시보드</a>`}</div>`
     + (goal ? `<div class="bar" aria-hidden="true"><i style="width:${Math.min(100, ch / goal * 100).toFixed(1)}%"></i></div>` : '')

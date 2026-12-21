@@ -1723,6 +1723,15 @@ function wkMigrate(){
   saveDB(); wkSoon(); wkRedraw();
 }
 function wkRedraw(){ GN.id=null; try{ showTitle(); gauge(); }catch(e){} if($('#vDrawer').classList.contains('on')) drawer(); if(PHONE) phRender(); }
+/* 서랍의 목록(12/21 밤 (5), 작가가 정함) — 다른 앱(대시보드 · 마당 · 글감 창 · 물음)이 서랍에 무엇이 있는지 보게, 종이마다 넷만 꼬리표 표에 함께 적는다:
+   제목 · 작품 꼬리표 · 글자 수 · 고친 때. 본문은 적지 않는다. data.s = {at, items:[{i, t, w, wn, n, u}]}.
+   통째로 한 덩어리라 늦게 적은 쪽이 이긴다. 이 기기의 서랍이 지난번 적은 것과 달라졌을 때만 적는다(기기끼리 번갈아 덮어쓰지 않게) */
+const SR_PUB='타자기.sr.pub';
+function srList(){
+  return DB.docs.map(d=>{ let w=null,n=0; try{ w=wkFor(d)||WK_DEF(); }catch(e){} try{ n=liveChars(unpack(d)); }catch(e){}
+    return {i:d.id,t:String(d.title||'').replace(/\s+/g,' ').trim().slice(0,60),w:w&&w.id?String(w.id):'',wn:w&&w.id?wkTitle(w):'',n,u:+d.updated||+d.created||0}; })
+    .sort((a,b)=>b.u-a.u);
+}
 async function wkSync(force){
   if(wkBusy||(!force&&Date.now()-wkAt<30000)) return;
   let c=null; try{ c=frConf(); }catch(e){} if(!c){ wkAdopt(); return; }   /* 맞추기를 쓰지 않으면 이 기기의 종이만 본다 */
@@ -1737,11 +1746,14 @@ async function wkSync(force){
         if(e&&!(prune&&(e.at||0)<old&&!DB.docs.some(d=>d.id===id))) out[id]=e; }); return out; };
     const next={m:merge(WKM.m,rd.m,true), w:merge(WKM.w,rd.w,false), o:merge(WKM.o,rd.o,true), b:merge(WKM.b,rd.b,true), g:merge(WKM.g,rd.g,true)};   /* g = 서랍으로 받은 쪽지(12/21) {쪽지 target: {at}} — 어느 기기가 받았으면 다른 기기는 종이를 또 만들지 않는다 */   /* b = 종이의 뒷면(12/18) {종이id: {t, at}} */
     const same=(x,y)=>JSON.stringify(x)===JSON.stringify(y);
+    let sMine=null, sHash=''; try{ sMine=srList(); sHash=JSON.stringify(sMine); }catch(e){}
+    const sPub=sMine&&(!rd.s||localStorage.getItem(SR_PUB)!==sHash);
+    if(sPub) next.s={at:Date.now(),items:sMine}; else if(rd.s) next.s=rd.s;
     const before=JSON.stringify([WKM.m,WKM.w,WKM.o,WKM.b]);
-    if(!same(next.m,rd.m||{})||!same(next.w,rd.w||{})||!same(next.o,rd.o||{})||!same(next.b,rd.b||{})||!same(next.g,rd.g||{})||rd.v!==2){
+    if(!same(next.m,rd.m||{})||!same(next.w,rd.w||{})||!same(next.o,rd.o||{})||!same(next.b,rd.b||{})||!same(next.g,rd.g||{})||sPub||rd.v!==2){
       const p=await fetch(c.url+'/rest/v1/madang',{method:'POST',headers:{...h,'Content-Type':'application/json',Prefer:'resolution=merge-duplicates,return=minimal'},
         body:JSON.stringify({id:WK_ROW,data:{v:2,...next},device:'typewriter',updated_at:new Date().toISOString()})});
-      WKM.dirty=!p.ok;
+      WKM.dirty=!p.ok; if(p.ok&&sPub) try{ localStorage.setItem(SR_PUB,sHash); }catch(e){}
     }else WKM.dirty=false;
     WKM.m=next.m; WKM.w=next.w; WKM.o=next.o; WKM.b=next.b; WKM.g=next.g; wkSave();
     if(JSON.stringify([WKM.m,WKM.w,WKM.o,WKM.b])!==before){ wkRedraw(); }
@@ -1752,6 +1764,7 @@ async function wkSync(force){
 addEventListener('focus',()=>wkSync());
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden) wkSync(); });
 setTimeout(()=>wkSync(true),0);
+setInterval(()=>{ if(!document.hidden) wkSync(); },120000);   /* 서랍의 목록이 늦지 않게(12/21 밤 (5)) */
 
 /* 묶기: 방점의 작품마다 한 묶음(종이가 없어도 보인다 — 그 자리의 + 로 새 종이를 끼운다). 그 안은 부분의 차례대로.
    방점에서 끝났거나 사라진 작품의 종이는 꼬리표 이름의 묶음으로(+ 없음), 꼬리표 없는 종이는 「그 밖」(맨 아래) */
@@ -2980,6 +2993,11 @@ function workFromHash(h){
 }
 function freeFromHash(){
   const h=location.hash.replace(/^#/,''); if(!h) return false;
+  /* #종이=<id> — 대시보드 · 마당 · 글감 창의 서랍 목록에서 그 종이로(12/21 밤 (5)). 아직 이 기기에 없으면 맞춘 뒤 한 번 더 */
+  { let pid=''; try{ pid=new URLSearchParams(h).get('종이')||''; }catch(e){} if(pid){ try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){}
+      const go=()=>{ if(DB.docs.some(d=>d.id===pid)){ openDoc(pid); return true; } return false; };
+      if(!go()) setTimeout(()=>{ if(!go()) setTimeout(go,4000); },1500);
+      return true; } }
   if(workFromHash(h)) return true;
   let p; try{ p=new URLSearchParams(h); }catch(e){ return false; }
   if(!p.has('프리')&&!p.has('free')) return false;
