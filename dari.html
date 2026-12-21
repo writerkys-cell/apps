@@ -155,6 +155,7 @@ main{flex:1;min-height:0}
 #tpCur .arr:hover:enabled{color:var(--inju)}
 #tpCur .arr:disabled{opacity:.3;cursor:default}
 #tpStop{margin-left:auto}
+#tpStop.del{color:#9a3b2e;border-color:#9a3b2e}   /* 12/21 밤: 스크리브너에서 고른 글 — 복사한 뒤의 「삭제」 */
 .tfoot .go{flex:none;background:none;border:1px solid var(--seon);padding:.4rem 1.1rem;border-radius:2px;font-size:.85rem;color:var(--meok-2);white-space:nowrap}
 .tfoot .go:enabled:hover{border-color:var(--inju);color:var(--inju)}
 .tfoot .go:disabled{opacity:.35;cursor:default}
@@ -906,6 +907,12 @@ function tpRenderCount(){
   if(!m){ tpEl.cur.innerHTML = ""; tpEl.send.disabled = tpEl.stop.disabled = true; tpEl.send.textContent = "보내기"; return; }
   var t = tpOutgoing(), n = len(t);
   tpEl.stop.disabled = !jrPick(m);
+  tpEl.stop.classList.toggle("del", false);
+  if(m.origin === "scrivener"){   /* 12/21 밤: 스크리브너에서 고른 글은 임시 — 「초고로」 대신 「복사」 → 「삭제」 */
+    var sp = scPick(m), dn = !!(sp && scCp && scCp.id === m.id && scCp.t === sp);
+    tpEl.stop.disabled = !sp; tpEl.stop.textContent = dn ? "삭제" : "복사"; tpEl.stop.classList.toggle("del", dn);
+    tpEl.stop.title = dn ? "복사했습니다 — 스크리브너의 고른 자리에 붙인 뒤, 이 단추로 이 글감을 인박스에서 지웁니다(묻지 않습니다)" : "새로 친 글을 서식 없는 글로 클립보드에 복사합니다 — 스크리브너의 고른 자리에 붙입니다";
+  } else
   if(!mbBusy){ var toW = hasWork(m), toS = jari() === "scriv"; tpEl.stop.textContent = toS ? "초고로" : toW ? "인박스로" : "글감통으로";   /* 12월 17일 — 쓰는 자리가 스크리브너면 꼬리표 없는 글감도 스크리브너(writerKYS 프로젝트)로 */
     tpEl.stop.title = toS ? ("키운 글을 " + (toW ? "'" + (m.work.name || "작품") + "'" : "writerKYS") + "의 스크리브너 「초고」 폴더로 보냅니다(맥) — 처음 글감과 출처 · 조사는 본문 아래에 한 줄 띄워") : toW ? "이 글감은 타이핑의 '" + (m.work.name || "작품") + "'에서 왔습니다 — 키운 글과 「출처」 칸의 제목 · 출처 · 조사를 그 작품의 인박스로 보냅니다(글감통의 카드로는 남지 않습니다). 400자는 넘어야 합니다. 아이폰에서는 표시만 해 두고 맥이나 아이패드의 다리가 넘깁니다" : STOP_TIP_OLD; }
   if(m.fix){
@@ -1334,7 +1341,26 @@ function outDone(m, t, noScv){
    쓰는 자리가 타이핑이면(geul.jari) 전처럼 단추가 보인다. body.pen이 단추를 감추고 원칙을 보인다 */
 function penOnly(){ return !mqHere() && jari() === "scriv"; }
 function penLook(){ document.body.classList.toggle("pen", penOnly()); }
+/* ---- 스크리브너에서 고른 글(2026년 12월 21일 밤, 작가가 정함) — 다리는 잠깐 빌려 쓰는 작업대 ----
+   원고의 대목을 왼쪽에 두고 오른쪽에 새로 친 뒤 「복사」(플레인텍스트) → 작가가 스크리브너의 고른 자리에 붙임 → 「삭제」로 인박스에서 지운다.
+   「초고」 폴더로 가지 않는다. 복사한 뒤 글을 고치면 단추는 다시 「복사」(scCp.t와 지금 글을 견준다 — 이 창의 기억에만). 삭제는 묻지 않는다(인박스의 「지우기」와 같은 지운 표시) */
+var scCp = null;
+function scPick(m){ var p = jrPick(m); if(!p) return ""; var t = normal(p.t).trim(); return p.from === "l" && t === normal(m.seed || "").trim() ? "" : t; }   /* 손대지 않은 원문은 복사할 것이 아니다 */
+function scGo(m){
+  var t = scPick(m); if(!t) return;
+  if(scCp && scCp.id === m.id && scCp.t === t){
+    scCp = null; tpStash();
+    S.items = S.items.filter(function(x){ return x !== m; }); if(S.cur === m.id) S.cur = null;
+    S.gone[m.id] = { at:Date.now(), d:1 }; delete SNAP[m.id];
+    save(); flushSoon(); renderHead(); showView("list"); toast("지웠습니다", 2000); return;
+  }
+  scvCopy(t).then(function(ok){
+    if(!ok){ toast("복사하지 못했습니다 — 글을 골라 손으로 복사해 주세요", 3600); return; }
+    scCp = { id:m.id, t:t }; tpRenderCount(); toast("복사했습니다 — 스크리브너의 고른 자리에 붙이세요", 2600);
+  });
+}
 function tpToGeulgam(){
+  var m0 = cur(); if(m0 && m0.origin === "scrivener"){ scGo(m0); return; }
   if(penOnly()) return;
   var m = cur(); if(!m || mbBusy) return;
   var p = jrPick(m);
