@@ -461,7 +461,7 @@ body.phone #phEd.on{display:block;position:fixed;left:0;right:0;bottom:0;z-index
 </div>
 
 <div id="gauge"></div>
-<textarea id="ime" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+<textarea id="ime" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
 
 <!-- 아이폰(2026-12-17): 읽고 문단을 눌러 고친다 -->
 <div id="ph"><div id="phHead"><span class="mk">김연수 타자기</span><button type="button" class="pb" id="phSync">동기화</button><button type="button" class="pb" id="phSet">설정</button></div><div id="phBody"></div></div>
@@ -636,6 +636,11 @@ let composing=false;   /* 한글 조합 중 — iOS는 isComposing을 못 믿는
    그 첫 낱자(조합기의 chain이 가리키는 칸)를 기억해 두었다가, 바로 뒤에 조합이 낱자 하나로 끝나면 feed로 합친다(ㄱ + ㅗ → 고, 이어서 ㄹ → 골).
    JOIN: 이번 조합이 합쳐질 칸. JOINED: 방금 합친 칸 — 바로 다음 조합 한 번만 받침을 받는다 */
 let JOIN=null, JOINED=null;
+/* 입력 칸의 글(2026-12-22, 빠른 입력): 전에는 글자 하나를 받을 때마다 입력 칸(#ime)을 비웠다. 아이패드의 자판은 칸이 비워진 것을 한 박자 늦게 알아서,
+   빨리 치면 "앞의 ㅎ을 지우고 하를 넣는다"고 보내는데 칸은 이미 비어 있어 「ㅎ하」처럼 낱자가 남았다. 이제 치는 동안에는 칸을 건드리지 않는다.
+   칸의 글(IB.v)과 새 글을 견주어 — 뒤가 바뀌었으면 그만큼의 칸을 걷고 새 글을 넣는다(ibTake). 조합은 자판이 한다.
+   칸은 치는 것 말고 다른 일로 자리 · 글이 바뀌었을 때(render 끝), 그리고 한글이 아닌 글자 뒤에서 2초 쉬었을 때만 비운다(imeReset). */
+const IB={v:'',end:0,len:0,busy:false,sync:false,pend:null,idle:null};
 var GAM={id:null,sig:'',h:0,fold:false,open:false};   /* 글감 칸(12/22) — 아래 「글감 칸」 절 */
 
 /* ── 저장소 ───────────────────────────────────────── */
@@ -755,6 +760,7 @@ function render(hold){
   showTitle();
   gauge();
   place(hold);
+  if(!IB.busy&&!composing&&(S.cur!==IB.end||S.cells.length!==IB.len)) imeReset();   /* 치는 것 말고 다른 일로 자리 · 글이 바뀌었다 — 입력 칸을 비운다 */
 }
 function place(hold){
   const c=$('#caret'); if(!c) return;
@@ -800,7 +806,7 @@ function gauge(){
   let h='<b>'+m.toFixed(1)+'매</b>';
   const rs=hlRuns(S.cells), runs=rs.length;
   if(runs) h+='<br><span class="mark">고칠 곳 '+runs+'</span>';
-  const gw=wkOf(S.id); if(gw){ const tot=wkSum(gw); h+='<br><span class="mark" title="이 작품의 부분을 모두 더한 매수">'+esc(wkTitle(gw))+(tot!=null?' · 합 '+tot.toFixed(1)+'매':'')+'</span>'; }
+  /* 12/22: 「작품 · 합 ○매」 줄을 뺐다(작가가 정함) — 글자마다 작품의 종이를 모두 다시 세고 있었다 */
   $('#gauge').innerHTML=h;
   try{ gamShow(); }catch(e){}
   try{ jrShow(); kkWatch(); }catch(e){}   /* 12/21: 종이 아래의 정리 · 1000자 알림 */
@@ -1041,7 +1047,7 @@ const TOUCH=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navi
 const SP2={c:null,t:0};   /* 방금 친 빈칸 — 두 번 눌렀는지 본다 */
 function insertText(str,fromIME){
   if(!str) return;
-  if(!canType()){ if(!composing) ime.value=''; S.comp=''; render(false); refuse(); return; }
+  if(!canType()){ if(!composing) imeReset(); S.comp=''; render(false); refuse(); return; }
   str=curl(str.normalize('NFC'));
   beginSession();
   /* 원고 끝에서는 늘 검정. 문장 속을 고칠 때만 푸른색이다 */
@@ -1350,25 +1356,70 @@ ime.addEventListener('compositionupdate',e=>{
 });
 ime.addEventListener('compositionend',e=>{
   composing=false;
-  S.comp=''; const d=(e.data||'').normalize('NFC'); ime.value='';
+  S.comp=''; const d=(e.data||'').normalize('NFC');
   const j=JOIN; JOIN=null;
-  if(d&&j!==null&&j===S.cur-1&&d.length===1&&isJamo(d)&&canType()){   /* 첫 낱자 뒤에 낱자 하나가 확정되어 왔다 — 합친다 */
-    const q=S.cells[j], r=q?feed(q.c,d):null;
-    if(r){
-      q.c=r[0];
-      if(r[1]){ S.cells.splice(S.cur,0,{c:r[1],k:false,i:q.i,d:false,h:false,m:q.m}); S.cur++; }
-      JOINED=S.cur-1; S.lastTyped=S.cur-1; S.anchor=null; S.dirty=true;
-      beginSession(); wrapSound=true; render(true); autosave(); markTyping();
-      return;
+  IB.busy=true;
+  try{
+    if(d&&j!==null&&j===S.cur-1&&d.length===1&&isJamo(d)&&canType()){   /* 첫 낱자 뒤에 낱자 하나가 확정되어 왔다 — 합친다 */
+      const q=S.cells[j], r=q?feed(q.c,d):null;
+      if(r){
+        q.c=r[0];
+        if(r[1]){ S.cells.splice(S.cur,0,{c:r[1],k:false,i:q.i,d:false,h:false,m:q.m}); S.cur++; }
+        JOINED=S.cur-1; S.lastTyped=S.cur-1; S.anchor=null; S.dirty=true;
+        beginSession(); wrapSound=true; render(true); autosave(); markTyping();
+        return;
+      }
     }
+    if(d) insertText(d,true); else render(true);
+  }finally{
+    IB.busy=false; IB.v=ime.value; imeMark(); ibIdle();
+    IB.sync=true; setTimeout(()=>{ IB.sync=false; },0);   /* 사파리는 조합이 끝난 바로 뒤에 input을 한 번 더 보낸다 — 그 글은 이미 넣었다 */
   }
-  if(d) insertText(d,true); else render(true);
 });
+function imeMark(){ IB.end=S.cur; IB.len=S.cells.length; }
+function imeReset(){ if(ime.value) ime.value=''; IB.v=''; clearTimeout(IB.pend); IB.pend=null; imeMark(); }
+function isHangul(ch){ if(!ch) return false; const u=ch.codePointAt(0); return (u>=0xAC00&&u<=0xD7A3)||isJamo(ch); }
+function ibNorm(s){ return Array.from(s.normalize('NFC')).map(c=>toCompat(c).replace(/[\u201C\u201D]/,'"').replace(/[\u2018\u2019]/,"'")); }
+function ibIdle(){
+  clearTimeout(IB.idle);
+  IB.idle=setTimeout(()=>{ if(composing||!IB.v) return; const p=S.cells[S.cur-1]; if(!p||!isHangul(p.c)) imeReset(); },2000);
+}
+function ibTake(){
+  const v=ime.value, b=IB.v;
+  if(v===b) return;
+  let k=0; const m=Math.min(v.length,b.length);
+  while(k<m&&v.charCodeAt(k)===b.charCodeAt(k)) k++;
+  if(k>0&&k<b.length&&(b.charCodeAt(k-1)&0xFC00)===0xD800) k--;
+  const gone=b.slice(k), add=v.slice(k);
+  if(gone&&!add){
+    /* 칸의 글이 줄기만 했다 — 자판이 앞 글자를 바꾸려고 먼저 지운 것이면 곧 새 글이 온다. 오지 않으면 지우개를 누른 것 */
+    if(IB.pend===null) IB.pend=setTimeout(()=>{
+      IB.pend=null;
+      const v2=ime.value, b2=IB.v;
+      if(v2.length<b2.length&&b2.startsWith(v2)){ const n=Array.from(b2.slice(v2.length)).length; let done=0; for(let q=0;q<n;q++){ if(!backOne()) break; done++; } if(done) backTick(); }
+      imeReset();
+    },40);
+    return;
+  }
+  clearTimeout(IB.pend); IB.pend=null;
+  if(!canType()){ imeReset(); S.comp=''; render(false); refuse(); return; }
+  IB.busy=true;
+  try{
+    if(gone){
+      const g=ibNorm(gone), n=g.length;
+      let ok=S.cur===IB.end&&n<=S.cur;
+      for(let q=0;ok&&q<n;q++){ const c=S.cells[S.cur-n+q]; ok=!!c&&!c.k&&!c.d&&ibNorm(c.c).join('')===g[q]; }
+      if(ok){ S.cells.splice(S.cur-n,n); S.cur-=n; if(S.floor>S.cur) S.floor=S.cur; S.lastTyped=null; }
+      S.chain=null;
+    }else if(b){ S.chain=null; }   /* 칸에 글이 있는데 덧붙여 왔다 — 자판이 일부러 따로 보낸 낱자다. 앞 글자에 합치지 않는다 */
+    insertText(add,false);
+  }finally{ IB.busy=false; }
+  IB.v=ime.value; imeMark(); ibIdle();
+}
 ime.addEventListener('input',e=>{
   if(composing||e.isComposing) return;
-  const v=ime.value; if(!v) return;
-  ime.value='';
-  insertText(v,false);
+  if(IB.sync){ IB.v=ime.value; imeMark(); return; }
+  ibTake();
 });
 ime.addEventListener('paste',e=>{
   e.preventDefault();
