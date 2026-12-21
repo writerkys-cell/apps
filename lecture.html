@@ -1324,8 +1324,41 @@ window.addEventListener('focus',()=>pullLectures(false));
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pullLectures(false);else if(sync.dirty.size)flushSync();});
 window.addEventListener('beforeunload',()=>{if(sync.dirty.size)flushSync();});
 
+/* ---------- 방점의 일로 열기(2026년 12월 21일, 작가가 정함) ----------
+   마당의 「작가의 일」 · 방점 · 티켓이 행사 일을 #일=<방점 일 id>&제목=<일의 제목>&날짜=<YYYY-MM-DD>로 부른다(각 값은 encodeURIComponent).
+   ① 그 일이 적힌 편(l.bj === id)이 있으면 그 편. ② 없으면 아직 어느 일에도 이어지지 않은 편 가운데 제목이 같은 것(빈칸 · 문장부호 빼고) — 그 편에 l.bj를 적는다.
+   ③ 그것도 없으면 새 편을 만들지 묻는다(제목 · 날짜 · l.bj). 아니라고 하면 목록. 한 번 이으면 어느 쪽 제목을 고쳐도 이어진다.
+   로그인해 있으면 다른 기기의 편을 받은 뒤에 찾는다(같은 편을 또 만들지 않게). 발표 중이거나 창이 떠 있으면 건드리지 않는다. 표 lectures는 그대로 — 편 안에 bj 한 칸 */
+let jobWant=null;
+const jobNorm=s=>String(s||'').normalize('NFC').replace(/[\s·.,:;!?'"“”‘’「」『』〈〉《》()\[\]\-–—~]/g,'').toLowerCase();
+function readJob(){
+  const raw=String(location.hash||'').replace(/^#/,'');if(!raw)return false;
+  const o={};raw.split('&').forEach(p=>{const i=p.indexOf('=');if(i<0)return;try{o[decodeURIComponent(p.slice(0,i))]=decodeURIComponent(p.slice(i+1));}catch(e){}});
+  if(!o['일'])return false;
+  try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}
+  jobWant={id:String(o['일']),title:String(o['제목']||'').replace(/\s+/g,' ').trim(),date:/^\d{4}-\d{2}-\d{2}$/.test(o['날짜']||'')?o['날짜']:''};
+  return true;
+}
+function applyJob(){
+  const j=jobWant;if(!j)return;jobWant=null;
+  if(pres||document.querySelector('.modal-bg'))return;
+  let l=db.lectures.find(x=>x.bj===j.id),msg='';
+  if(!l&&j.title){const k=jobNorm(j.title);l=db.lectures.filter(x=>!x.bj&&k&&jobNorm(x.title)===k).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0))[0];
+    if(l){l.bj=j.id;msg='제목이 같은 편을 이 일에 이었습니다';}}
+  if(!l){
+    if(!confirm(`방점의 일 「${j.title||'제목 없음'}」의 원고가 아직 없습니다.\n새 편을 만들까요? (취소하면 목록이 열립니다)`)){ui.view='home';render();return;}
+    l=newLecture(j.title);l.bj=j.id;if(j.date)l.date=j.date;db.lectures.push(l);msg='새 편을 만들었습니다';
+  }
+  ui.lectureId=l.id;ui.topicId=null;ui.view='editor';
+  if(msg)save(true);
+  render();if(msg)toast(msg);
+}
+function takeJob(){if(!readJob())return;if(sess&&!sync.busy)pullLectures(true).then(applyJob,applyJob);else applyJob();}
+window.addEventListener('hashchange',takeJob);
+
 render();
-if(sess){setSyncMsg('동기화 확인 중…');pullLectures(true);}
+if(readJob()){if(sess){setSyncMsg('동기화 확인 중…');pullLectures(true).then(applyJob,applyJob);}else applyJob();}
+else if(sess){setSyncMsg('동기화 확인 중…');pullLectures(true);}
 </script>
 </body>
 </html>
