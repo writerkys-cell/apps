@@ -610,6 +610,10 @@ const S={id:null,cells:[],cur:0,anchor:null,comp:'',lastTyped:null,insMode:false
 let SESS=null, saveTimer=null;
 const PHONE=/iPhone|iPod/.test(navigator.userAgent||'')||/[?&]phone\b/.test(location.search);   /* ?phone은 맥에서 아이폰 화면을 시험할 때만 */
 let composing=false;   /* 한글 조합 중 — iOS는 isComposing을 못 믿는다 */
+/* 맥의 첫 타(2026-12-22, 작가가 정함): 타자기를 연 뒤 첫 타는 입력기를 거치지 않고 낱자로 들어오고(밑줄 없음), 둘째 타부터 조합으로 온다.
+   그 첫 낱자(조합기의 chain이 가리키는 칸)를 기억해 두었다가, 바로 뒤에 조합이 낱자 하나로 끝나면 feed로 합친다(ㄱ + ㅗ → 고, 이어서 ㄹ → 골).
+   JOIN: 이번 조합이 합쳐질 칸. JOINED: 방금 합친 칸 — 바로 다음 조합 한 번만 받침을 받는다 */
+let JOIN=null, JOINED=null;
 
 /* ── 저장소 ───────────────────────────────────────── */
 function loadDB(){
@@ -701,16 +705,19 @@ function render(hold){
   const te=titleEnd(S.cells);
   const tk=tickMap(S.cells);
   const sx=sentIdx(), px=pkIdx();
+  let pv=null;   /* 첫 낱자와 조합 중인 낱자를 합친 모양으로 보인다(2026-12-22) */
+  if(S.comp&&JOIN!==null&&JOIN===S.cur-1&&S.comp.length===1&&isJamo(S.comp)&&S.cells[JOIN]){ pv=feed(S.cells[JOIN].c,S.comp); }
   out.push(tickHTML(1));
   const flush=()=>{ if(run){out.push('<span class="'+run.cls+'" data-s="'+run.s+'">'+esc(run.t)+'</span>'); run=null;} };
   for(let n=0;n<=S.cells.length;n++){
     if(tk.has(n)){ flush(); out.push(tickHTML(tk.get(n))); }
     if(n===S.cur){
       flush();
-      if(S.comp) out.push('<span class="comp">'+esc(S.comp)+'</span>');
+      if(S.comp) out.push('<span class="comp">'+esc(pv?pv.join(''):S.comp)+'</span>');
       out.push('<span id="caret"'+(canType()?'':' class="locked"')+'></span>');
     }
     if(n===S.cells.length) break;
+    if(pv&&n===JOIN) continue;
     const c=S.cells[n];
     const inS=!!(sr&&n>=sr[0]&&n<sr[1]);
     const cls=(n<te?'ttl':'')+(c.m?' m':'')+(c.h?(sx&&sx.has(n)?' h s':' h'):'')+(px&&px.has(n)?' p':'')+(c.k?' k':'')+(c.i?' i':'')+(inS?' sel':'');
@@ -1308,7 +1315,11 @@ function lineEdge(dir){
 }
 
 /* ── 자판 ─────────────────────────────────────────── */
-ime.addEventListener('compositionstart',()=>{ composing=true; S.comp=''; S.chain=null; });
+ime.addEventListener('compositionstart',()=>{
+  const p=S.cells[S.cur-1];
+  JOIN=(p&&!p.d&&p.k===false&&((S.chain===S.cur-1&&isJamo(p.c))||JOINED===S.cur-1))?S.cur-1:null; JOINED=null;
+  composing=true; S.comp=''; S.chain=null;
+});
 ime.addEventListener('compositionupdate',e=>{
   if(!canType()){ S.comp=''; return; }
   S.comp=(e.data||'').normalize('NFC'); render(true); markTyping();
@@ -1316,6 +1327,17 @@ ime.addEventListener('compositionupdate',e=>{
 ime.addEventListener('compositionend',e=>{
   composing=false;
   S.comp=''; const d=(e.data||'').normalize('NFC'); ime.value='';
+  const j=JOIN; JOIN=null;
+  if(d&&j!==null&&j===S.cur-1&&d.length===1&&isJamo(d)&&canType()){   /* 첫 낱자 뒤에 낱자 하나가 확정되어 왔다 — 합친다 */
+    const q=S.cells[j], r=q?feed(q.c,d):null;
+    if(r){
+      q.c=r[0];
+      if(r[1]){ S.cells.splice(S.cur,0,{c:r[1],k:false,i:q.i,d:false,h:false,m:q.m}); S.cur++; }
+      JOINED=S.cur-1; S.lastTyped=S.cur-1; S.anchor=null; S.dirty=true;
+      beginSession(); wrapSound=true; render(true); autosave(); markTyping();
+      return;
+    }
+  }
   if(d) insertText(d,true); else render(true);
 });
 ime.addEventListener('input',e=>{
