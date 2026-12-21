@@ -1111,7 +1111,7 @@ function vList(){
   return `<div class="search"><input type="text" id="q" value="${esc(q)}" placeholder="모든 책에서 찾기 · 한 줄·코멘트·밑줄들도 함께">
       <button class="linkish" id="qclear" onclick="q='';shown=PAGE;render()" ${q?'':'hidden'}>지우기</button></div>
     <div class="choices" style="margin-bottom:16px">
-      ${TABS.map(([c,n])=>`<button class="choice ${listTab===c?'on':''}" data-c="${c}" onclick="go('list','${c}')">${n} ${tabList(c).length}</button>`).join('')}
+      ${TABS.map(([c,n])=>`<button class="choice ${listTab===c&&!wkOnly?'on':''}" data-c="${c}" onclick="go('list','${c}')">${n} ${tabList(c).length}</button>`).join('')}
     </div>
     <div id="listbody">${listBody()}</div>`;
 }
@@ -1121,6 +1121,9 @@ function listBody(){
   NIDX=null;
   let list = searching? S.books.filter(b=>!b.jar&&matches(b,k)) : tabList(listTab);
   if(searching) list=list.sort((a,b)=>((a.discarded||a.held)?1:0)-((b.discarded||b.held)?1:0)||a.title.localeCompare(b.title,'ko'));
+  if(!searching&&wkOnly){ const l=wkBooks(), all=`<button class="linkish" onclick="wkOnly=null;render(true)">모든 책 보기</button>`;   /* 작품 주소(12월 21일) — 그 작품의 자료 책만 */
+    return `<p class="note" style="margin:0 0 10px">「${esc(wkOnly.name)}」의 자료 책 ${l.length}권입니다. ${all}</p>`
+      + (l.length?`<div class="rows">${l.map(b=>rowHTML(b,null,true)).join('')}</div>`:`<div class="empty">책을 펼쳐 「어느 작품의 자료」를 이 작품으로 고르면 여기에 모입니다.</div>`); }
   const ranked=!searching&&(listTab==='best'||listTab==='next');
   const total=list.length, part=list.slice(0,shown);
   const jh=searching?jarHits(k):[];
@@ -2317,7 +2320,7 @@ function sbOff(){
 /* 읽기 전용 화면에서 다른 탭이 필요한 동작(다른 책 고르기, 견주기 끝 등)을 하면 같은 자리에서 원래 서가로 넘어간다. */
 function leaveSolo(){ SOLO=false; document.body.classList.remove('solo');
   try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){} }
-function go(v,tab){ view=v; if(tab) listTab=tab; openId=null; shown=PAGE; jarLast=null; cq=''; cShown=20; hiMark=null; markAdd=null; sideId=null; leaveAsk=null; waitShown=20;
+function go(v,tab){ wkOnly=null; view=v; if(tab) listTab=tab; openId=null; shown=PAGE; jarLast=null; cq=''; cShown=20; hiMark=null; markAdd=null; sideId=null; leaveAsk=null; waitShown=20;
   if(v==='add'&&!draft.title) draft=blankDraft(draft.location); render(true); }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.v));
 function onSearch(t){
@@ -2375,6 +2378,24 @@ function hashRead(){
   readOpen=b.id; render(true);
   setTimeout(()=>{ const i=document.getElementById('rp-page'); if(i){ try{ i.scrollIntoView({block:'center'}); i.focus(); i.select(); }catch(e){} } },60);
 }
+/* 작품 주소(2026년 12월 21일, 작가가 정함) — seoga.html#작품=<스크리브너 프로젝트 이름>|<제목>&책들=<id,id…>로 오면 목록에 그 작품의 자료 책만 보인다(장편 대시보드의 「서가」가 연다).
+   그 작품의 책 = 「어느 작품의 자료」(b.wk)가 그 작품인 책 + 주소가 일러 준 책(방점의 읽기 일에 매인 책). 폐기 서가 · 내놓은 책 · 항아리는 뺀다. 읽는 중인 책이 앞에.
+   탭을 누르거나 「모든 책 보기」를 누르면 풀린다. 연 뒤에는 주소에서 지운다 */
+var wkOnly=null;
+function wkBooks(){ if(!wkOnly) return [];
+  const mine=b=>{ const w=b.wk; return wkOnly.ids.includes(String(b.id))||!!(w&&((w.id&&wkOnly.wid.includes(String(w.id)))||(w.name&&wkOnly.keys.includes(jakKey(w.name))))); };
+  return S.books.filter(b=>b&&!b.jar&&!b.discarded&&!b.binAt&&mine(b)).sort((a,b)=>(isReading(b)?1:0)-(isReading(a)?1:0)||String(a.title||'').localeCompare(String(b.title||''),'ko')); }
+function hashWork(){
+  let h=''; try{ h=decodeURIComponent(location.hash); }catch(e){}
+  const m=/^#작품=([^&]*)(?:&책들=(.*))?$/.exec(h); if(!m) return;
+  try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){}
+  const n=t=>String(t||'').replace(/\s+/g,' ').trim(), code=n(m[1].split('|')[0]), title=n(m[1].split('|')[1]);
+  if(!code) return;
+  if(SOLO) leaveSolo();
+  go('list');
+  wkOnly={name:title||jakName(code), keys:[code,title].filter(Boolean).map(jakKey), wid:['scv:'+code], ids:String(m[2]||'').split(',').map(x=>x.trim()).filter(Boolean)};
+  q=''; render(true);
+}
 /* 담기 주소(2026년 12월 4일, 작가가 정함) — seoga.html#담기로 오면 담기 탭을 열고 제목 칸에 커서를 둔다(마당의 「서가 정리」가 연다 — 새 책이 나오면 바로 넣으러).
    적다 만 담기(draft)가 있으면 그대로 이어서 보인다. 연 뒤에는 주소에서 지운다 */
 function hashAdd(){
@@ -2389,6 +2410,8 @@ takeScanLink();
 hashBook();
 hashRead();
 hashAdd();
+hashWork();
+window.addEventListener('hashchange',hashWork);
 window.addEventListener('hashchange',hashBook);
 window.addEventListener('hashchange',hashRead);
 window.addEventListener('hashchange',hashAdd);
