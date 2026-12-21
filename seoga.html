@@ -695,16 +695,58 @@ function toDari(rid,quiet){
   const x=R.reads.find(r=>r.id===rid&&!r.gone); if(!x) return false;
   const src=dariSrc(x); if(!src.text){ toast('보낼 글이 없습니다'); return false; }
   if(src.kind!=='quote') return toSeorap(x,src,quiet);
-  if(x.dariAt&&!quiet&&!confirm('이 '+(src.kind==='quote'?'모델 문장은':'아이디어는')+' '+mdLabel(String(x.dariAt).slice(0,10))+'에 다리로 보냈습니다.\n다리에 그 글감이 남아 있으면 다시 들어가지 않습니다. 그래도 보낼까요?')) return false;
-  let arr=[]; try{ arr=JSON.parse(localStorage.getItem('dari.in'))||[]; }catch(e){} if(!Array.isArray(arr)) arr=[];
-  arr=arr.filter(y=>y&&y.id!=='sg'+x.id);
-  const wb=book(x.bookId), wk=src.kind!=='quote'&&wb&&wb.wk&&wb.wk.id?{id:wb.wk.id,name:wb.wk.name||''}:null;   /* 어느 작품의 자료(12월 16일) */
-  arr.push({id:'sg'+x.id,text:src.text,origin:'seoga',created_at:Date.now(),src,...(wk?{work:wk}:{})});
-  try{ localStorage.setItem('dari.in',JSON.stringify(arr)); }catch(e){ toast('다리로 보내지 못했습니다'); return false; }
+  return toModel(x,src,quiet);
+}
+/* 모델로(2026년 12월 21일 밤, 작가가 정함 — 새 흐름의 5걸음) — 모델 문장은 다리를 거치지 않고 writerKYS의 모델 폴더로 바로 간다.
+   길: 방점의 쪽지 표에 kind 'model' 한 줄(target 'sg'+기록 id, text {at, t, title, author, page, cmt}) — 맥의 서가 · 쪽 적기 · 밑줄 뽑기가 모두 이 줄을 올린다.
+   맥의 서가(modelPull)가 그 줄을 읽어 글감통 서버(/api/save, project '모델' — 다리의 「모델로 저장」과 같은 모양)에 넣고, 기록에 modelAt을 적는다(다른 기기 · 다른 창이 또 넣지 않게).
+   서버가 없는 기기(아이폰 · 아이패드)에서는 조용히 지나간다 — 맥에서 서가를 열 때 들어간다. 「왜 좋은가」는 서가의 코멘트 칸(cmt)을 그대로 쓴다(다리처럼 다시 묻지 않는다) */
+function toModel(x,src,quiet){
+  if(x.dariAt&&!quiet&&!confirm('이 모델 문장은 '+mdLabel(String(x.dariAt).slice(0,10))+'에 보냈습니다.\n모델 폴더에 이미 들어갔으면 다시 들어가지 않습니다. 그래도 보낼까요?')) return false;
+  let q=[]; try{ q=JSON.parse(localStorage.getItem(BJOUT)||'[]')||[]; }catch(e){ q=[]; }
+  q=q.filter(y=>!(y&&y.kind==='model'&&y.target==='sg'+x.id));
+  q.push({list:bjList(),kind:'model',target:'sg'+x.id,text:JSON.stringify({at:Date.now(),t:src.text,title:src.title||'',author:src.author||'',page:src.page||0,cmt:src.cmt||''})});
+  try{ localStorage.setItem(BJOUT,JSON.stringify(q)); }catch(e){ toast('모델로 보내지 못했습니다'); return false; }
   x.dariAt=new Date().toISOString(); x.updated=x.dariAt; saveR();
-  if(!quiet){ toast('다리로 보냈습니다 · 400자로 키워 글감통으로 넣습니다'); render(); }
+  bjFlush().then(()=>modelPull(true)).catch(()=>{});
+  if(!quiet){ toast('모델 폴더로 보냈습니다 · 맥의 서가가 넣습니다'); render(); }
   return true;
 }
+const MODEL_DONE='seoga.model.done';
+let mdBusy=false, mdAt=0;
+async function modelPull(force){
+  if(mdBusy||(!force&&Date.now()-mdAt<120000)||!sbCfg.url||!sbCfg.key) return 0;
+  mdBusy=true; mdAt=Date.now(); let n=0;
+  try{
+    const since=new Date(Date.now()-30*86400000).toISOString();
+    const r=await fetch(String(sbCfg.url).replace(/\/+$/,'')+'/rest/v1/bangjeom_act?select=target,text,created_at&list=eq.'+encodeURIComponent(bjList())+'&kind=eq.model&created_at=gte.'+encodeURIComponent(since)+'&order=created_at.asc&limit=300',
+      {headers:{apikey:sbCfg.key,Authorization:'Bearer '+sbCfg.key},cache:'no-store'});
+    if(!r.ok) return 0;
+    let done=[]; try{ done=JSON.parse(localStorage.getItem(MODEL_DONE)||'[]')||[]; }catch(e){ done=[]; }
+    const last={}; (await r.json()||[]).forEach(v=>{ if(v&&v.target) last[v.target]=v; });
+    for(const tg of Object.keys(last)){
+      const x=R.reads.find(y=>'sg'+y.id===tg);
+      if((x&&x.modelAt)||done.includes(tg)) continue;
+      let o=null; try{ o=JSON.parse(last[tg].text); }catch(e){} const text=String((o&&o.t)||'').trim(); if(!text) continue;
+      const source=[o.title?'『'+o.title+'』':'',o.author||'',o.page?o.page+'쪽':''].filter(Boolean).join(', ');
+      const body={title:text.replace(/\s+/g,' ').slice(0,22),text,source,comment:o.cmt?'왜 좋은가 — '+o.cmt:'',project:'모델',device:'서가',created:new Date(+o.at||Date.parse(last[tg].created_at)||Date.now()).toISOString()};
+      let ok=false, reach=false;
+      for(const base of ['http://localhost:8790','https://localhost:8791']){
+        try{ const p=await fetch(base+'/api/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); reach=true; const j=await p.json().catch(()=>null); ok=!!(p.ok&&j&&j.ok); break; }catch(e){}
+      }
+      if(!reach) break;                 /* 글감통 서버가 없는 기기 — 맥에서 */
+      if(!ok) continue;
+      done.push(tg); if(done.length>600) done=done.slice(-600); try{ localStorage.setItem(MODEL_DONE,JSON.stringify(done)); }catch(e){}
+      if(x){ x.modelAt=new Date().toISOString(); x.updated=x.modelAt; } n++;
+    }
+    if(n){ saveR(); toast('모델 문장 '+n+'개를 모델 폴더에 넣었습니다',3200); try{ render(); }catch(e){} }
+  }catch(e){ /* 다음에 */ }
+  finally{ mdBusy=false; }
+  return n;
+}
+setTimeout(()=>modelPull(true),6000);
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden) modelPull(); });
+setInterval(()=>{ if(!document.hidden) modelPull(); },300000);
 /* ---------- 어느 작품의 자료 (2026년 12월 16일, 작가가 정함) ----------
    책마다 한 번 골라 두면(b.wk {id,name}) 그 책에서 다리로 보내는 아이디어에 작품 꼬리표(work)가 붙는다 — 글감 창에 뜨고 맥의 다리에서 「스크리브너로」 끝낸다. 모델 문장에는 붙이지 않는다(작품이 아니라 본보기).
    작품 목록은 snap과 같다: 다시 프로젝트 botaegi_kv의 scriv(스크리브너 프로젝트 이름) + works(타이핑의 끝나지 않은 초고). 다시의 주소는 이 브라우저에 이미 있는 것(마당 열쇠 → 타이핑 → 시작)을 읽는다.
@@ -804,7 +846,7 @@ function setDoc(id){ const b=book(id); if(!b) return; const d=askDoc(b); if(d===
   if(d) b.doc=d; else delete b.doc;
   touch(b); save(); toast(d?'책 링크를 적었습니다 · 「책 열기」로 엽니다':'책 링크를 뺐습니다');
   if(view==='read') keepReadInputs(render); else libRedraw(); }
-function dariBtn(x){ return `<button class="linkish" onclick="event.stopPropagation();toDari('${x.id}')" title="아이디어는 타자기의 서랍으로 보냅니다(타자기에서 늘려 「초고로」). 모델 문장은 다리로 보냅니다(다리의 「모델로 저장」)">${(()=>{ const n=dariSrc(x).kind==='quote'?'다리로':'서랍으로'; return x.dariAt?n+' · 보냄':n; })()}</button>`; }
+function dariBtn(x){ return `<button class="linkish" onclick="event.stopPropagation();toDari('${x.id}')" title="아이디어는 타자기의 서랍으로 보냅니다(타자기에서 늘려 「초고로」). 모델 문장은 writerKYS의 모델 폴더로 바로 갑니다(맥의 서가가 넣습니다)">${(()=>{ const q=dariSrc(x).kind==='quote', n=q?'모델로':'서랍으로'; return q&&x.modelAt?n+' · 넣음':x.dariAt?n+' · 보냄':n; })()}</button>`; }
 function isQuote(x){ return !!x.quote&&(x.kind==='mark'||x.kind==='scan'); }
 function drawPool(){ return R.reads.filter(x=>((x.kind==='mark'&&x.bookId===JAR)||isQuote(x))&&!x.gone&&(x.text||'').trim()); }
 function drawHTML(){
@@ -851,7 +893,7 @@ function addJar(){
   if(!t){ toast('모델 문장을 적어주세요'); i.focus(); return; }
   ensureJar(); const now=new Date().toISOString();
   const id=uid(); R.reads.push({id,kind:'mark',bookId:JAR,title:'밑줄들',page:0,text:t,date:today(),at:now,updated:now}); jarLast=id;
-  saveR(); const sent=toDari(id,true); toast('밑줄들에 적었습니다'+(sent?' · 다리로도 보냈습니다':'')); render();   /* 모델 문장은 적으면 늘 다리로(2026년 12월 4일) */
+  saveR(); const sent=toDari(id,true); toast('밑줄들에 적었습니다'+(sent?' · 모델 폴더로도 보냈습니다':'')); render();   /* 모델 문장은 적으면 늘 다리로(2026년 12월 4일) */
 }
 /* 코멘트 찾기: 내가 쓴 글(코멘트·스캔한 코멘트·한 줄)만 찾는다. 『밑줄들』은 빼고, 책 글자(제목·지은이)도 보지 않는다. 결과는 코멘트가 주인이고 그 아래 책·자리·쪽 한 줄. 누르면 목록에서 그 책이 펼쳐져 그 기록이 표시된다. */
 let cq='', cShown=20, hiMark=null;
@@ -2023,8 +2065,8 @@ function readAddMark(id,dari){
   R.reads.push(rec); readQuote=false;
   if(page>(b.page||0)){ logPage(b,page); save(); }
   saveR(); const sent=dari?toDari(rec.id,true):false; render();
-  if(!scan){ toast(what+(qt?'을':'를')+' 책에 저장했습니다'+(sent?(qt?' · 다리로도 보냈습니다':' · 서랍으로도 보냈습니다'):'')); return; }
-  toast(what+(qt?'을':'를')+' 저장했습니다'+(sent?(qt?' · 다리로도 보냈습니다':' · 서랍으로도 보냈습니다'):'')+' · 스캔 단축어를 엽니다');
+  if(!scan){ toast(what+(qt?'을':'를')+' 책에 저장했습니다'+(sent?(qt?' · 모델 폴더로도 보냈습니다':' · 서랍으로도 보냈습니다'):'')); return; }
+  toast(what+(qt?'을':'를')+' 저장했습니다'+(sent?(qt?' · 모델 폴더로도 보냈습니다':' · 서랍으로도 보냈습니다'):'')+' · 스캔 단축어를 엽니다');
   runShortcut(R.settings.sc.scan||'스캔',scanTag(b.title)+'|'+(page||''),rec.id);
 }
 /* 완독 · 그만 읽기: 읽는 중 목록에서 빼면서 남기기와 처분 가운데 하나를 묻는다.

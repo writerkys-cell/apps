@@ -120,10 +120,10 @@ const srLine=s=>[s&&s.title?'『'+s.title+'』':'',s&&s.author||'',s&&s.page?s.p
 const srList=()=>{ try{ const c=JSON.parse(localStorage.getItem('bangjeom.cfg')||'null'); if(c&&c.list) return String(c.list).trim()||'bangjeom'; }catch(e){} return 'bangjeom'; };
 const isQ=x=>!!(x&&x.src&&x.src.kind==='quote');
 async function srFlush(){
-  const sr=dout.filter(x=>!isQ(x)); if(!sr.length) return '';
+  const sr=dout.slice(); if(!sr.length) return '';   /* 12/21 밤 (2): 모델 문장도 다리로 가지 않는다 — 쪽지 kind 'model'(text {at, t, title, author, page, cmt})을 올리면 맥의 서가가 모델 폴더에 넣는다. 로그인이 없어도 된다 */
   try{
     const r=await fetch(D_URL+'/rest/v1/bangjeom_act',{method:'POST',headers:{apikey:D_KEY,Authorization:'Bearer '+D_KEY,'Content-Type':'application/json',Prefer:'return=minimal'},
-      body:JSON.stringify(sr.map(x=>({list:srList(),kind:'seorap',target:x.id,device:'seoga-phone',text:JSON.stringify({at:x.at,t:x.text+(x.src&&x.src.cmt?'\n\n'+x.src.cmt:''),work:x.work?(x.work.name||x.work.id||''):'',src:srLine(x.src)})})))});
+      body:JSON.stringify(sr.map(x=>isQ(x)?({list:srList(),kind:'model',target:x.id,device:'seoga-phone',text:JSON.stringify({at:x.at,t:x.text,title:x.src.title||'',author:x.src.author||'',page:x.src.page||0,cmt:x.src.cmt||''})}):({list:srList(),kind:'seorap',target:x.id,device:'seoga-phone',text:JSON.stringify({at:x.at,t:x.text+(x.src&&x.src.cmt?'\n\n'+x.src.cmt:''),work:x.work?(x.work.name||x.work.id||''):'',src:srLine(x.src)})})))});
     if(!r.ok) return 'wait';
     const s=new Set(sr.map(x=>x.id)); dout=dout.filter(x=>!s.has(x.id)); lsSet(DARIKEY,dout); 
     return 'sent';
@@ -152,7 +152,7 @@ const dLogged=()=>{ const ss=lsGet(D_SESS,null); return !!(ss&&ss.access_token&&
 function goLogin(){ try{ if(cur) sessionStorage.setItem(CURKEY,cur); }catch(e){} location.href=NOTE_URL+'#적기=&돌아갈곳=seoga-phone.html'; }
 function dariNote(){
   const w=dout.length?`보낼 것 ${dout.length}개가 기다립니다. `:'';
-  if(!dLogged()) return `<p class="hint">${w}모델 문장을 다리로 보내려면 한 번 로그인해야 합니다(아이디어는 로그인 없이 서랍으로 갑니다). <button class="linkish" onclick="goLogin()">로그인</button> — 수첩이 열립니다. 로그인한 뒤 ‘쪽 적기로 돌아가기’를 누르세요.</p>`;
+  if(false) return `<p class="hint">${w}모델 문장을 다리로 보내려면 한 번 로그인해야 합니다(아이디어는 로그인 없이 서랍으로 갑니다). <button class="linkish" onclick="goLogin()">로그인</button> — 수첩이 열립니다. 로그인한 뒤 ‘쪽 적기로 돌아가기’를 누르세요.</p>`;
   return w?`<p class="hint">${w}이어지면 저절로 올라갑니다.${dErr?' 지난번: '+esc(dErr)+'.':''}</p>`:'';
 }
 let lastFlush=null;   /* 방금 시작한 올리기 — 수첩으로 넘어가기 전에 잠깐 기다린다 */
@@ -394,7 +394,7 @@ function bookHTML(){
     ${wkHTML(b)}
     <button class="toggle${scanWanted(b)?' on':''}" onclick="toggleScan()"><span class="box"></span>이 쪽을 스캔한다${b.lent?' · 빌린 책':''}</button>${isIOS()?'<button class="linkish" style="margin-left:6px" onclick="openVflat()">vFlat으로 찍기</button>':''}
     <div class="rowbtns"><button class="primary" onclick="${quoteOn?'saveQuote()':'save()'}">적기</button>${quoteOn?'':'<button class="linkish" onclick="saveToDari()">적고 서랍으로</button>'}<button class="linkish" onclick="back()">뒤로</button>${retLink()}</div>
-    <p class="hint">쪽만 적으면 현재 쪽이 바뀌고, 글만 적으면 그 쪽의 아이디어나 모델 문장으로 남습니다. 글과 함께 적은 쪽이 현재 쪽보다 앞이면 현재 쪽은 그대로 둡니다. 모델 문장은 서가의 모델 문장 뽑기에 나옵니다. 모델 문장은 적으면 늘 다리에도 들어가고, 맥의 다리에서 「모델로 저장」을 누르면 메모함의 모델 폴더로 바로 갑니다. 아이디어는 ‘적고 다리로’를 누른 것만 다리에 들어가 다리에서 다시 쓰며 키웁니다. 「어느 작품의 자료」를 골라 두면 그 작품의 꼬리표가 함께 붙습니다.</p>${dariNote()}`;
+    <p class="hint">쪽만 적으면 현재 쪽이 바뀌고, 글만 적으면 그 쪽의 아이디어나 모델 문장으로 남습니다. 글과 함께 적은 쪽이 현재 쪽보다 앞이면 현재 쪽은 그대로 둡니다. 모델 문장은 서가의 모델 문장 뽑기에 나옵니다. 모델 문장은 적으면 맥의 서가를 열 때 writerKYS의 모델 폴더에 저절로 들어갑니다. 아이디어는 ‘적고 서랍으로’를 누른 것만 타자기의 서랍에 들어가 타자기에서 늘립니다. 「어느 작품의 자료」를 골라 두면 그 작품의 꼬리표가 함께 붙습니다.</p>${dariNote()}`;
 }
 /* 모델 문장은 적으면 늘 다리로(2026년 12월 4일, 작가가 정함). 글이 없으면(쪽만) 그냥 적기. 스캔이 켜져 있으면 saveToDari가 그냥 적기로 넘긴다 */
 function saveQuote(){ if(document.getElementById('tx').value.trim()) saveToDari(); else save(); }
@@ -414,7 +414,7 @@ async function saveToDari(){
   const it=out[out.length-1]; it.dari=true; lsSet(OUTKEY,out);   /* 서가의 기록에 보낸 때(dariAt)를 남긴다 — apply */
   dout.push({id:'sg'+it.mid,text,at:Date.now(),src:{kind:quote?'quote':'comment',title:b.title||'',author:b.author||'',page:to,text,cmt:it.cmt||''},...(!quote&&b.wk&&b.wk.id?{work:b.wk}:{})}); lsSet(DARIKEY,dout);
   const r=await dariFlush();
-  const dst=quote?'다리':'서랍'; toast(r==='sent'?'적었습니다 · '+dst+'에 넣었습니다':r==='login'?'적었습니다 · 다리에는 로그인 뒤에 올라갑니다':'적었습니다 · '+dst+'에는 이어지면 올라갑니다');
+  const dst=quote?'모델 폴더':'서랍'; toast(r==='sent'?(quote?'적었습니다 · 맥의 서가를 열면 모델 폴더에 들어갑니다':'적었습니다 · 서랍에 넣었습니다'):'적었습니다 · '+dst+'에는 이어지면 올라갑니다');
   if(view==='book') keepInputs(()=>{});
 }
 async function saveToNote(){
