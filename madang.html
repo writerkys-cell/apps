@@ -176,6 +176,7 @@ header .day{margin-left:auto;margin-right:4px;font-family:"Gowun Batang",serif;c
 .nov .ti{flex:1 1 200px;min-width:0;font-family:"Gowun Batang",serif;font-size:34px;font-weight:700;line-height:1.3;word-break:keep-all;overflow-wrap:anywhere}
 .nov .go{flex:none;background:#a33b30;color:#fffdf6;border-radius:6px;padding:8px 16px;font-size:15px;white-space:nowrap}
 .nov .go:hover{background:#86291f}
+.nov .say{margin:14px 0 0;padding:9px 12px;border-left:3px solid #a33b30;background:#fbf1ea;font-size:14.5px;line-height:1.6;color:#2b2320;word-break:keep-all}
 .nov .bar{height:8px;border-radius:4px;background:#efe3d8;margin-top:16px;overflow:hidden}
 .nov .bar i{display:block;height:100%;background:#a33b30;border-radius:4px}
 .nov dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:12px 14px;margin:20px 0 0}
@@ -2274,7 +2275,7 @@ function drawFlow(){
    고른 것은 미래의 표 madang 줄 'soseol' {v:1, id:방점 일 id, code:스크리브너 파일 이름, at} — 기기끼리 맞춘다(늦은 at이 이긴다, 마당만 쓴다).
    타이핑 · 궁리 루틴이 이 작품을 따라간다(novSel — 2단계). 고르지 않았으면 마감이 가장 가까운 것을 보이기만 하고 적지 않는다.
    숫자는 다시의 botaegi_kv 'scriv' 줄(맥의 ~/writerKYS/scrivcount가 올린 글자 수 · 마감 · 목표 · 쓰는 요일 — 원고의 내용은 없다). 마감이 거기 없으면 방점의 due.
-   하루 분량 = (목표 - 오늘 쓰기 전의 글자) ÷ 오늘부터 마감까지 쓰는 날. 쓰는 날 세기는 아침 말 gather.py의 scv_days와 같다(바꾸면 함께).
+   하루 분량 = (목표 - 지금 글자) ÷ 오늘부터 마감까지 쓰는 날(「마감 날에 쓰기」가 꺼져 있으면 마감 날은 뺀다) — 12/22부터 장편 대시보드(jangpyeon.py stage_view의 per_day)와 같은 셈. 쓰는 날 세기는 아침 말 gather.py의 scv_days와도 같다(바꾸면 함께).
    원고 열기: 맥 = 방점의 그 링크, 아이폰 = snap, 아이패드 = 다리의 그 작품(티켓의 penDest와 같은 주소) — 스크리브너 링크는 맥에서만 열린다 */
 const NOV_KEY = 'madang.nov', NOV_ROW = 'soseol';
 let NOV = (() => { const o = lsJson(NOV_KEY) || {}; return { sel: o.sel && o.sel.id ? o.sel : null, jsel: o.jsel && o.jsel.id ? o.jsel : null, tab: o.tab === 'jak' ? 'jak' : 'nov', dirty: !!o.dirty, sc: o.sc && typeof o.sc === 'object' ? o.sc : null, scAt: +o.scAt || 0 }; })();
@@ -2340,7 +2341,7 @@ $('#novT').addEventListener('click', e => {
 function novDays(p, due){   // 오늘부터 마감까지 쓰는 날(스크리브너의 요일 1 = 일 … 7 = 토)
   const ok = new Set(); String((p && p.wd) || '1-7').split(',').forEach(a => { const m = /^\s*([1-7])(?:\s*-\s*([1-7]))?\s*$/.exec(a); if (m) for (let i = +m[1]; i <= +(m[2] || m[1]); i++) ok.add(i); });
   if (!ok.size) for (let i = 1; i <= 7; i++) ok.add(i);
-  const d = new Date(), end = new Date(due + 'T12:00:00'), last = p && p.due && p.onDue === false ? -1 : 0; d.setHours(12, 0, 0, 0);
+  const d = new Date(), end = new Date(due + 'T12:00:00'), last = p && p.due && p.onDue === false ? -1 : 0; d.setHours(12, 0, 0, 0);   // 12/22(작가가 정함): 스크리브너의 「마감 날에 쓰기」가 꺼져 있으면 마감 날은 뺀다 — 대시보드 write_days · 아침 말 scv_days와 같다(바꾸면 함께)
   let n = 0; for (let g = 0; g < 3700 && Math.round((end - d) / 864e5) + last >= 0; g++){ if (ok.has(d.getDay() + 1)) n++; d.setDate(d.getDate() + 1); }
   return n;
 }
@@ -2367,14 +2368,21 @@ function drawNov(){
   const w = novSel(L), p = novProj(w.code), g = novHref(w), due = novDue(w), now = new Date();
   const ch = p ? +p.chars || 0 : null, goal = p ? +p.goal || 0 : 0;
   const dk = keyOf(new Date(Date.now() - 4 * 3600000)), td = p ? +((((NOV.sc.by || {})[dk]) || {})[p.name]) || 0 : 0;   // 하루는 새벽 4시에 바뀐다(scrivcount와 같다)
-  const cells = [];
-  if (ch !== null) cells.push(['쓴 글자', `${nfmt(ch)}자<small>${goal ? `목표 ${nfmt(goal)}자` : '목표 없음'}</small><small>오늘 ${nfmt(td)}자</small>`]);
+  const cells = []; let say = '';
+  const mae = (n, up) => { const v = (up ? Math.ceil(n / 20 - 1e-9) : Math.round(n / 20)) / 10; return (v % 1 ? v.toFixed(1) : String(v)) + '매'; };   // 12/22(작가가 정함): 글자가 아니라 200자 원고지 매수로 — 장편 대시보드와 같이 소수 한 자리
+  if (ch !== null) cells.push(['쓴 원고', `<span title="${nfmt(ch)}자">${mae(ch)}</span><small>${goal ? `목표 ${mae(goal)}` : '목표 없음'}</small><small>오늘 ${mae(td)}</small>`]);
   if (due){
     const dd = new Date(due + 'T12:00:00'), t0 = new Date(now); t0.setHours(12, 0, 0, 0); const left = Math.round((dd - t0) / 864e5);
     cells.push(['마감', `${dd.getMonth() + 1}월 ${dd.getDate()}일<small>${left > 0 ? left + '일 남음' : left === 0 ? '오늘' : '지났습니다'}</small>`]);
-    if (goal && ch !== null && left >= 0){
-      const rest = goal - ch, n = novDays(p, due), per = n ? Math.max(0, goal - (ch - td)) / n : 0;
-      cells.push(['하루에 쓸 양', rest <= 0 ? '목표를 채웠습니다' : n ? `${nfmt(Math.ceil(per / 10) * 10)}자<small>쓰는 날 ${n}일</small>` : '쓰는 날이 없습니다']);
+    /* 12/22(작가가 정함): 마감 날(「마감 날에 쓰기」가 꺼져 있을 때)과 마감이 지난 뒤에는 하루 몫 대신 안내 한 줄(칸이 좁아 아래에 길게) */
+    if (goal && ch !== null){
+      const full = ch >= goal;
+      if (left < 0) say = full ? '마감이 지났습니다. 목표를 채웠습니다. 원고를 보내세요.' : '마감이 지났습니다. 마감을 조정하세요.';
+      else if (left === 0 && p && p.onDue === false) say = full ? '마감 날입니다. 목표를 채웠습니다. 원고를 보내세요.' : '마감 날입니다. 다 썼다면 원고를 보내시고, 쓰지 못했다면 마감을 조정하세요.';
+    }
+    if (goal && ch !== null && left >= 0 && !say){
+      const rest = goal - ch, n = novDays(p, due), per = n ? Math.max(0, goal - ch) / n : 0;   // 12/22: 대시보드처럼 지금까지 쓴 것을 뺀다(전에는 오늘 쓰기 전의 글자 — 하루 동안 그대로였다)
+      cells.push(['하루에 쓸 양', rest <= 0 ? '목표를 채웠습니다' : n ? `${mae(Math.round(per))}<small>쓰는 날 ${n}일</small>` : '쓰는 날이 없습니다']);
     }
   } else cells.push(['마감', '없음']);
   const k = jakKey(w.code), tq = 'typewriter.html#' + encodeURIComponent('작품') + '=' + encodeURIComponent(w.code + '|' + w.name);
@@ -2385,7 +2393,7 @@ function drawNov(){
   const lt = ledTime(w); if (lt) cells.push(['든 시간', `${durKo(lt.all)}<small>이번 주 ${durKo(lt.wk)}</small>`]);
   bd.innerHTML = `<div class="bk"><span class="ti">${esc(w.name)}</span><a class="go" href="${esc(g.href)}"${g.app ? ` data-app="${g.app}"` : ''} title="${esc(g.tip)}">${g.lab}</a>${IOS ? '' : `<a class="go" href="${esc(DASH(w))}" target="${esc('jangpyeon-' + w.code)}" title="이 작품의 장편 대시보드가 크롬에서 열립니다(이 맥의 글감통 서버)">대시보드</a>`}</div>`
     + (goal ? `<div class="bar" aria-hidden="true"><i style="width:${Math.min(100, ch / goal * 100).toFixed(1)}%"></i></div>` : '')
-    + `<dl>${cells.map(c => `<div><dt>${c[0]}</dt><dd>${c[1]}</dd></div>`).join('')}</dl>`;
+    + `<dl>${cells.map(c => `<div><dt>${c[0]}</dt><dd>${c[1]}</dd></div>`).join('')}</dl>` + (say ? `<p class="say">${say}</p>` : '');
   pk.innerHTML = L.length > 1 ? L.map(x => `<button type="button" data-nov="${esc(x.id)}" aria-pressed="${x.id === w.id}">${esc(x.name)}</button>`).join('') : '';
   led.href = 'ticket.html#' + encodeURIComponent('일') + '=' + encodeURIComponent(w.id);
   $('#novMsg').textContent = ledErr || novErr;
