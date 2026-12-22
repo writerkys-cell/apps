@@ -2549,6 +2549,29 @@ function srMake(target,o,fallbackAt){
   saveDB(); try{ syncPush(d.id,false); }catch(e){}
   return true;
 }
+/* 본문에 적혀 들어온 글감을 글감 칸으로(12/22 (7), 작가가 정함) — 고치기 전의 타자기가 열려 있던 기기가 쪽지를 먼저 받으면 옛 방식대로 「제목 / 출처: … / 글」을 본문에 적었다.
+   이미 받은 쪽지(최근 30일)와 글이 글자 하나까지 같은 종이 — 줄 긋기 · 고침 · 표시 · 코멘트가 없고 글감 칸 · 정리도 없는, 곧 한 글자도 손대지 않은 종이만 — 를 찾아 글을 글감 칸으로 옮기고 종이를 비운다.
+   종이의 sr에 기대지 않는다(다른 기기에서 내려온 종이에도 되게). 지금 끼워 둔 종이에 저장하지 않은 글이 있으면 건드리지 않는다 */
+function srFix(seen){
+  const one=v=>String(v||'').replace(/\s+/g,' ').trim(), nl=v=>String(v||'').replace(/\r\n?/g,'\n').trim();
+  const olds={};
+  Object.keys(seen||{}).forEach(k=>{ const o=seen[k], text=nl(o.t); if(!text) return; const title=one(o.title), src=one(o.src);
+    olds[[title,src?'출처: '+src:'',text].filter(Boolean).join('\n')]=[title,text,src?'출처: '+src:''].filter(Boolean).join('\n'); });
+  if(!Object.keys(olds).length) return 0;
+  let n=0;
+  DB.docs.forEach(d=>{
+    if(gamOf(d.id)||jrOf(d.id)||backOf(d.id)) return;
+    if(d.id===S.id&&S.dirty) return;
+    const cells=unpack(d); if(!cells.length||cells.some(c=>c.k||c.i||c.d||c.h||c.m)) return;
+    const gam=olds[cells.map(c=>c.c).join('').replace(/\r\n?/g,'\n').trim()]; if(!gam) return;
+    Object.assign(d,pack([])); d.updated=Date.now(); setGam(d.id,gam); d.title=headOf(gam);
+    if(d.id===S.id){ S.cells=[]; S.cur=0; S.floor=0; S.anchor=null; S.dirty=false; }
+    try{ syncPush(d.id,false); }catch(e){}
+    n++;
+  });
+  if(n){ saveDB(); try{ render(false); if($('#vDrawer').classList.contains('on')) drawer(); if(PHONE) phRender(); }catch(e){} toast('본문에 적혀 있던 글감 '+n+'개를 위 칸으로 옮겼습니다',4200); }
+  return n;
+}
 function srSaid(n){ if(!n) return; try{ if($('#vDrawer').classList.contains('on')) drawer(); if(PHONE) phRender(); }catch(e){} toast('글감 '+n+'개가 서랍에 들어왔습니다',3600); }
 /* 같은 브라우저의 받은편지함(12/21 밤 (4)) — 정리 · 타이핑처럼 쪽지를 올리지 않는 앱이 localStorage 'seorap.in'에 [{id, text, title?, work?, src?, at}]로 적어 둔다.
    이 브라우저에서 타자기가 열릴 때 종이로 만들고 비운다. 받은 id도 WKM.g에 적는다 */
@@ -2571,7 +2594,8 @@ async function srPull(force){
       +'&created_at=gte.'+encodeURIComponent(since)+'&order=created_at.asc&limit=500',{headers:{apikey:c.key,Authorization:'Bearer '+c.key},cache:'no-store'});
     if(!r.ok) return n;
     /* 같은 target이 여럿이면 마지막 것이 이긴다(보낸 앱이 받기 전에 고친 것). text에 del이 있으면 거둔 것 — 종이를 만들지 않고, 받은 것으로 적지도 않는다(12/21 밤 (4): 거둔 뒤 다시 보내면 들어오게) */
-    const last={}; (await r.json()||[]).forEach(x=>{ if(!x||!x.target||WKM.g[x.target]) return; let o=null; try{ o=JSON.parse(x.text); }catch(e){} last[x.target]={x,o}; });
+    const last={}, seen={}; (await r.json()||[]).forEach(x=>{ if(!x||!x.target) return; let o=null; try{ o=JSON.parse(x.text); }catch(e){} if(WKM.g[x.target]){ if(o&&!o.del) seen[x.target]=o; return; } last[x.target]={x,o}; });
+    try{ srFix(seen); }catch(e){}
     const rows=Object.keys(last).map(k=>last[k]).filter(v=>v.o&&!v.o.del); if(!rows.length) return n;
     try{ await wkSync(true); }catch(e){}                 /* 다른 기기가 방금 받았는지 */
     for(const v of rows){
