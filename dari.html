@@ -167,7 +167,11 @@ main{flex:1;min-height:0}
 .tresoff{display:none !important}
 .tres .sumcopy{background:none;border:0;border-bottom:1px solid var(--seon);padding:0 0 1px;margin-left:.15rem;font:inherit;color:var(--meok-2);cursor:pointer;white-space:nowrap}
 .tres .sumcopy:hover{color:var(--inju);border-bottom-color:var(--inju)}
-.pen #tpStop{display:none}
+/* 12/22(작가가 정함): 아이패드 · 아이폰에서도 스크리브너 글의 「복사」 → 「삭제」가 보인다(전에는 .pen #tpStop{display:none}) — 복사해 와서 다시 쓰고 복사해 가는 손길 */
+.pst{margin:0 0 1.4rem;display:flex;flex-wrap:wrap;gap:.6rem;align-items:flex-start}
+.pst .pbtn{background:none;border:1px solid var(--meok-3);border-radius:4px;padding:.45rem .9rem;font-size:.85rem;color:var(--meok);min-height:36px;white-space:nowrap;cursor:pointer}
+.pen .pst .pbtn{min-height:44px;font-size:.95rem}
+.pst textarea{flex:1 1 100%;box-sizing:border-box;width:100%;min-height:7rem;padding:.6rem .7rem;border:1px solid var(--meok-3);border-radius:4px;background:transparent;font:inherit;font-size:16px;line-height:1.7;color:var(--meok);resize:vertical}
 .pen #tpRule{display:block;width:100%;margin:0;padding:.5rem 2.4rem 0;font-size:.8rem;line-height:1.5;color:var(--inju);word-break:keep-all}
 .pen header{align-items:center;padding:calc(.45rem + env(safe-area-inset-top)) calc(1.2rem + env(safe-area-inset-right)) .45rem calc(1.6rem + env(safe-area-inset-left))}
 .pen nav{gap:.3rem;font-size:1rem}
@@ -288,7 +292,7 @@ nav button .n{color:var(--inju);margin-left:.25rem;font-variant-numeric:tabular-
         <div id="tpMirror" aria-hidden="true"></div>
         <textarea id="tpInput" placeholder="여기에 씁니다." spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
       </div>
-      <p id="tpRule">계속 다시 씁니다. 붙이기는 맥북에서.</p>
+      <p id="tpRule">계속 다시 씁니다. 다 썼으면 「복사」 → 스크리브너의 고른 자리에 붙이고 「삭제」.</p>
       <div class="tfoot">
         <button class="tb" id="tpLine" type="button">한 줄씩</button>
         <button class="tb" id="tpFix" type="button" title="지금 쓰는 대목을 몇 번이고 다시 치는 모드. 왼쪽 글은 바뀌지 않습니다.">고쳐쓰기</button>
@@ -1646,6 +1650,30 @@ function twLink(){
   a.onclick = function(e){ if(navigator.standalone) return; e.preventDefault(); try{ window.open(url, "typewriter"); }catch(x){ location.href = url; } };
   p.appendChild(a); return p;
 }
+/* ---- 붙여 넣기로 새 대목(2026년 12월 22일, 작가가 정함) — 아이패드에는 단축어 「다리」(맥의 글감통 서버로 가는 길)가 없다.
+   스크리브너에서 고칠 글을 복사 → 인박스의 「붙여 넣기」 → 스크리브너에서 고른 글과 같은 글감(origin 'scrivener', 작품 꼬리표 없음, pst:1) → 다시 쓰기 → 「복사」 → 「삭제」.
+   클립보드를 읽지 못하면(허락하지 않음 · 옛 브라우저) 함께 열린 글 칸에 손으로 붙이고 「시작」. 맥에서도 같은 단추가 보인다 */
+function pasteNew(text){
+  var t = normal(text || "").trim(); if(!t) return false;
+  var old = live().filter(function(m){ return m.origin === "scrivener" && normal(m.seed || "").trim() === t && !len(m.draft) && m.base === m.seed; })[0];
+  if(old){ tpOpen(old.id); return true; }
+  var at = Date.now(), it = { id:uid(), seed:t, base:t, baseAt:at, draft:"", at:at, origin:"scrivener", pst:1 };
+  S.items.push(it); save(); flushSoon(); tpOpen(it.id); return true;
+}
+function pasteBox(){
+  var b = el("div", "pst"), go = el("button", "pbtn", "붙여 넣기"), ta = document.createElement("textarea"), ok = el("button", "pbtn", "시작");
+  go.type = ok.type = "button"; ta.hidden = ok.hidden = true; ta.spellcheck = false;
+  go.title = "클립보드의 글(스크리브너에서 복사한 대목)을 새 글감으로 들여 쓰기 화면을 엽니다";
+  ta.placeholder = "스크리브너에서 복사한 글을 여기에 붙여 넣고 「시작」을 누릅니다";
+  go.onclick = function(){
+    ta.hidden = ok.hidden = false;
+    var p = null; try{ p = navigator.clipboard && navigator.clipboard.readText && navigator.clipboard.readText(); }catch(e){}
+    if(p && p.then) p.then(function(t){ if(!pasteNew(t)) toast("클립보드에 글이 없습니다 — 아래 칸에 붙여 넣으세요", 3200); }, function(){ try{ ta.focus(); }catch(e){} });
+    else try{ ta.focus(); }catch(e){}
+  };
+  ok.onclick = function(){ if(!pasteNew(ta.value)){ toast("붙여 넣은 글이 없습니다", 2400); try{ ta.focus(); }catch(e){} } };
+  b.appendChild(go); b.appendChild(ok); b.appendChild(ta); return b;
+}
 function renderList(){
   penLook(); var pen = penOnly();
   var w = $("#listWrap"); w.innerHTML = "";
@@ -1654,7 +1682,8 @@ function renderList(){
   function touched(m){ return Math.max(m.editedAt || 0, m.baseAt || 0, m.at || 0); }
   var xs = live().sort(function(a, b){ return touched(b) - touched(a); });
   w.appendChild(el("h2", "", "인박스" + (xs.length ? " · " + xs.length : "")));
-  w.appendChild(el("p", "lead", pen ? "여기서는 글감을 계발하며 계속 다시 씁니다. 글감을 누르면 쓰기 화면이 열립니다. 조사는 그 화면의 「출처」 칸에 붙입니다. 「초고로」 보내는 것은 맥북에서만 합니다." : "다시 쓰기를 기다리는 글감입니다. 누르면 쓰기 화면이 열립니다. 왼쪽을 보며 오른쪽에 다시 치고, 막히면 「왼쪽 창으로」. 다 키웠으면 「초고로」 — 그 작품의 스크리브너 「초고」 폴더로 갑니다. 조사는 「출처」 칸에 붙입니다."));   /* 12/19 밤(작가가 정함): 옛 400자 · 글감통 설명을 걷음 */
+  w.appendChild(el("p", "lead", "스크리브너 원고의 대목을 다시 쓰는 곳입니다. 스크리브너에서 고칠 글을 복사한 뒤 「붙여 넣기」를 누르면 왼쪽에 원문, 오른쪽에 빈 칸이 열립니다(맥에서는 단축어 「다리」로도 들어옵니다). 다시 쓴 뒤 「복사」 → 스크리브너의 고른 자리에 붙이고 → 「삭제」."));
+  w.appendChild(pasteBox());
   var sv = [], tb0   /* 12/21 밤(작가: 다 붙였다): 「스크리브너에 붙일 것」 칸을 걷었다 — 전에는 mqHere() ? scvWaiting() : [] */
      = topBar(sv.concat(xs)); if(tb0) w.appendChild(tb0);
   var tw0 = twLink(); if(tw0) w.appendChild(tw0);
@@ -1696,7 +1725,7 @@ function renderList(){
     return;
   }
   paste(sv);
-  if(!xs.length){ var b = el("div", "blank"); b.innerHTML = "기다리는 글감이 없습니다.<br>방점에서 글감의 제목을 누르거나 타이핑에서 '새 글감'을 누르면 여기로 들어옵니다."; w.appendChild(b); return; }
+  if(!xs.length){ var b = el("div", "blank"); b.innerHTML = "기다리는 글이 없습니다.<br>스크리브너에서 고칠 글을 복사한 뒤 위의 「붙여 넣기」를 누르세요."; w.appendChild(b); return; }
   xs.forEach(row);
   function row(m){
     var r = el("div", "ms" + (S.cur === m.id ? " cur" : ""));
