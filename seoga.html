@@ -680,15 +680,19 @@ function cmtVal(id){ const e=document.getElementById(id); return e?e.value.trim(
    (target 'sg'+기록 id, text {at, t: 글(+ 코멘트), work: 어느 작품의 자료, src: 「『제목』, 지은이, 쪽」}). 「방점으로」와 같은 줄(seoga.bjOut · bjFlush)로 올린다.
    모델 문장(quote)은 글감이 아니라 다리의 「모델로 저장」으로 가는 것이라 전처럼 다리로 보낸다. 보낸 때는 전처럼 dariAt에 적는다 */
 const srLine=s=>[s&&s.title?'『'+s.title+'』':'',s&&s.author||'',s&&s.page?s.page+'쪽':''].filter(Boolean).join(', ');
+/* 폴더로(2026년 12월 22일, 작가가 정함) — 아이디어는 이야기의 씨앗, 모델 문장은 그 씨앗을 글로 키울 때 참고할 문장 구성. 아이디어는 서랍이 아니라 writerKYS의 폴더로 간다:
+   쪽지 kind 'idea'(target 'sg'+기록 id, text {at, t, title, author, page, cmt, work}) → 맥의 글감통 서버가 스스로 읽어(3분마다) 책에 「어느 작품의 자료」가 있으면 자료/<작품>/(태그 「아이디어」), 없으면 아이디어/에.
+   함수 이름은 그대로 둔다(toSeorap). 전의 kind 'seorap' 쪽지는 올리지 않는다 */
+const wkOut=w=>w&&w.id?(String(w.id).indexOf('scv:')===0?String(w.id).slice(4):String(w.name||w.id)):'';
 function toSeorap(x,src,quiet){
-  if(x.dariAt&&!quiet&&!confirm('이 아이디어는 '+mdLabel(String(x.dariAt).slice(0,10))+'에 보냈습니다.\n타자기가 이미 받았으면 다시 들어가지 않습니다. 그래도 보낼까요?')) return false;
-  const wb=book(x.bookId), wk=wb&&wb.wk&&wb.wk.id?(wb.wk.name||wb.wk.id):'';
+  if(x.dariAt&&!quiet&&!confirm('이 아이디어는 '+mdLabel(String(x.dariAt).slice(0,10))+'에 보냈습니다.\n폴더에 이미 들어갔으면 다시 들어가지 않습니다. 그래도 보낼까요?')) return false;
+  const wb=book(x.bookId), wk=wkOut(wb&&wb.wk);
   let q=[]; try{ q=JSON.parse(localStorage.getItem(BJOUT)||'[]')||[]; }catch(e){ q=[]; }
-  q=q.filter(y=>!(y&&y.kind==='seorap'&&y.target==='sg'+x.id));
-  q.push({list:bjList(),kind:'seorap',target:'sg'+x.id,text:JSON.stringify({at:Date.now(),t:src.text+(src.cmt?'\n\n'+src.cmt:''),work:wk,src:srLine(src)})});
-  try{ localStorage.setItem(BJOUT,JSON.stringify(q)); }catch(e){ toast('서랍으로 보내지 못했습니다'); return false; }
+  q=q.filter(y=>!(y&&y.kind==='idea'&&y.target==='sg'+x.id));
+  q.push({list:bjList(),kind:'idea',target:'sg'+x.id,text:JSON.stringify({at:Date.now(),t:src.text,title:src.title||'',author:src.author||'',page:src.page||0,cmt:src.cmt||'',work:wk})});
+  try{ localStorage.setItem(BJOUT,JSON.stringify(q)); }catch(e){ toast('폴더로 보내지 못했습니다'); return false; }
   x.dariAt=new Date().toISOString(); x.updated=x.dariAt; saveR(); bjFlush();
-  if(!quiet){ toast('타자기의 서랍으로 보냈습니다 · 타자기에서 늘립니다'); render(); }
+  if(!quiet){ toast((wk?'「'+jakName(wk)+'」 자료 폴더':'아이디어 폴더')+'로 보냈습니다 · 맥의 글감통이 넣습니다'); render(); }
   return true;
 }
 function toDari(rid,quiet){
@@ -705,16 +709,17 @@ function toModel(x,src,quiet){
   if(x.dariAt&&!quiet&&!confirm('이 모델 문장은 '+mdLabel(String(x.dariAt).slice(0,10))+'에 보냈습니다.\n모델 폴더에 이미 들어갔으면 다시 들어가지 않습니다. 그래도 보낼까요?')) return false;
   let q=[]; try{ q=JSON.parse(localStorage.getItem(BJOUT)||'[]')||[]; }catch(e){ q=[]; }
   q=q.filter(y=>!(y&&y.kind==='model'&&y.target==='sg'+x.id));
-  q.push({list:bjList(),kind:'model',target:'sg'+x.id,text:JSON.stringify({at:Date.now(),t:src.text,title:src.title||'',author:src.author||'',page:src.page||0,cmt:src.cmt||''})});
+  q.push({list:bjList(),kind:'model',target:'sg'+x.id,text:JSON.stringify({at:Date.now(),t:src.text,title:src.title||'',author:src.author||'',page:src.page||0,cmt:src.cmt||'',work:wkOut((book(x.bookId)||{}).wk)})});
   try{ localStorage.setItem(BJOUT,JSON.stringify(q)); }catch(e){ toast('모델로 보내지 못했습니다'); return false; }
   x.dariAt=new Date().toISOString(); x.updated=x.dariAt; saveR();
-  bjFlush().then(()=>modelPull(true)).catch(()=>{});
-  if(!quiet){ toast('모델 폴더로 보냈습니다 · 맥의 서가가 넣습니다'); render(); }
+  bjFlush();
+  if(!quiet){ toast('모델 폴더로 보냈습니다 · 맥의 글감통이 넣습니다'); render(); }
   return true;
 }
 const MODEL_DONE='seoga.model.done';
 let mdBusy=false, mdAt=0;
 async function modelPull(force){
+  return 0;   /* 12/22(작가가 정함): 서가는 넣지 않는다 — 글감통 서버가 쪽지를 스스로 읽어 넣는다(seoga_loop). 둘이 함께 넣으면 카드가 겹친다. 아래는 쉬는 코드 */
   if(mdBusy||(!force&&Date.now()-mdAt<120000)||!sbCfg.url||!sbCfg.key) return 0;
   mdBusy=true; mdAt=Date.now(); let n=0;
   try{
@@ -744,9 +749,6 @@ async function modelPull(force){
   finally{ mdBusy=false; }
   return n;
 }
-setTimeout(()=>modelPull(true),6000);
-document.addEventListener('visibilitychange',()=>{ if(!document.hidden) modelPull(); });
-setInterval(()=>{ if(!document.hidden) modelPull(); },300000);
 /* ---------- 어느 작품의 자료 (2026년 12월 16일, 작가가 정함) ----------
    책마다 한 번 골라 두면(b.wk {id,name}) 그 책에서 다리로 보내는 아이디어에 작품 꼬리표(work)가 붙는다 — 글감 창에 뜨고 맥의 다리에서 「스크리브너로」 끝낸다. 모델 문장에는 붙이지 않는다(작품이 아니라 본보기).
    작품 목록은 snap과 같다: 다시 프로젝트 botaegi_kv의 scriv(스크리브너 프로젝트 이름) + works(타이핑의 끝나지 않은 초고). 다시의 주소는 이 브라우저에 이미 있는 것(마당 열쇠 → 타이핑 → 시작)을 읽는다.
@@ -828,11 +830,11 @@ async function pullWks(){
 function wkSel(b){
   const l=WKS.filter((x,i,a)=>a.findIndex(y=>jakKey(y.name)===jakKey(x.name))===i), o=b.wk&&b.wk.id?b.wk:null, w=o&&(l.find(x=>x.id===o.id)||l.find(x=>jakKey(x.name)===jakKey(o.name))||o); if(w&&!l.includes(w)) l.push(w); if(!l.length) return '';
   return `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0 0"><label for="wk-${b.id}" style="font-size:13px;white-space:nowrap">어느 작품의 자료</label>
-    <select id="wk-${b.id}" onclick="event.stopPropagation()" onchange="setWk('${b.id}',this.value)" style="font:inherit;font-size:14px;max-width:100%;padding:5px 8px" title="골라 두면 이 책에서 서랍으로 보내는 아이디어에 작품 꼬리표가 붙습니다"><option value="">writerKYS</option>${l.map(x=>`<option value="${esc(x.id)}"${w&&w.id===x.id?' selected':''}>${esc(jakName(x.name))}</option>`).join('')}</select></div>`;
+    <select id="wk-${b.id}" onclick="event.stopPropagation()" onchange="setWk('${b.id}',this.value)" style="font:inherit;font-size:14px;max-width:100%;padding:5px 8px" title="골라 두면 이 책의 아이디어가 그 작품의 자료 폴더(writerKYS/자료/작품)로 갑니다. 고르지 않으면 아이디어 폴더로"><option value="">writerKYS</option>${l.map(x=>`<option value="${esc(x.id)}"${w&&w.id===x.id?' selected':''}>${esc(jakName(x.name))}</option>`).join('')}</select></div>`;
 }
 function setWk(id,v){ const b=book(id); if(!b) return; const w=WKS.find(x=>x.id===v)||(b.wk&&b.wk.id===v?b.wk:null);
   if(w) b.wk={id:w.id,name:w.name}; else delete b.wk;
-  touch(b); save(); toast(w?'이제 이 책의 아이디어에 「'+jakName(w.name)+'」 꼬리표가 붙습니다':'작품 꼬리표를 뗐습니다'); }
+  touch(b); save(); toast(w?'이제 이 책의 아이디어는 「'+jakName(w.name)+'」 자료 폴더로 갑니다':'작품을 뗐습니다 · 아이디어는 아이디어 폴더로 갑니다'); }
 /* 책 열기(2026년 12월 16일, 작가가 정함) — 책의 PDF가 데본씽크에 있으면 그 문서의 링크(Copy Item Link)를 책에 적어 두고(b.doc = UUID) 바로 연다.
    쪽은 붙이지 않는다: PDF의 쪽과 책에 찍힌 쪽이 다르다. 붙여 넣은 글 가운데 x-devonthink-item:// 주소나 UUID만 받는다 */
 function docOf(v){ v=String(v||'').trim(); const m=/x-devonthink-item:\/\/([0-9A-Za-z-]{8,80})/i.exec(v)||/^([0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12})$/i.exec(v); return m?m[1]:''; }
@@ -846,7 +848,7 @@ function setDoc(id){ const b=book(id); if(!b) return; const d=askDoc(b); if(d===
   if(d) b.doc=d; else delete b.doc;
   touch(b); save(); toast(d?'책 링크를 적었습니다 · 「책 열기」로 엽니다':'책 링크를 뺐습니다');
   if(view==='read') keepReadInputs(render); else libRedraw(); }
-function dariBtn(x){ return `<button class="linkish" onclick="event.stopPropagation();toDari('${x.id}')" title="아이디어는 타자기의 서랍으로 보냅니다(타자기에서 늘려 「초고로」). 모델 문장은 writerKYS의 모델 폴더로 바로 갑니다(맥의 서가가 넣습니다)">${(()=>{ const q=dariSrc(x).kind==='quote', n=q?'모델로':'서랍으로'; return q&&x.modelAt?n+' · 넣음':x.dariAt?n+' · 보냄':n; })()}</button>`; }
+function dariBtn(x){ return `<button class="linkish" onclick="event.stopPropagation();toDari('${x.id}')" title="아이디어는 writerKYS의 아이디어 폴더로(책에 「어느 작품의 자료」가 있으면 그 작품의 자료 폴더로), 모델 문장은 모델 폴더로 갑니다 — 맥의 글감통이 넣습니다">${(()=>{ const q=dariSrc(x).kind==='quote', n=q?'모델로':'폴더로'; return q&&x.modelAt?n+' · 넣음':x.dariAt?n+' · 보냄':n; })()}</button>`; }
 function isQuote(x){ return !!x.quote&&(x.kind==='mark'||x.kind==='scan'); }
 function drawPool(){ return R.reads.filter(x=>((x.kind==='mark'&&x.bookId===JAR)||isQuote(x))&&!x.gone&&(x.text||'').trim()); }
 function drawHTML(){
@@ -2025,13 +2027,13 @@ function readPanel(b,reading){
     <div class="rrow"><label for="rp-page">쪽수 적기</label>
       <input type="number" inputmode="numeric" id="rp-page" value="${b.page||''}" placeholder="쪽" aria-label="현재 쪽" onkeydown="${ent('readSetPage')}"><span>쪽</span>
       <button class="ghost" onclick="readSetPage('${b.id}')">적기</button></div>
-    <div class="markbox"><div class="choices seg"><button class="choice${readQuote?'':' on'}" data-c="next" onclick="setReadQuote(false)" title="떠오른 생각 — 다리로 보내면 400자로 키워 정리 → 글감통의 카드(writerKYS card)로">아이디어</button><button class="choice${readQuote?' on':''}" data-c="best" onclick="setReadQuote(true)" title="본보기로 삼을 책의 문장 — 다리로 보내면 「모델로 저장」으로 바로 메모함의 모델(model)로">모델 문장</button></div>
+    <div class="markbox"><div class="choices seg"><button class="choice${readQuote?'':' on'}" data-c="next" onclick="setReadQuote(false)" title="이야기의 씨앗이 될 것 — 적으면 writerKYS의 아이디어 폴더로(책에 「어느 작품의 자료」가 있으면 그 작품의 자료 폴더로)">아이디어</button><button class="choice${readQuote?' on':''}" data-c="best" onclick="setReadQuote(true)" title="씨앗을 글로 키울 때 참고할 문장 — 적으면 writerKYS의 모델 폴더로">모델 문장</button></div>
       <div class="markrow"><div class="pg"><input type="number" inputmode="numeric" id="rm-page" placeholder="쪽" aria-label="쪽"></div>
-        <div class="tx"><textarea id="rm-text" rows="2" placeholder="${readQuote?'본보기로 삼을 책의 문장':'이 쪽에서 떠오른 생각 · 그냥 밑줄도 여기에'}" aria-label="${readQuote?'모델 문장':'아이디어'}" onkeydown="${ent('readAddMark')}"></textarea></div></div>
+        <div class="tx"><textarea id="rm-text" rows="2" placeholder="${readQuote?'본보기로 삼을 책의 문장':'이야기의 씨앗이 될 것 · 새로운 발상'}" aria-label="${readQuote?'모델 문장':'아이디어'}" onkeydown="${ent('readAddMark')}"></textarea></div></div>
       <div class="markrow"><div class="pg"></div><div class="tx"><textarea id="rm-cmt" rows="1" placeholder="${cmtPh(readQuote)}" aria-label="${cmtName(readQuote)}" onkeydown="${ent('readAddMark')}"></textarea></div></div>
       <div class="markfoot"><div class="hint">적은 쪽이 현재 쪽보다 뒤이면 현재 쪽도 함께 올라갑니다</div>
-        <span class="twobtn">${readQuote?'':`<button class="linkish" onclick="readAddMark('${b.id}',true)" title="책에 적고, 같은 글을 타자기의 서랍으로도 보냅니다. 타자기에서 늘려 「초고로」 보냅니다">적고 서랍으로</button>`}
-        <button class="ghost" style="padding:7px 16px" onclick="readAddMark('${b.id}')"${readQuote?' title="서가에 적고 다리로도 보냅니다 · 다리에서 「모델로 저장」을 누르면 메모함의 모델로 갑니다"':''}>적기</button></span></div>
+        <span class="twobtn">
+        <button class="ghost" style="padding:7px 16px" onclick="readAddMark('${b.id}')" title="서가에 적고 writerKYS의 폴더로도 보냅니다">적기</button></span></div>
       <div class="markscan"><button class="toggle${readScanWanted(b)?' on':''}" onclick="toggleReadScan('${b.id}')"><span class="box"></span>이 쪽을 스캔한다${borrowedNow(b)?' · 빌린 책':''}</button>${vflatBtn()}</div></div>
     ${docHTML(b)}${wkSel(b)}
     ${reading?`<div class="acts"><button onclick="toBang('${b.id}')" title="언제까지 읽을지 적어 방점의 읽기 일로 보냅니다 · 이미 있으면 날짜만 바꿉니다">언제까지</button><button onclick="finishRead('${b.id}')">완독</button><button onclick="quitRead('${b.id}')">그만 읽기</button></div>`
@@ -2057,7 +2059,7 @@ function toggleReadScan(id){
    목록 탭에서 적는 코멘트(addMarkTo)는 지금처럼 쪽을 건드리지 않는다(훑으며 적는 것은 독서가 아니다). */
 function readAddMark(id,dari){
   const b=book(id), i=document.getElementById('rm-text'); if(!b||!i) return; const t=i.value.trim();
-  const qt=readQuote, what=qt?'모델 문장':'아이디어'; if(qt) dari=true;   /* 모델 문장은 적으면 늘 다리로(2026년 12월 4일, 작가가 정함) — 키울 일이 없어 인박스에 일감이 쌓이지 않는다. 아이디어는 고른다 */   /* 2026년 12월 4일(작가가 정함): 화면의 이름 밑줄 → 모델 문장, 코멘트 → 아이디어. 저장 모양(quote)은 그대로 */
+  const qt=readQuote, what=qt?'모델 문장':'아이디어'; dari=true;   /* 12/22: 아이디어도 적으면 늘 폴더로 */   /* 모델 문장은 적으면 늘 다리로(2026년 12월 4일, 작가가 정함) — 키울 일이 없어 인박스에 일감이 쌓이지 않는다. 아이디어는 고른다 */   /* 2026년 12월 4일(작가가 정함): 화면의 이름 밑줄 → 모델 문장, 코멘트 → 아이디어. 저장 모양(quote)은 그대로 */
   if(!t){ toast(qt?'모델 문장을 적어주세요':'아이디어를 적어주세요'); i.focus(); return; }
   const page=pageVal('rm-page'), now=new Date().toISOString(), scan=readScanWanted(b);
   const rec={id:uid(),kind:scan?'scan':'mark',bookId:b.id,title:b.title,page,text:t,date:today(),at:now,updated:now}; if(qt) rec.quote=true;
@@ -2065,8 +2067,8 @@ function readAddMark(id,dari){
   R.reads.push(rec); readQuote=false;
   if(page>(b.page||0)){ logPage(b,page); save(); }
   saveR(); const sent=dari?toDari(rec.id,true):false; render();
-  if(!scan){ toast(what+(qt?'을':'를')+' 책에 저장했습니다'+(sent?(qt?' · 모델 폴더로도 보냈습니다':' · 서랍으로도 보냈습니다'):'')); return; }
-  toast(what+(qt?'을':'를')+' 저장했습니다'+(sent?(qt?' · 모델 폴더로도 보냈습니다':' · 서랍으로도 보냈습니다'):'')+' · 스캔 단축어를 엽니다');
+  if(!scan){ toast(what+(qt?'을':'를')+' 책에 저장했습니다'+(sent?(qt?' · 모델 폴더로도 보냈습니다':' · 아이디어 폴더로도 보냈습니다'):'')); return; }
+  toast(what+(qt?'을':'를')+' 저장했습니다'+(sent?(qt?' · 모델 폴더로도 보냈습니다':' · 아이디어 폴더로도 보냈습니다'):'')+' · 스캔 단축어를 엽니다');
   runShortcut(R.settings.sc.scan||'스캔',scanTag(b.title)+'|'+(page||''),rec.id);
 }
 /* 완독 · 그만 읽기: 읽는 중 목록에서 빼면서 남기기와 처분 가운데 하나를 묻는다.
