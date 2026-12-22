@@ -33,6 +33,11 @@ ul.books{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
 ul.books li{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:13px 2px;border-bottom:1px solid var(--line);font-size:17px;line-height:1.45;cursor:pointer}
 ul.books li:active{background:rgba(63,85,102,.07)}
 ul.books li .m{font-size:13.5px;color:var(--ink-soft);white-space:nowrap;font-variant-numeric:tabular-nums}
+/* 목록에서 쪽 바로 적기(2026-12-22, 작가가 정함) — 쪽 번호를 누르면 그 자리가 숫자 칸. 누르는 자리를 넉넉히(줄 높이만큼) */
+ul.books li .m.pe{margin:-13px -2px -13px 0;padding:13px 2px 13px 14px;border-bottom:1px dotted transparent}
+ul.books li .m.pe u{text-decoration:none;border-bottom:1px dotted var(--ink-soft);padding-bottom:1px}
+ul.books li .m.pe input{width:4.2em;font-size:18px;text-align:right;padding:2px;border-bottom:1px solid var(--seal);color:var(--ink);font-variant-numeric:tabular-nums}
+header h1.go{cursor:pointer}
 details{margin-top:30px}
 details summary{font-size:14.5px;color:var(--ink-soft);letter-spacing:.12em;padding:6px 0;cursor:pointer}
 .empty{color:var(--ink-soft);font-size:15px;padding:22px 0;border-bottom:1px solid var(--line)}
@@ -72,7 +77,7 @@ a.linkish{display:inline-block}
 </style>
 </head>
 <body>
-<header><h1>쪽 적기</h1><span class="st" id="st"></span></header>
+<header><h1 id="hd" onclick="headTap()">쪽 적기</h1><span class="st" id="st"></span></header>
 <div id="scanst" hidden onclick="scanSay('')"></div>
 <main id="view"></main>
 <div id="toast"></div>
@@ -247,7 +252,9 @@ async function flush(){
 function render(){
   const el=document.getElementById('view');
   if(setup||!cfg.url||!cfg.key){ el.innerHTML=setupHTML(); return; }
+  { const a=document.activeElement; if(pgId&&a&&a.id==='lpg'&&view==='list') return; }   /* 목록에서 쪽을 치는 동안에는 다시 그리지 않는다(뒤에서 받아 온 것 때문에 치던 숫자가 사라지지 않게) */
   el.innerHTML=view==='add'&&draft?addHTML():view==='book'&&cur?bookHTML():listHTML();
+  { const h=document.getElementById('hd'); if(h) h.classList.toggle('go',view==='add'||(view==='book'&&!!cur)); }
   setState(state);
   if(focusPg&&view==='book'){ focusPg=false; setTimeout(()=>{ const i=document.getElementById('pg'); if(i){ try{ i.focus(); i.select(); }catch(e){} } },80); }
 }
@@ -262,7 +269,27 @@ function saveCfg(){
   if(!/^https?:\/\/\S+$/.test(u)||!k){ toast('주소와 키를 모두 넣어주세요'); return; }
   cfg={url:u,key:k}; lsSet(SBKEY,cfg); setup=false; render(); load();
 }
-function li(b,reading){ return `<li onclick="openBook('${b.id}')"><span>${esc(b.title)}${!reading&&b.reread?' <small style="color:var(--seal)">다시 읽기</small>':''}</span>${reading?`<span class="m">${b.page}쪽</span>`:''}</li>`; }
+/* 목록에서 쪽 바로 적기(2026-12-22, 작가가 정함): 읽는 중인 책의 쪽 번호를 누르면 그 자리에서 읽은 쪽만 적는다(상세로 들어가지 않는다). 제목 · 줄의 다른 곳은 전처럼 상세로.
+   아이폰의 숫자 자판에는 줄바꿈이 없으니 자판의 「완료」(칸에서 나감)에 적는다. 빈 칸 · 같은 쪽이면 아무것도 적지 않는다. 적는 것은 상세에서 쪽만 적을 때와 같은 줄(apply의 setPage — 앞쪽으로도 바뀐다) */
+let pgId=null;
+function li(b,reading){ return `<li onclick="openBook('${b.id}')"><span>${esc(b.title)}${!reading&&b.reread?' <small style="color:var(--seal)">다시 읽기</small>':''}</span>${reading?(pgId===b.id
+  ?`<span class="m pe" onclick="event.stopPropagation()"><input type="number" inputmode="numeric" id="lpg" value="${b.page||''}" aria-label="읽은 쪽" onblur="pgSave('${b.id}')" onkeydown="pgKey(event)">쪽</span>`
+  :`<span class="m pe" onclick="event.stopPropagation();pgEdit('${b.id}')" title="읽은 쪽 적기"><u>${b.page}쪽</u></span>`):''}</li>`; }
+function pgEdit(id){ pgId=id; render(); const e=document.getElementById('lpg'); if(e){ e.focus(); try{ e.select(); }catch(x){} } }
+function pgKey(e){ if(e.key==='Enter'){ e.preventDefault(); e.target.blur(); } else if(e.key==='Escape'){ e.preventDefault(); pgId=null; render(); } }
+function pgSave(id){
+  if(pgId!==id) return;
+  const e=document.getElementById('lpg'), v=e?parseInt(e.value,10):0, to=v>0?v:0, b=findB(id); pgId=null;
+  if(!b||!to||to===(b.page||0)){ render(); return; }
+  const now=new Date().toISOString();
+  out.push({bookId:b.id,mid:uid(),to,text:'',scan:false,quote:false,date:today(),at:now}); lsSet(OUTKEY,out);
+  b.page=to; b.last=now; C.reading.sort((a,z)=>z.last.localeCompare(a.last)); lsSet(CACHEKEY,C);
+  toast('『'+(b.title||'')+'』 '+to+'쪽');
+  render();
+  setState('busy'); lastFlush=flush(); lastFlush.then(()=>load(),()=>setState('err'));
+}
+/* 머리의 「쪽 적기」(2026-12-22, 작가가 정함) — 책 화면 · 새 책 담기에서 누르면 목록으로 */
+function headTap(){ if(view==='add'){ draft=null; back(); } else if(view==='book') back(); }
 function listHTML(){
   const r=C.reading, w=C.wait;
   return `<section><h2 class="sec"><span class="dot"></span>읽는 중${r.length?' · '+r.length+'권':''}</h2>
