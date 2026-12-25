@@ -44,6 +44,12 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .msg{font-size:14px;color:#9b3b32;margin:10px 2px;min-height:1.2em;word-break:keep-all}
 .msg.ok{color:var(--soft)}
 textarea{width:100%;font:inherit;font-size:14px;border:1.2px solid var(--ink);border-radius:8px;padding:8px;min-height:84px;background:#fff}
+.tabs{display:flex;gap:8px;margin:0 0 14px}
+.tabs button{flex:1;border:1.5px solid var(--ink);border-radius:22px;background:transparent;padding:9px 0;font-size:16px;min-height:44px}
+.tabs button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.pg{display:flex;align-items:center;gap:10px;background:var(--paper);border:1.5px solid var(--ink);border-radius:12px;padding:12px 16px;margin:0 0 4px;font-size:16px;word-break:keep-all}
+.pg span{flex:1;min-width:0}
+.pg input{width:5.2em;font:inherit;font-size:22px;text-align:right;border:1.2px solid var(--ink);border-radius:8px;padding:6px 8px;background:#fff;font-variant-numeric:tabular-nums}
 .sm{font-size:14px;border:1.2px solid var(--ink);border-radius:8px;background:#fff;padding:6px 14px;margin-top:8px}
 </style>
 </head><body>
@@ -56,7 +62,12 @@ textarea{width:100%;font:inherit;font-size:14px;border:1.2px solid var(--ink);bo
 /* ── 두 화면(pomo-sijak.html · pomo-kkeut.html)에 똑같이 들어 있는 부분 — 고치면 둘 다 ──
    포모도로(2026년 12월 25일, 작가가 정함): 「포모 시작」에서 작품을 고르면 표 madang 줄 'soseol-run'에 「하는 중」을 적고(cur.pomo = 25) 단축어 「포모도로」.
    「포모 끝」의 「끝」이 그때까지의 시간을 줄 'runlog-YYYY-MM'에 한 줄로 적고(pomo:1) 「하는 중」을 지우고 단축어 「휴식」(채운 것이 넷째마다 「긴휴식」).
-   줄의 모양은 마당의 것 그대로(마당 RUN · LOG — 바꾸면 마당 · 방점 · 대시보드 jangpyeon.py · 이 둘을 함께). 주소 · 키는 파일에 없다 — 같은 브라우저의 'madang.keys'(없으면 'pomo.keys'). */
+   줄의 모양은 마당의 것 그대로(마당 RUN · LOG — 바꾸면 마당 · 방점 · 대시보드 jangpyeon.py · 이 둘을 함께). 주소 · 키는 파일에 없다 — 같은 브라우저의 'madang.keys'(없으면 'pomo.keys').
+   독서 포모도로(2026년 12월 25일 밤, 작가가 정함 — 책 한 권에 드는 포모도로를 예측하려고): 「포모 시작」의 「독서」 탭에서 책(방점의 읽기 일)을 고르면 cur.k 'read'
+   {tid:방점 일 id, bid:서가의 책 id, n:책 제목, fp:시작할 때의 쪽, pomo:25}. 「포모 끝」이 읽은 데까지(쪽)를 묻고, 줄에 k:'read' · bid · fp · tp를 적고,
+   서가의 쪽 적기와 똑같이 seoga_reads의 그날 줄 · seoga_books의 지금 쪽을 고친다(pageRows — Story/seoga/seoga-phone.html의 apply와 같은 규칙. 바꾸면 함께 · 마당의 것도).
+   책마다 든 포모도로와 그 사이 읽은 쪽은 표 madang 줄 'dokseo-st' {v:1, b:{책 id:{판 id:[포모도로, 쪽]}}}에 쌓는다 — 남은 포모도로 = 남은 쪽 ÷ (쪽 ÷ 포모도로).
+   고른 책은 줄 'dokseo' {v:1, id:방점 일 id, bid, at}(마당의 「독서」 탭과 맞춘다). 글쓰기와 독서의 수는 따로 센다: 글쓰기는 넷째(CHECK), 독서는 둘째(RCHECK)에 그 기본 루틴 체크. */
 const $ = s => document.querySelector(s);
 const lsJson = k => { try{ return JSON.parse(localStorage.getItem(k) || 'null'); }catch(e){ return null; } };
 const lsSet = (k, v) => { try{ localStorage.setItem(k, JSON.stringify(v)); return true; }catch(e){ return false; } };
@@ -64,9 +75,9 @@ const lsDel = k => { try{ localStorage.removeItem(k); }catch(e){} };
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
 const pad = n => String(n).padStart(2, '0');
 const oneLine = s => String(s || '').replace(/\s+/g, ' ').trim();
-const POMO = 25, OVER = 10, SPRINT = 4, CHECK = 4, STALE = 18 * 3600000;   // 25분 · 10분 넘게 넘기면 25분으로 · 넷이 한 스프린트 · 채운 것이 넷째(한 스프린트)에 기본 루틴 「글쓰기」 체크(12/25 저녁 — 낮에는 둘째부터였다) · 18시간 지난 「하는 중」은 잊은 것(마당과 같다)
+const POMO = 25, OVER = 10, SPRINT = 4, CHECK = 4, RCHECK = 2, STALE = 18 * 3600000;   // 25분 · 10분 넘게 넘기면 25분으로 · 넷이 한 스프린트 · 채운 것이 넷째(한 스프린트)에 기본 루틴 「글쓰기」 체크(12/25 저녁 — 낮에는 둘째부터였다) · 18시간 지난 「하는 중」은 잊은 것(마당과 같다)
 const SC = { go:'포모도로', rest:'휴식', long:'긴휴식' };
-const RUN_ROW = 'soseol-run', LOG_ROW = m => 'runlog-' + m, PEND = 'pomo.pend';
+const RUN_ROW = 'soseol-run', LOG_ROW = m => 'runlog-' + m, PEND = 'pomo.pend', ST_ROW = 'dokseo-st', SEL_ROW = 'dokseo';
 const DEV = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'ipad'
   : /iPhone|iPod/.test(navigator.userAgent) ? 'iphone' : /Android/.test(navigator.userAgent) ? 'phone' : 'mac';   // 마당의 HARU_DEV와 같다
 const keyOf = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
@@ -96,8 +107,40 @@ let S = { ok: false, run: null, log: {}, at: 0 }, busy = false, said = '';
 const cur = () => { const c = S.run && S.run.cur; return c && c.at && Date.now() - c.at < STALE ? c : null; };
 const months = () => [...new Set([logMon(Date.now()), logMon(Date.now() - 864e5), ...(cur() ? [logMon(cur().at)] : [])])];
 const lines = () => Object.values(S.log).flatMap(it => Object.values(it || {})).filter(x => x && x.id && x.at && !x.del);
-const fullToday = () => lines().filter(x => x.pomo && x.done && dayOf(x.at) === dayOf(Date.now())).length;   // 오늘 25분을 채운 포모도로 — 작품을 가리지 않는다
-/* 못 올린 것(pomo.pend {run, line, act})을 다시: 끝냄 쪽지는 그날 것이고 오늘 간 것이 없을 때만, 줄은 그 달을 새로 받아 끼워 올리고, 「하는 중」은 표의 것이 더 옛것일 때만 */
+const kindOf = x => x && x.k === 'read' ? 'read' : 'pen';
+const fullToday = k => lines().filter(x => x.pomo && x.done && kindOf(x) === (k || 'pen') && dayOf(x.at) === dayOf(Date.now())).length;   // 오늘 25분을 채운 포모도로 — 작품 · 책을 가리지 않고, 글쓰기와 독서는 따로
+/* 서가의 표(미래 프로젝트 — 마당과 같은 열쇠)에 쪽 적기. 서가의 규칙: 같은 날 같은 책은 한 줄(id 'pg-<책id>-<날짜>')을 덮어쓰고, 끝 표시(end) · 지운 표시(gone)가 붙은 줄은 두고 새 줄 */
+async function tPut(table, rows, quick){
+  const body = JSON.stringify(rows);
+  const r = await fetch(K.url + '/rest/v1/' + table, { method: 'POST', headers: { ...hdr(), 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }, body, keepalive: !!quick && body.length < 20000 });
+  if (!r.ok) throw new Error('쓰기 ' + r.status);
+}
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const bookGet = async bid => { const g = await sbGet('seoga_books?select=id,data&id=eq.' + enc(bid)); return (g[0] && g[0].data) || null; };
+const pgDay = async (bid, date) => (await sbGet('seoga_reads?select=id,data&data->>kind=eq.page&data->>bookId=eq.' + enc(bid) + '&data->>date=eq.' + enc(date))).map(r => r.data).filter(Boolean);
+function pageRows(b, day, p){   // b: 책, day: 그날 그 책의 쪽 줄들, p: {to, date, at} → {row, book, now} · 고칠 것이 없으면 null
+  const was = +b.page || 0, to = Math.round(+p.to || 0); if (!(to > 0) || to === was || b.purged) return null;
+  const now = new Date().toISOString(), old = day.find(y => y.kind === 'page' && y.bookId === b.id && y.date === p.date && !y.end && !y.gone), base = 'pg-' + b.id + '-' + p.date;
+  const row = old ? Object.assign({}, old, { page: to }) : { id: day.some(y => y.id === base) ? base + '-' + uid() : base, kind: 'page', bookId: b.id, title: b.title, date: p.date, from: was, page: to };
+  row.at = p.at; row.updated = now;
+  return { row, book: Object.assign({}, b, { page: to, pageAt: p.date, updated: now }), now };
+}
+const pageSend = (r, quick) => Promise.all([ tPut('seoga_reads', [{ id: r.row.id, data: r.row, updated_at: r.now }], quick), tPut('seoga_books', [{ id: r.book.id, data: r.book, updated_at: r.now }], quick) ]);
+async function pagePut(p){ const b = await bookGet(p.bid); if (!b) return; const r = pageRows(b, await pgDay(p.bid, p.date), p); if (r) await pageSend(r); }
+/* 책마다 든 포모도로: s = {bid, id:판 id, p:포모도로, g:쪽}. 판 id로 적어 두 번 보내도 한 번만 */
+async function stPut(s, pre, quick){
+  let d = pre; if (!d){ const j = await sbGet('madang?select=data&id=eq.' + ST_ROW); d = (j[0] && j[0].data) || null; }
+  const b = Object.assign({}, (d && d.b) || {}); b[s.bid] = Object.assign({}, b[s.bid], { [s.id]: [s.p, s.g] });
+  await sbPut(ST_ROW, { v: 1, b }, quick); return { v: 1, b };
+}
+const stSum = o => Object.values(o || {}).reduce((a, v) => [a[0] + (+(v && v[0]) || 0), a[1] + (+(v && v[1]) || 0)], [0, 0]);
+function bookStat(ST, bid){   // 이 책에 든 포모도로 p · 그 사이 읽은 쪽 g · 포모도로 하나에 읽은 쪽 rate(없으면 0) · 모든 책의 평균 avg
+  const B = (ST && ST.b) || {}, [p, g] = stSum(B[bid]); let P = 0, G = 0;
+  Object.values(B).forEach(o => { const [a, c] = stSum(o); if (c > 0 && a > 0){ P += a; G += c; } });
+  return { p, g, rate: g > 0 && p > 0 ? g / p : 0, avg: G > 0 && P > 0 ? G / P : 0 };
+}
+const f1 = v => String(Math.round(v * 10) / 10);
+/* 못 올린 것(pomo.pend {run, line, act, page, st, sel})을 다시: 끝냄 쪽지는 그날 것이고 오늘 간 것이 없을 때만, 줄은 그 달을 새로 받아 끼워 올리고, 「하는 중」은 표의 것이 더 옛것일 때만 */
 async function flush(){
   const p = lsJson(PEND); if (!p) return true;
   try{
@@ -110,6 +153,9 @@ async function flush(){
       if (!d || (+d.at || 0) < (+p.run.at || 0)) await sbPut(RUN_ROW, p.run);
     }
     if (p.act && p.act.day === keyOf(new Date()) && !(await actSent(p.act.target))) await actPut(p.act);
+    if (p.page) await pagePut(p.page);
+    if (p.st) await stPut(p.st);
+    if (p.sel){ const j = await sbGet('madang?select=data&id=eq.' + SEL_ROW), d = (j[0] && j[0].data) || null; if (!d || (+d.at || 0) < (+p.sel.at || 0)) await sbPut(SEL_ROW, p.sel); }
     lsDel(PEND); return true;
   }catch(e){ return false; }
 }
@@ -128,7 +174,7 @@ async function load(extra){
   finally{ busy = false; draw(); }
 }
 function dots(n){ const k = n % SPRINT, left = SPRINT - k; return '<div class="dots">' + [0, 1, 2, 3].map(i => `<i class="${i < k ? 'on' : ''}"></i>`).join('') + `<span>${n ? (k ? `${left}번 더 하면 스프린트` : `스프린트 ${n / SPRINT}개`) : '오늘은 아직'}</span></div>`; }
-function head(){ $('#cnt').textContent = S.ok ? `오늘 ${fullToday()}번` : ''; }
+function head(){ const a = fullToday('pen'), b = fullToday('read'); $('#cnt').textContent = S.ok ? (b ? `글쓰기 ${a} · 독서 ${b}` : `오늘 ${a}번`) : ''; }
 function keyBox(){ return `<div class="card"><h2>열쇠가 없습니다</h2><p>이 브라우저에서 마당을 한 번 열어 두면 저절로 읽습니다. 마당을 쓰지 않는 브라우저라면, 마당의 열쇠 꾸러미에서 「내보내기」로 복사한 글을 아래에 붙여 주세요.</p><textarea id="kin" placeholder="마당열쇠 {…}"></textarea><button class="sm" id="kok">넣기</button></div>`; }
 function keyWire(){ const b = $('#kok'); if (!b) return; b.onclick = () => { let j = null; try{ j = JSON.parse($('#kin').value.trim().replace(/^마당열쇠\s*/, '')); }catch(e){} if (!j || !j.mr || !j.mr.url || !j.mr.key){ $('#msg').textContent = '마당에서 내보낸 글이 아닙니다.'; return; } lsSet('pomo.keys', { mr: j.mr, list: j.list || '' }); K = keys(); boot(); }; }
 const minOf = c => Math.floor((Date.now() - c.at) / 60000);
@@ -138,8 +184,11 @@ window.addEventListener('pageshow', e => { if (e.persisted) boot(); });
 setInterval(() => { const t = $('#clock'), c = cur(); if (t && c) t.textContent = clock(c); if (typeof tick === 'function') tick(); if (S.ok && Date.now() - S.at > 60000 && !document.hidden) boot(); }, 1000);
 /* ── 여기까지 같은 부분 ── */
 
-/* ── 포모 시작 ── 작품 = 마당의 「소설」 칸과 같은 법(방점의 쓰기 · 개정 일 가운데 스크리브너 링크가 있고 끝내지 않은 것 — 마당 novList. 바꾸면 함께). 마당이 고른 작품(줄 'soseol')을 맨 위에 — 읽기만 한다 */
-let W = null, SEL = null;
+/* ── 포모 시작 ── 탭 둘(12/25 밤): 「글쓰기」 · 「독서」. 보던 탭은 이 기기에만('pomo.tab').
+   작품 = 마당의 「소설」 칸과 같은 법(방점의 쓰기 · 개정 일 가운데 스크리브너 링크가 있고 끝내지 않은 것 — 마당 novList. 바꾸면 함께). 마당이 고른 작품(줄 'soseol')을 맨 위에 — 읽기만 한다.
+   책 = 방점의 읽기 일(kind 'read') 가운데 끝내지 않았고 서가의 책(ref.id)이 붙은 것 — 마당의 「독서」 탭(rdList)과 같은 법. 고른 책(줄 'dokseo')을 맨 위에, 다른 책으로 시작하면 그 책을 고른 것으로 적는다.
+   책 줄: 지금 쪽 / 전체 쪽 · 든 포모도로 · 남은 포모도로(남은 쪽 ÷ 이 책에서 포모도로 하나에 읽은 쪽, 아직 없으면 다른 책들의 평균) · 「언제까지」가 있으면 오늘 어디까지 */
+let W = null, SEL = null, B = null, RSEL = null, ST = null, TAB = lsJson('pomo.tab') === 'read' ? 'read' : 'pen';
 const jakNorm = v => String(v || '').normalize('NFC').replace(/\s+/g, '').toLowerCase();
 const jakCode = u => {
   if (!/^(x-scrivener-item|scrivener):/i.test(String(u || '').trim())) return '';
@@ -147,42 +196,87 @@ const jakCode = u => {
   const m = /([^\/]+)\.scriv(?=[\/?#]|$)/i.exec(s.normalize('NFC')), c = m ? m[1].trim() : '';
   return !c || c === 'writerKYS' || c === '템플릿' ? '' : c;
 };
-const extra = () => Promise.all([ sbGet('bangjeom?id=eq.' + encodeURIComponent(K.list) + '&select=tasks:data->tasks'), sbGet('madang?select=data&id=eq.soseol') ]);
+const readTasks = T => (Array.isArray(T) ? T : []).filter(t => t && !t.done && !t.echo && !t.hold && t.kind === 'read' && t.ref && t.ref.id);
+const extra = async () => {
+  const x = await Promise.all([ sbGet('bangjeom?id=eq.' + enc(K.list) + '&select=tasks:data->tasks'), sbGet('madang?select=id,data&id=in.(soseol,' + SEL_ROW + ',' + ST_ROW + ')') ]);
+  const ids = [...new Set(readTasks(x[0] && x[0][0] && x[0][0].tasks).map(t => String(t.ref.id)))];
+  const y = ids.length ? await Promise.all([ sbGet('seoga_books?select=id,data&id=in.(' + ids.map(enc).join(',') + ')'), sbGet('seoga_reads?select=data&data->>kind=eq.page&data->>date=eq.' + enc(keyOf(new Date()))) ]) : [[], []];
+  return [x[0], x[1], y[0], y[1]];
+};
 function gotExtra(x){
-  const T = x && x[0] && x[0][0] && x[0][0].tasks, d = x && x[1] && x[1][0] && x[1][0].data;
-  SEL = d && d.id ? d : null;
+  const T = x && x[0] && x[0][0] && x[0][0].tasks, rows = {}; ((x && x[1]) || []).forEach(r => { rows[r.id] = r.data; });
+  const d = rows.soseol; SEL = d && d.id ? d : null; RSEL = rows[SEL_ROW] && rows[SEL_ROW].id ? rows[SEL_ROW] : null; ST = rows[ST_ROW] || null;
   W = (Array.isArray(T) ? T : []).filter(t => t && !t.done && !t.echo && !t.gam && !t.hold && /^(write|bon|gae|rev)$/.test(t.kind || '') && jakCode(t.url))
     .map(t => ({ id: String(t.id), code: jakCode(t.url), due: String(t.due || '').slice(0, 10), name: oneLine(t.text) + (t.kind === 'rev' && !/개정/.test(t.text) ? ' (개정)' : ''), rev: /^(rev|gae)$/.test(t.kind || '') }));
   const isSel = w => !!SEL && (w.id === String(SEL.id) || jakNorm(w.code) === jakNorm(SEL.code));
   W.forEach(w => { w.sel = isSel(w); });
   if (W.filter(w => w.sel).length > 1){ const one = W.find(w => w.id === String(SEL.id)) || W.find(w => w.sel); W.forEach(w => { w.sel = w === one; }); }
-  W.sort((a, b) => (b.sel - a.sel) || ((a.due || '9') < (b.due || '9') ? -1 : (a.due || '9') > (b.due || '9') ? 1 : 0));
+  const byDue = (a, b) => (b.sel - a.sel) || ((a.due || '9') < (b.due || '9') ? -1 : (a.due || '9') > (b.due || '9') ? 1 : 0);
+  W.sort(byDue);
+  const BK = {}; ((x && x[2]) || []).forEach(r => { if (r && r.data) BK[String(r.id)] = r.data; });
+  const first = {}; ((x && x[3]) || []).forEach(r => { const p = r && r.data; if (!p || p.gone || !p.bookId) return; const f = +p.from || 0; if (first[p.bookId] == null || f < first[p.bookId]) first[p.bookId] = f; });   // 오늘 그 책을 읽기 시작한 쪽
+  B = readTasks(T).map(t => { const bid = String(t.ref.id), b = BK[bid] || {}; return { id: String(t.id), bid, name: oneLine(b.title || t.ref.name || t.text), due: String(t.due || '').slice(0, 10), page: +b.page || 0, total: +b.total || 0, start: first[bid] != null ? first[bid] : +b.page || 0, known: !!BK[bid] }; });
+  B.forEach(b => { b.sel = !!RSEL && (b.id === String(RSEL.id) || b.bid === String(RSEL.bid)); });
+  if (B.filter(b => b.sel).length > 1){ const one = B.find(b => b.id === String(RSEL.id)) || B.find(b => b.sel); B.forEach(b => { b.sel = b === one; }); }
+  B.sort(byDue);
+}
+/* 책 줄의 작은 글 — 마당의 「독서」 탭(rdInfo)과 같은 셈(바꾸면 함께) */
+function bookInfo(b){
+  const s = bookStat(ST, b.bid), left = b.total ? Math.max(0, b.total - b.page) : 0, rate = s.rate || s.avg, a = [];
+  a.push(b.total ? `${b.page} / ${b.total}쪽` : `${b.page}쪽`);
+  if (s.p) a.push(`든 포모도로 ${f1(s.p)}`);
+  if (b.total && !left) a.push('다 읽었습니다');
+  else if (left && rate) a.push(`남은 ${f1(Math.ceil(left / rate * 2) / 2)}개쯤${s.rate ? '' : '(다른 책 평균)'}`);
+  let today = '';
+  if (b.due && b.total && left){
+    const t0 = new Date(); t0.setHours(12, 0, 0, 0); const days = Math.max(1, Math.round((new Date(b.due + 'T12:00:00') - t0) / 864e5) + 1), tgt = Math.min(b.total, b.start + Math.ceil((b.total - b.start) / days));
+    today = b.page >= tgt ? '오늘 몫을 읽었습니다' : `오늘 ${tgt}쪽까지`;
+  }
+  return a.join(' · ') + (today ? '<br>' + today : '') + (b.sel ? '<br>지금 읽는 책' : '');
 }
 const boot = () => load(extra);
+const tabs = () => `<div class="tabs" role="group" aria-label="글쓰기와 독서 가운데 고르기"><button type="button" data-tab="pen" aria-pressed="${TAB === 'pen'}">글쓰기</button><button type="button" data-tab="read" aria-pressed="${TAB === 'read'}">독서</button></div>`;
 function draw(){
   head(); const M = $('#main'); $('#msg').textContent = said; $('#msg').className = 'msg';
   if (!K){ M.innerHTML = keyBox(); keyWire(); return; }
   if (!S.ok){ M.innerHTML = '<button class="sm" id="again">다시</button>'; $('#again').onclick = boot; return; }
-  const c = cur(), n = fullToday();
+  const c = cur();
   if (c){
-    M.innerHTML = dots(n) + (c.pomo
-      ? `<div class="card"><p>하는 중</p><h2>${esc(c.n || '작품 없이')}</h2><div class="big" id="clock">${clock(c)}</div><p>${POMO}분 알람이 울리면 「포모 끝」을 누르세요.</p><a class="link" href="pomo-kkeut.html">포모 끝으로</a></div>`
+    const rd = c.k === 'read';
+    M.innerHTML = dots(fullToday(kindOf(c))) + (c.pomo
+      ? `<div class="card"><p>${rd ? '읽는 중' : '하는 중'}</p><h2>${esc(c.n || (rd ? '책 없이' : '작품 없이'))}</h2><div class="big" id="clock">${clock(c)}</div><p>${rd && c.fp ? `${c.fp}쪽부터. ` : ''}${POMO}분 알람이 울리면 「포모 끝」을 누르세요.</p><a class="link" href="pomo-kkeut.html">포모 끝으로</a></div>`
       : `<div class="card"><p>하는 중</p><h2>${esc(c.n || (c.k === 'jak' ? '작가의 일' : '글쓰기'))}</h2><div class="big" id="clock">${clock(c)}</div><p>마당에서 시작한 ${c.k === 'jak' ? '「작가의 일」' : '「글쓰기」'}입니다. 마당에서 먼저 「중단」이나 「끝」을 눌러 주세요.</p></div>`);
     return;
   }
-  if (!W || !W.length){ M.innerHTML = dots(n) + '<div class="card"><h2>고를 작품이 없습니다</h2><p>방점에 스크리브너 링크가 붙은 쓰기 · 개정 일이 있어야 합니다. 마당의 「소설」 칸에 보이는 작품과 같습니다.</p></div>'; return; }
-  M.innerHTML = dots(n) + `<p class="lead">작품을 누르면 ${POMO}분이 시작됩니다.</p>` + W.map((w, i) => `<button class="work${w.sel ? ' sel' : ''}" data-i="${i}">${esc(w.name)}${w.sel ? '<small>마당에서 고른 작품</small>' : ''}</button>`).join('');
-  M.querySelectorAll('.work').forEach(b => { b.onclick = () => start(W[+b.dataset.i]); });
+  const n = fullToday(TAB); let h = tabs() + dots(n);
+  if (TAB === 'read'){
+    if (!B || !B.length) h += '<div class="card"><h2>고를 책이 없습니다</h2><p>방점에 읽기 일이 있어야 합니다. 서가에서 책을 「방점으로」 보내면 여기에 나옵니다.</p></div>';
+    else h += `<p class="lead">책을 누르면 ${POMO}분이 시작됩니다. 둘을 채우면 기본 루틴의 독서가 체크됩니다.</p>` + B.map((b, i) => `<button class="work${b.sel ? ' sel' : ''}" data-b="${i}">${esc(b.name)}<small>${bookInfo(b)}</small></button>`).join('');
+  } else if (!W || !W.length) h += '<div class="card"><h2>고를 작품이 없습니다</h2><p>방점에 스크리브너 링크가 붙은 쓰기 · 개정 일이 있어야 합니다. 마당의 「소설」 칸에 보이는 작품과 같습니다.</p></div>';
+  else h += `<p class="lead">작품을 누르면 ${POMO}분이 시작됩니다.</p>` + W.map((w, i) => `<button class="work${w.sel ? ' sel' : ''}" data-i="${i}">${esc(w.name)}${w.sel ? '<small>마당에서 고른 작품</small>' : ''}</button>`).join('');
+  M.innerHTML = h;
+  M.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => { TAB = b.dataset.tab === 'read' ? 'read' : 'pen'; lsSet('pomo.tab', TAB); draw(); }; });
+  M.querySelectorAll('.work[data-i]').forEach(b => { b.onclick = () => start(W[+b.dataset.i]); });
+  M.querySelectorAll('.work[data-b]').forEach(b => { b.onclick = () => startRead(B[+b.dataset.b]); });
+}
+function begin(c, more){
+  const old = S.run || {};
+  const data = { v: 1, cur: c, at: Math.max(c.at, (+old.at || 0) + 1), lim: old.lim || { pen: 54, gungri: 69 }, limAt: +old.limAt || 0 };   // lim · limAt은 마당의 것을 그대로 돌려 적는다
+  lsSet(PEND, Object.assign({ run: data }, more || {}));
+  Promise.all([ sbPut(RUN_ROW, data, true), more && more.sel ? sbPut(SEL_ROW, more.sel, true) : null ])
+    .then(() => { const p = lsJson(PEND); if (p && p.run && p.run.at === data.at) lsDel(PEND); }, () => { said = '시작을 아직 올리지 못했습니다. 인터넷이 닿으면 다시 올립니다.'; draw(); });
+  S.run = data; S.at = Date.now(); draw();
+  runSc(SC.go);   // 누른 그 손길 안에서 — 단축어가 앞으로 나온다
 }
 function start(w){
   if (!S.ok || !w || cur()) return;
-  const at = Date.now(), old = S.run || {};
-  const data = { v: 1, cur: { k: 'pen', rid: '', tid: w.id, code: w.code, n: w.name, rv: !!w.rev, kd: '', at, dev: DEV, pomo: POMO },
-    at: Math.max(at, (+old.at || 0) + 1), lim: old.lim || { pen: 54, gungri: 69 }, limAt: +old.limAt || 0 };   // lim · limAt은 마당의 것을 그대로 돌려 적는다
-  lsSet(PEND, { run: data });
-  sbPut(RUN_ROW, data, true).then(() => { const p = lsJson(PEND); if (p && p.run && p.run.at === data.at) lsDel(PEND); }, () => { said = '시작을 아직 올리지 못했습니다. 인터넷이 닿으면 다시 올립니다.'; draw(); });
-  S.run = data; S.at = Date.now(); draw();
-  runSc(SC.go);   // 누른 그 손길 안에서 — 단축어가 앞으로 나온다
+  begin({ k: 'pen', rid: '', tid: w.id, code: w.code, n: w.name, rv: !!w.rev, kd: '', at: Date.now(), dev: DEV, pomo: POMO });
+}
+function startRead(b){
+  if (!S.ok || !b || cur()) return;
+  const at = Date.now(), sel = b.sel ? null : { v: 1, id: b.id, bid: b.bid, at };
+  if (sel){ RSEL = sel; B.forEach(x => { x.sel = x === b; }); }
+  begin({ k: 'read', rid: '', tid: b.id, bid: b.bid, code: '', n: b.name, rv: false, kd: '', at, dev: DEV, pomo: POMO, fp: b.page }, sel ? { sel } : null);
 }
 boot();
 </script>
