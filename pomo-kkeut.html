@@ -44,6 +44,12 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .msg{font-size:14px;color:#9b3b32;margin:10px 2px;min-height:1.2em;word-break:keep-all}
 .msg.ok{color:var(--soft)}
 textarea{width:100%;font:inherit;font-size:14px;border:1.2px solid var(--ink);border-radius:8px;padding:8px;min-height:84px;background:#fff}
+.d3{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 16px}
+.d3 div{display:flex;align-items:center;gap:6px}
+.d3 b{font-size:13px;font-weight:400;color:var(--soft);margin-right:2px;white-space:nowrap}
+.d3 i{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--ink);background:transparent}
+.d3 i.on{background:var(--red);border-color:var(--red)}
+.work .kd{display:block;font-size:12px;color:var(--soft);margin-bottom:1px}
 .tabs{display:flex;gap:8px;margin:0 0 14px}
 .tabs button{flex:1;border:1.5px solid var(--ink);border-radius:22px;background:transparent;padding:9px 0;font-size:16px;min-height:44px}
 .tabs button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
@@ -195,7 +201,15 @@ setInterval(() => { const t = $('#clock'), c = cur(); if (t && c) t.textContent 
    다른 할일을 누르면 cur.at(시계)은 그대로 두고 tid · n만 바꾼다. 판 줄은 k:'todo', n = 한 할일들의 제목. 25분을 채운 것이 오늘 둘째(TCHECK)면 기본 루틴 「작가의 일」의 끝냄 쪽지.
    끝낸 일은 맥의 방점이 쪽지를 받기 전에도 목록에서 빠지게 이 기기의 'pomo.tdone' {day, ids}에 적어 둔다 */
 const TD_KEY = 'pomo.tdone';
-const todoTasks = T => (Array.isArray(T) ? T : []).filter(t => t && !t.done && !t.echo && !t.gam && !t.hold && !t.rep && t.kind === 'todo' && oneLine(t.text));
+/* 「오늘」(2026년 12월 26일 낮, 작가가 정함) — 탭을 없애고 한 목록으로. 방점에서 「오늘」인 일만 오른다: 작가가 붙인 것(today) + 마감이 NEAR_DAYS일 안이거나 지난 것(저절로 — 작가가 떼면 noToday).
+   갈래는 그대로 셋으로 센다: 스크리브너 링크가 붙은 쓰기 · 개정 일 = 글쓰기, 서가의 책이 걸린 읽기 일 = 독서, 그 밖 = 할일(이름표가 무엇이든). 방점 · 마당의 isToday와 같은 셈(바꾸면 함께) */
+const NEAR_DAYS = 3;
+const nearDue = t => { const d = String((t && t.due) || '').slice(0, 10); if (!d) return false; const t0 = new Date(); t0.setHours(12, 0, 0, 0); return Math.round((new Date(d + 'T12:00:00') - t0) / 864e5) <= NEAR_DAYS; };
+const isToday = t => !!t && !t.done && !t.rep && !t.hold && t.kind !== 'free' && (!!t.today || (!t.noToday && nearDue(t)));
+const scvOk = u => { if (!/^(x-scrivener-item|scrivener):/i.test(String(u || '').trim())) return false; let s = String(u); try{ s = decodeURIComponent(s); }catch(e){} const m = /([^\/]+)\.scriv(?=[\/?#]|$)/i.exec(s.normalize('NFC')), c = m ? m[1].trim() : ''; return !!c && c !== 'writerKYS' && c !== '템플릿'; };
+const isPenT = t => /^(write|bon|gae|rev)$/.test(t.kind || '') && scvOk(t.url);
+const isReadT = t => t.kind === 'read' && !!(t.ref && t.ref.id);
+const todoTasks = T => (Array.isArray(T) ? T : []).filter(t => t && !t.done && !t.echo && !t.gam && !t.hold && !t.rep && isToday(t) && !isPenT(t) && !isReadT(t) && oneLine(t.text));
 const tdone = () => { const o = lsJson(TD_KEY); return o && o.day === keyOf(new Date()) && Array.isArray(o.ids) ? o.ids.map(String) : []; };
 const tdoneAdd = id => lsSet(TD_KEY, { day: keyOf(new Date()), ids: [...new Set([...tdone(), String(id)])] });
 const finOf = c => (c && Array.isArray(c.fin) ? c.fin.map(String) : []);
