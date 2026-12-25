@@ -2458,7 +2458,7 @@ function tdList(){
   const { T } = amTasks(); if (!T) return null;
   const off = new Set(tdFin());
   return T.filter(t => t && !t.done && !t.echo && !t.gam && !t.hold && !t.rep && t.kind === 'todo' && oneLine(t.text) && !off.has(String(t.id)))
-    .map((t, i) => { const p = t.pj ? T.find(x => x && String(x.id) === String(t.pj)) : null; return { id: String(t.id), url: String(t.url || '').trim(), due: String(t.due || '').slice(0, 10), name: oneLine(t.text), pj: p ? oneLine(p.text) : '', i }; })
+    .map((t, i) => { const p = t.pj ? T.find(x => x && String(x.id) === String(t.pj)) : null; return { id: String(t.id), url: String(t.url || '').trim(), wk: wkOf(T, t), due: String(t.due || '').slice(0, 10), name: oneLine(t.text), pj: p ? oneLine(p.text) : '', i }; })
     .sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : (a.due || '9') > (b.due || '9') ? 1 : a.i - b.i);
 }
 const tdRun = () => (RUN.cur && RUN.cur.pomo && RUN.cur.k === 'todo' ? RUN.cur : null);
@@ -2476,7 +2476,7 @@ function tdGo(){   // 기본 루틴 「작가의 일」 · 「할일」 탭의 �
   const w = tdSel();
   if (!w){ if (NOV.tab !== 'td'){ NOV.tab = 'td'; novSave(); drawNov(); } toast('「할일」 탭에 고를 할일이 없습니다. 방점에서 「할일」 이름표를 붙이면 나옵니다.'); return; }
   try{ localStorage.removeItem(LAST_KEY); }catch(e){}
-  pomoStart({ k: 'todo', tid: w.id, n: w.name, pomo: 25 }); drawRun(); drawNov();
+  pomoStart({ k: 'todo', tid: w.id, wk: w.wk, n: w.name, pomo: 25 }); drawRun(); drawNov();
 }
 function tdFinish(id){   // 「끝냈다」 — 방점에 끝냄 쪽지. 시계는 건드리지 않는다
   id = String(id || ''); if (!id) return;
@@ -2548,11 +2548,17 @@ const RD_KEY = 'madang.rd', RD_ROW = 'dokseo', RD_ST = 'dokseo-st', READ_CHECK =
 let RD = (() => { const o = lsJson(RD_KEY) || {}, ob = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {}; return { sel: o.sel && o.sel.id ? o.sel : null, dirty: !!o.dirty, bk: ob(o.bk), first: ob(o.first), fday: String(o.fday || ''), st: o.st && typeof o.st === 'object' ? o.st : null, out: Array.isArray(o.out) ? o.out : [] }; })();
 let rdBusy = false, rdAt = 0, rdErr = '';
 const rdSave = () => lsSet(RD_KEY, RD);
+/* 작품 표시 wk(2026년 12월 26일 밤, 작가가 정함) — 작품과 관계된 일이면 할일이든 독서든 그 작품에 든 포모도로로 센다.
+   할일은 매달린 프로젝트(pj), 책은 「어느 작품의 자료」(방점 읽기 일의 forPj, 없으면 서가 책의 wk)가 방점의 쓰기 · 개정 일이면 그 작품의 스크리브너 프로젝트 이름(없으면 일의 제목)을 판(cur.wk)과 판 줄(wk)에 적는다.
+   하루의 몫(글쓰기 넷 · 독서 둘 · 할일 둘)은 그대로 — 대시보드(jangpyeon.py)가 작품의 합계에만 더한다. 한 판에 할일을 여럿 하면 판을 시작할 때 고른 할일을 따른다. 포모 시작의 wkOf와 같은 법, 바꾸면 함께 */
+const wkOf = (T, t, bk) => { if (!t) return ''; const id = t.forPj || t.pj, p = id ? (T || []).find(x => x && String(x.id) === String(id)) : null;
+  if (p && /^(write|bon|gae|rev)$/.test(p.kind || '')) return jakCode(p.url) || oneLine(p.text);
+  const w = bk && bk.wk; return w && w.name ? oneLine(w.name) : ''; };
 const rdTasks = T => (T || []).filter(t => t && !t.done && !t.echo && !t.hold && t.kind === 'read' && t.ref && t.ref.id);
 function rdList(){
   const { T } = amTasks(); if (!T) return null; const today = keyOf(new Date());
   return rdTasks(T).map(t => { const bid = String(t.ref.id), b = RD.bk[bid] || {}, pg = +b.page || 0;
-    return { id: String(t.id), bid, due: String(t.due || '').slice(0, 10), name: oneLine(b.title || t.ref.name || t.text), page: pg, total: +b.total || 0, start: RD.fday === today && RD.first[bid] != null ? Math.min(pg, +RD.first[bid] || 0) : pg, known: !!RD.bk[bid] }; })
+    return { id: String(t.id), bid, wk: wkOf(T, t, b), due: String(t.due || '').slice(0, 10), name: oneLine(b.title || t.ref.name || t.text), page: pg, total: +b.total || 0, start: RD.fday === today && RD.first[bid] != null ? Math.min(pg, +RD.first[bid] || 0) : pg, known: !!RD.bk[bid] }; })
     .sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : (a.due || '9') > (b.due || '9') ? 1 : 0);
 }
 function rdSel(L){ L = L || rdList() || []; const s = RD.sel; return (s && (L.find(w => w.id === s.id) || L.find(w => w.bid === s.bid))) || L[0] || null; }
@@ -2632,9 +2638,9 @@ async function rdSync(force){
     if (RD.dirty && RD.sel){ const was = RD.sel.at; await put('madang', { id: RD_ROW, data: { v:1, ...RD.sel }, device:'madang', updated_at: new Date().toISOString() }); if (RD.sel.at === was) RD.dirty = false; }
     const { T } = amTasks(), ids = [...new Set(rdTasks(T).map(t => String(t.ref.id)))];
     if (ids.length){
-      const today = keyOf(new Date()), [bs, pg] = await Promise.all([ get('seoga_books?select=id,title:data->>title,page:data->page,total:data->total&id=in.(' + ids.map(enc).join(',') + ')'),
+      const today = keyOf(new Date()), [bs, pg] = await Promise.all([ get('seoga_books?select=id,title:data->>title,page:data->page,total:data->total,wk:data->wk&id=in.(' + ids.map(enc).join(',') + ')'),
         get('seoga_reads?select=bid:data->>bookId,from:data->from,gone:data->>gone&data->>kind=eq.page&data->>date=eq.' + enc(today)) ]);
-      const bk = {}; bs.forEach(x => { bk[String(x.id)] = { title: x.title || '', page: +x.page || 0, total: +x.total || 0 }; }); RD.bk = bk;
+      const bk = {}; bs.forEach(x => { bk[String(x.id)] = { title: x.title || '', page: +x.page || 0, total: +x.total || 0, wk: x.wk || null }; }); RD.bk = bk;
       const first = {}; pg.forEach(x => { if (!x || !x.bid || x.gone === 'true') return; const f = +x.from || 0; if (first[x.bid] == null || f < first[x.bid]) first[x.bid] = f; }); RD.first = first; RD.fday = today;
     }
     rdErr = '';
@@ -2646,7 +2652,7 @@ function readGo(){
   if (RUN.cur){ toast(`「${runLab(RUN.cur)}」 하는 중입니다. 「소설」 칸에서 먼저 「중단」이나 「끝」을 누르세요.`); $('#novRun').scrollIntoView({ block:'nearest' }); return; }
   const b = rdSel(); if (!b){ toast('「독서」 탭에 고를 책이 없습니다. 방점에 읽기 일이 있어야 합니다.'); return; }
   try{ localStorage.removeItem(LAST_KEY); }catch(e){}
-  pomoStart({ k: 'read', tid: b.id, bid: b.bid, n: b.name, pomo: 25, fp: b.page }); drawRun();
+  pomoStart({ k: 'read', tid: b.id, bid: b.bid, wk: b.wk, n: b.name, pomo: 25, fp: b.page }); drawRun();
 }
 function drawNov(){
   document.querySelectorAll('#novT [data-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === NOV.tab)));
@@ -2754,10 +2760,11 @@ function pomoEnd(c){
   runSc(POMO_SC.rest);
   if (raw >= 1){ const m = raw > lim + RUN_OVER ? lim : raw, x = { id: 'r' + c.at, k: kind, n: c.n || '', code: c.code || '', at: c.at, end, m, done: full, ed: end, dev: HARU_DEV, pomo: 1 }; if (m !== raw) x.cap = raw;
     if (td){ x.n = [...new Set((Array.isArray(c.ns) ? c.ns : [c.n]).filter(Boolean))].join(' · '); x.tid = c.tid || ''; }   // 할일: 이 판에서 한 할일들의 제목
+    if (rd || td){ const { T } = amTasks(), wk = c.wk || wkOf(T, (T || []).find(t => t && String(t.id) === String(c.tid)), rd ? RD.bk[c.bid] : null); if (wk) x.wk = wk; }   // 작품 표시(12/26 밤) — 대시보드가 그 작품에 든 포모도로로 센다. 시작할 때 몰랐으면(책 목록을 받기 전) 끝낼 때 다시 본다
     if (rd){ x.bid = c.bid || ''; x.fp = fp; if (tp) x.tp = tp;
       if (c.bid){ RD.out.push({ bid: c.bid, id: x.id, p: Math.round(m / lim * 100) / 100, tp, date: keyOf(new Date()), at: new Date(end).toISOString(), g: 0, pg: tp ? 0 : 1 }); if (tp && RD.bk[c.bid]) RD.bk[c.bid].page = tp; rdSave(); } }
     LOG.it[x.id] = x; logTouch(x); }
-  lsSet(LAST_KEY, { k: kind, rv: !!c.rv, n: c.n || '', tid: c.tid || '', code: c.code || '', bid: c.bid || '', used: raw, bad: false, at: end, day: keyOf(new Date()), stop: !full, pomo: lim, nth, fp, tp });
+  lsSet(LAST_KEY, { k: kind, rv: !!c.rv, n: c.n || '', tid: c.tid || '', code: c.code || '', bid: c.bid || '', wk: c.wk || '', used: raw, bad: false, at: end, day: keyOf(new Date()), stop: !full, pomo: lim, nth, fp, tp });
   runSet(null);
   if (rd) rdSync(true);
   if (full && nth >= (rd ? READ_CHECK : td ? TODO_CHECK : POMO_CHECK)){ const t = rd ? readTask() : td ? todoTask() : pomoTask(); if (t && !(t.repLast === keyOf(new Date())) && !AMS.mark[t.id]) amCheck(t, true); }   // 글쓰기는 넷째 · 독서는 둘째에 그 루틴 체크(이미 했거나 오늘 손으로 푼 것은 그대로)
@@ -2776,7 +2783,7 @@ function pomoGo(){
 function pomoStart(L){
   const rd = L.k === 'read';   // 12/25 밤 2: 독서 포모도로 — 책 id와 시작할 때의 쪽을 함께
   const td = L.k === 'todo';   // 12/26: 할일 포모도로 — 이 판에서 한 할일들(ns)과 끝낸 일(fin)을 함께
-  runSet(Object.assign({ k: rd ? 'read' : td ? 'todo' : 'pen', rid: '', tid: L.tid || '', code: L.code || '', n: L.n || '', rv: !!L.rv, kd: '', at: Date.now(), dev: HARU_DEV, pomo: +L.pomo || 25 }, rd ? { bid: L.bid || '', fp: +((RD.bk[L.bid] || {}).page) || +L.fp || 0 } : td ? { ns: L.n ? [L.n] : [], fin: [] } : {}));
+  runSet(Object.assign({ k: rd ? 'read' : td ? 'todo' : 'pen', rid: '', tid: L.tid || '', code: L.code || '', n: L.n || '', rv: !!L.rv, kd: '', at: Date.now(), dev: HARU_DEV, pomo: +L.pomo || 25 }, rd ? { bid: L.bid || '', fp: +((RD.bk[L.bid] || {}).page) || +L.fp || 0 } : td ? { ns: L.n ? [L.n] : [], fin: [] } : {}, (rd || td) && L.wk ? { wk: L.wk } : {}));   // wk = 작품 표시(12/26 밤)
   runSc(POMO_SC.go); toast(`단축어 「${POMO_SC.go}」${L.n ? ' · ' + L.n : ''}`);
 }
 const runFull = () => !!RUN.cur && (RUN.cur.pomo ? pomoFull(RUN.cur) : runMin() >= runLim(RUN.cur.k));   // 12/22 저녁: 정해진 시간을 채웠는가 — 채우면 「중단」이 「끝」으로

@@ -222,6 +222,12 @@ const extra = async () => {
   const y = ids.length ? await Promise.all([ sbGet('seoga_books?select=id,data&id=in.(' + ids.map(enc).join(',') + ')'), sbGet('seoga_reads?select=data&data->>kind=eq.page&data->>date=eq.' + enc(keyOf(new Date()))) ]) : [[], []];
   return [x[0], x[1], y[0], y[1]];
 };
+/* 작품 표시 wk(2026년 12월 26일 밤, 작가가 정함) — 작품과 관계된 일이면 할일이든 독서든 그 작품에 든 포모도로로 센다.
+   할일은 매달린 프로젝트(pj), 책은 「어느 작품의 자료」(방점 읽기 일의 forPj, 없으면 서가 책의 wk)가 방점의 쓰기 · 개정 일이면 그 작품의 스크리브너 프로젝트 이름(없으면 일의 제목)을 판(cur.wk)과 판 줄(wk)에 적는다.
+   하루의 몫(글쓰기 넷 · 독서 둘 · 할일 둘)은 그대로 — 대시보드(jangpyeon.py)가 작품의 합계에만 더한다. 한 판에 할일을 여럿 하면 판을 시작할 때 고른 할일을 따른다. 마당의 wkOf와 같은 법, 바꾸면 함께 */
+const wkOf = (T, t, bk) => { if (!t) return ''; const id = t.forPj || t.pj, p = id ? (T || []).find(x => x && String(x.id) === String(id)) : null;
+  if (p && /^(write|bon|gae|rev)$/.test(p.kind || '')) return jakCode(p.url) || oneLine(p.text);
+  const w = bk && bk.wk; return w && w.name ? oneLine(w.name) : ''; };
 function gotExtra(x){
   const T = x && x[0] && x[0][0] && x[0][0].tasks, rows = {}; ((x && x[1]) || []).forEach(r => { rows[r.id] = r.data; });
   const d = rows.soseol; SEL = d && d.id ? d : null; RSEL = rows[SEL_ROW] && rows[SEL_ROW].id ? rows[SEL_ROW] : null; ST = rows[ST_ROW] || null;
@@ -234,13 +240,13 @@ function gotExtra(x){
   W.sort(byDue);
   const BK = {}; ((x && x[2]) || []).forEach(r => { if (r && r.data) BK[String(r.id)] = r.data; });
   const first = {}; ((x && x[3]) || []).forEach(r => { const p = r && r.data; if (!p || p.gone || !p.bookId) return; const f = +p.from || 0; if (first[p.bookId] == null || f < first[p.bookId]) first[p.bookId] = f; });   // 오늘 그 책을 읽기 시작한 쪽
-  B = readTasks(T).map(t => { const bid = String(t.ref.id), b = BK[bid] || {}; return { id: String(t.id), bid, name: oneLine(b.title || t.ref.name || t.text), due: String(t.due || '').slice(0, 10), page: +b.page || 0, total: +b.total || 0, start: first[bid] != null ? first[bid] : +b.page || 0, known: !!BK[bid] }; });
+  B = readTasks(T).map(t => { const bid = String(t.ref.id), b = BK[bid] || {}; return { id: String(t.id), bid, wk: wkOf(T, t, b), name: oneLine(b.title || t.ref.name || t.text), due: String(t.due || '').slice(0, 10), page: +b.page || 0, total: +b.total || 0, start: first[bid] != null ? first[bid] : +b.page || 0, known: !!BK[bid] }; });
   B.forEach(b => { b.sel = !!RSEL && (b.id === String(RSEL.id) || b.bid === String(RSEL.bid)); });
   if (B.filter(b => b.sel).length > 1){ const one = B.find(b => b.id === String(RSEL.id)) || B.find(b => b.sel); B.forEach(b => { b.sel = b === one; }); }
   B.sort(byDue);
   /* 할일(12/26): 「할일」 이름표의 일. 기한이 있는 것을 가까운 차례로 앞에, 나머지는 방점 목록의 차례. 매단 프로젝트의 이름을 작은 글로 */
   const all = Array.isArray(T) ? T : [];
-  TD = todoTasks(T).map((t, i) => { const p = t.pj ? all.find(x => x && String(x.id) === String(t.pj)) : null; return { id: String(t.id), name: oneLine(t.text), due: String(t.due || '').slice(0, 10), pj: p ? oneLine(p.text) : '', i }; });
+  TD = todoTasks(T).map((t, i) => { const p = t.pj ? all.find(x => x && String(x.id) === String(t.pj)) : null; return { id: String(t.id), name: oneLine(t.text), wk: wkOf(all, t), due: String(t.due || '').slice(0, 10), pj: p ? oneLine(p.text) : '', i }; });
   TD.sort((a, b) => ((a.due || '9') < (b.due || '9') ? -1 : (a.due || '9') > (b.due || '9') ? 1 : a.i - b.i));
 }
 const tdShown = c => { const off = new Set([...tdone(), ...finOf(c), ...(c && c.k === 'todo' ? [String(c.tid)] : [])]); return (TD || []).filter(t => !off.has(t.id)); };
@@ -316,11 +322,11 @@ function startRead(b){
   if (!S.ok || !b || cur()) return;
   const at = Date.now(), sel = b.sel ? null : { v: 1, id: b.id, bid: b.bid, at };
   if (sel){ RSEL = sel; B.forEach(x => { x.sel = x === b; }); }
-  begin({ k: 'read', rid: '', tid: b.id, bid: b.bid, code: '', n: b.name, rv: false, kd: '', at, dev: DEV, pomo: POMO, fp: b.page }, sel ? { sel } : null);
+  begin({ k: 'read', rid: '', tid: b.id, bid: b.bid, wk: b.wk || '', code: '', n: b.name, rv: false, kd: '', at, dev: DEV, pomo: POMO, fp: b.page }, sel ? { sel } : null);
 }
 function startTodo(t){
   if (!S.ok || !t || cur()) return;
-  begin({ k: 'todo', rid: '', tid: t.id, code: '', n: t.name, ns: [t.name], fin: [], rv: false, kd: '', at: Date.now(), dev: DEV, pomo: POMO });
+  begin({ k: 'todo', rid: '', tid: t.id, wk: t.wk || '', code: '', n: t.name, ns: [t.name], fin: [], rv: false, kd: '', at: Date.now(), dev: DEV, pomo: POMO });
 }
 /* 하는 중인 할일 판을 고쳐 적는다 — 시계(cur.at)는 그대로, 줄의 at만 올려 다른 기기가 새것으로 받게. 단축어는 부르지 않는다 */
 function reRun(c, tds){
