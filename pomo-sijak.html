@@ -64,7 +64,7 @@ const lsDel = k => { try{ localStorage.removeItem(k); }catch(e){} };
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
 const pad = n => String(n).padStart(2, '0');
 const oneLine = s => String(s || '').replace(/\s+/g, ' ').trim();
-const POMO = 25, OVER = 10, SPRINT = 4, STALE = 18 * 3600000;   // 25분 · 10분 넘게 넘기면 25분으로 · 넷이 한 스프린트 · 18시간 지난 「하는 중」은 잊은 것(마당과 같다)
+const POMO = 25, OVER = 10, SPRINT = 4, CHECK = 2, STALE = 18 * 3600000;   // 25분 · 10분 넘게 넘기면 25분으로 · 넷이 한 스프린트 · 채운 것이 둘째부터 기본 루틴 「글쓰기」 체크(12/25) · 18시간 지난 「하는 중」은 잊은 것(마당과 같다)
 const SC = { go:'포모도로', rest:'휴식', long:'긴휴식' };
 const RUN_ROW = 'soseol-run', LOG_ROW = m => 'runlog-' + m, PEND = 'pomo.pend';
 const DEV = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'ipad'
@@ -82,6 +82,14 @@ async function sbPut(id, data, quick){
     keepalive: !!quick && body.length < 20000 });   // 단축어가 앞으로 나와 이 창이 뒤로 가도 끝까지 보내려고(큰 줄은 keepalive를 못 쓴다 — 못 보냈으면 다음에 열 때 다시)
   if (!r.ok) throw new Error('쓰기 ' + r.status);
 }
+/* 기본 루틴 「글쓰기」의 끝냄 쪽지(방점의 표 bangjeom_act, 마당의 amSend('done')과 같은 모양) */
+const enc = encodeURIComponent, day0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString(); };
+async function actPut(a, quick){
+  const r = await fetch(K.url + '/rest/v1/bangjeom_act', { method: 'POST', headers: { ...hdr(), 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+    body: JSON.stringify({ list: K.list, kind: 'done', target: String(a.target), text: null, device: 'pomo' }), keepalive: !!quick });
+  if (!r.ok) throw new Error('쓰기 ' + r.status);
+}
+const actSent = async target => (await sbGet('bangjeom_act?select=id&list=eq.' + enc(K.list) + '&kind=eq.done&target=eq.' + enc(target) + '&created_at=gte.' + enc(day0()) + '&limit=1')).length > 0;
 const runSc = name => { if (!name) return; const a = document.createElement('a'); a.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent(name); document.body.appendChild(a); a.click(); a.remove(); };
 /* 지금의 줄들: S.run = soseol-run의 data(없으면 null), S.log = {달: it} */
 let S = { ok: false, run: null, log: {}, at: 0 }, busy = false, said = '';
@@ -89,7 +97,7 @@ const cur = () => { const c = S.run && S.run.cur; return c && c.at && Date.now()
 const months = () => [...new Set([logMon(Date.now()), logMon(Date.now() - 864e5), ...(cur() ? [logMon(cur().at)] : [])])];
 const lines = () => Object.values(S.log).flatMap(it => Object.values(it || {})).filter(x => x && x.id && x.at && !x.del);
 const fullToday = () => lines().filter(x => x.pomo && x.done && dayOf(x.at) === dayOf(Date.now())).length;   // 오늘 25분을 채운 포모도로 — 작품을 가리지 않는다
-/* 못 올린 것(pomo.pend {run, line})을 다시: 줄은 그 달을 새로 받아 끼워 올리고, 「하는 중」은 표의 것이 더 옛것일 때만 */
+/* 못 올린 것(pomo.pend {run, line, act})을 다시: 끝냄 쪽지는 그날 것이고 오늘 간 것이 없을 때만, 줄은 그 달을 새로 받아 끼워 올리고, 「하는 중」은 표의 것이 더 옛것일 때만 */
 async function flush(){
   const p = lsJson(PEND); if (!p) return true;
   try{
@@ -101,6 +109,7 @@ async function flush(){
       const j = await sbGet('madang?select=data&id=eq.' + RUN_ROW), d = (j[0] && j[0].data) || null;
       if (!d || (+d.at || 0) < (+p.run.at || 0)) await sbPut(RUN_ROW, p.run);
     }
+    if (p.act && p.act.day === keyOf(new Date()) && !(await actSent(p.act.target))) await actPut(p.act);
     lsDel(PEND); return true;
   }catch(e){ return false; }
 }
