@@ -971,7 +971,7 @@ const AM_HOW = {
     '대시보드의 「원고」 칸에서 오늘 쓸 문서의 제목을 누르면 스크리브너가 그 문서로 열립니다. 글감은 타자기의 서랍에서 늘려 「초고로」 보냅니다. 원고의 대목을 다시 쓰고 싶으면 스크리브너에서 골라 다리로 꺼냅니다. 막히면 대시보드 아래 칸의 물음 · 자료 조사 · 서가 · 떠들기로 갑니다.',
     '정해진 시간을 채우면 「소설」 칸의 「중단」이 「끝」으로 바뀝니다. 「끝」을 누르면 체크됩니다. 그 전에 멈추려면 「중단」 — 체크하지 않습니다. 어느 쪽이든 쓴 시간은 「소설」 칸의 「오늘」 줄에 더해집니다.',
     '글쓰기는 하루에 여러 번 합니다. 「중단」이나 「끝」 뒤에 나오는 「한번 더」를 누르면 음악이 다시 나오고 새로 잽니다. 쉬었다가 눌러도 됩니다.',
-    '25분씩 끊어 쓰고 싶은 날은 「포모도로로」를 누릅니다(아이폰은 「포모 시작」). 25분을 채운 포모도로가 둘이 되면 글쓰기가 체크됩니다. 넷이면 스프린트 하나입니다. 이어 쓰기와 섞어도 됩니다.'] },
+    '25분씩 끊어 쓰고 싶은 날은 「포모도로로」를 누릅니다(아이폰은 「포모 시작」). 25분을 채운 포모도로가 둘이 되면 글쓰기가 체크됩니다. 넷이면 스프린트 하나입니다. 타이핑과 섞어도 됩니다.'] },
   '15분 달리기': { w:'글쓰기를 마치고, 아이폰, 달리는 것은 30분', phone:1, li:[
     '문을 나서면서 아이폰에서 「시작」을 누릅니다. 단축어 「15분」이 돌고, 바로 체크됩니다.',
     '호수공원까지 가는 3분을 더해 18분 뒤에 알람이 울립니다.',
@@ -1113,7 +1113,7 @@ async function advData(){
   }
   const st = lsJson('bangjeom.state'); return st && Array.isArray(st.tasks) ? st : null;
 }
-function advText(D){
+function advText(D, BY){
   const WDK = '일월화수목금토', n = new Date(), tk = keyOf(n), by = {};
   const slot = text => AM.findIndex(a => a.re.test(String(text || '')));
   const see = (text, at) => { const ms = Date.parse(at); if (!ms) return; const i = slot(text); if (i < 0) return; const d = new Date(ms), k = keyOf(d), hm = pad(d.getHours()) + ':' + pad(d.getMinutes()), a = by[k] || (by[k] = AM.map(() => '')); if (!a[i] || hm < a[i]) a[i] = hm; };
@@ -1128,18 +1128,20 @@ function advText(D){
   const past = days.filter(x => x.k < tk && !rest(x.k)), last7 = past.slice(-7);
   const cnt = (arr, i) => { const c = arr.filter(x => !(AM[i].from && x.k < AM[i].from)); const miss = c.filter(x => !(by[x.k] || [])[i] && (ALT[x.k] || {})[i]), st = miss.filter(x => ALT[x.k][i].some(seatOf)).length; return [c.filter(x => (by[x.k] || [])[i]).length, c.length, miss.length - st, st]; };
   const sum = AM.map((a, i) => { const [k7, n7, , s7] = cnt(last7, i), [k30, n30, a30, s30] = cnt(past, i); return `- ${a.name}${a.opt ? '(안 해도 되는 칸)' : ''}: 최근 7일 ${k7}/${n7}, 전체 ${k30}/${n30}${s30 ? `, 자리만 지킨 날 ${s30}(최근 7일 ${s7})` : ''}${a30 ? `, 대신 한 일을 적은 날 ${a30}` : ''}`; });
-  /* 글쓰기의 속(12/25, 작가가 정함): 마당의 시간 적기(LOG — 이 기기에 있는 이번 달 · 지난달)에서 날마다 이어 쓰기와 포모도로를 갈라 한 줄. 시간 · 횟수 · 작품 이름만 */
-  const W = {}; Object.values(LOG.it).forEach(x => { if (!x || x.del || x.k !== 'pen' || !x.at) return; const k = keyOf(new Date(x.at)), o = W[k] || (W[k] = { a:0, an:0, as:0, p:0, pf:0, ps:0, n:{} });
+  /* 글쓰기의 속(12/25, 작가가 정함): 마당의 시간 적기(LOG — 이 기기에 있는 이번 달 · 지난달)에서 날마다 타이핑과 포모도로를 갈라 한 줄. 시간 · 횟수 · 작품 이름만 */
+  const W = {}; Object.values(LOG.it).forEach(x => { if (!x || x.del || x.k !== 'pen' || !x.at) return; const k = keyOf(new Date(x.at - 4 * 3600000)), o = W[k] || (W[k] = { a:0, an:0, as:0, p:0, pf:0, ps:0, n:{} });   // 하루는 새벽 4시부터 — 분량(scrivcount)과 같은 날로
     if (x.pomo){ o.p += +x.m || 0; if (x.done) o.pf++; else o.ps++; } else { o.a += +x.m || 0; o.an++; if (!x.done) o.as++; } if (x.n) o.n[x.n] = 1; });
-  const wl = days.filter(x => W[x.k]).map(x => { const o = W[x.k], ps = [];
-    if (o.an) ps.push(`이어 쓰기 ${durKo(o.a)}(${o.an}번${o.as ? `, 그중 중단 ${o.as}` : ''})`);
+  const maeK = n => { const v = Math.round(n / 20) / 10; return (v % 1 ? v.toFixed(1) : String(v)) + '매'; };
+  const grew = k => { const o = (BY && BY[k]) || {}; return Object.keys(o).filter(n => +o[n] > 0 && !/^(writerKYS|템플릿)$/.test(n)).map(n => `${n} +${maeK(+o[n])}`); };
+  const wl = days.filter(x => W[x.k] || grew(x.k).length).map(x => { const o = W[x.k] || { a:0, an:0, as:0, p:0, pf:0, ps:0, n:{} }, ps = [], g = grew(x.k);
+    if (o.an) ps.push(`타이핑 ${durKo(o.a)}(${o.an}번${o.as ? `, 그중 중단 ${o.as}` : ''})`);
     if (o.pf || o.ps) ps.push(`포모도로 ${durKo(o.p)}(채운 것 ${o.pf}${o.ps ? `, 중단 ${o.ps}` : ''})`);
-    return `${x.d.getMonth() + 1}/${x.d.getDate()}(${WDK[x.d.getDay()]})${x.k === tk ? ' 오늘' : ''}: 모두 ${durKo(o.a + o.p)} — ${ps.join(' · ')}${Object.keys(o.n).length ? ' · ' + Object.keys(o.n).join(', ') : ''}`; });
+    return `${x.d.getMonth() + 1}/${x.d.getDate()}(${WDK[x.d.getDay()]})${x.k === tk ? ' 오늘' : ''}: ${ps.length ? `모두 ${durKo(o.a + o.p)} — ${ps.join(' · ')}${Object.keys(o.n).length ? ' · ' + Object.keys(o.n).join(', ') : ''}` : '잰 시간 없음'} · ${BY ? (g.length ? '늘어난 원고 ' + g.join(', ') : '늘어난 원고 없음') : '분량은 받지 못함'}`; });
   return `나는 소설가이고, 아래 여섯 가지 「기본 루틴」을 날마다 지키는 것이 목표입니다. 최근 ${days.length}일의 기록을 보고 조언해 주세요.
 
 [루틴]
 1. 기상 루틴 — 아침. 모닝페이지(모닝 앱), 약 복용, 국민체조, 청소
-2. 글쓰기 — 아침을 먹고 시작해 하루에 여러 번. 글감은 타자기의 서랍에서 늘려 「초고로」 보내고, 스크리브너에 소설 원고를 쓴다(원고의 대목을 다시 쓸 때는 다리). 가장 중요한 루틴이다. 12/20까지의 이름은 「원고 타이핑」(54분, 스크리브너에 원고를 쓰고 프린트)이었다. 12/25부터 방식이 둘이다 — 「이어 쓰기」(음악을 틀고 정해진 시간을 채운다)와 「포모도로」(25분 쓰고 5분 쉬기, 넷이 한 스프린트). 포모도로는 25분을 채운 것이 둘부터 그날의 글쓰기를 지킨 것으로 체크한다. 날에 따라 고르거나 섞는다
+2. 글쓰기 — 아침을 먹고 시작해 하루에 여러 번. 글감은 타자기의 서랍에서 늘려 「초고로」 보내고, 스크리브너에 소설 원고를 쓴다(원고의 대목을 다시 쓸 때는 다리). 가장 중요한 루틴이다. 12/20까지의 이름은 「원고 타이핑」(54분, 스크리브너에 원고를 쓰고 프린트)이었다. 12/25부터 방식이 둘이다 — 「타이핑」(음악을 틀고 정해진 시간을 채운다. 옛 「원고 타이핑」과 같은 방식)와 「포모도로」(25분 쓰고 5분 쉬기, 넷이 한 스프린트). 포모도로는 25분을 채운 것이 둘부터 그날의 글쓰기를 지킨 것으로 체크한다. 날에 따라 고르거나 섞는다
 3. 15분 달리기 — 글쓰기를 마치고 점심 전. 15분을 달려갔다가 알람이 울리면 온 길을 되짚어 돌아온다(달리는 것은 30분). 12/19까지의 이름은 「호수 한 바퀴」였고 오후에 했다
 4. 작가의 일 — 오후, 한 시간. 강연 · 회의 준비처럼 글쓰기가 아닌 일. 필요하면 여러 번
 5. 모닝페이지 리뷰 — 밤. 지난 모닝페이지를 읽고 주석을 단다
@@ -1164,22 +1166,31 @@ ${sum.join('\n')}
 
 [글쓰기의 속 — 잰 시간(12/22 저녁부터), 방식은 12/25부터 가른다]
 ${wl.length ? wl.join('\n') : '아직 기록이 없습니다.'}
-- 「이어 쓰기」의 중단은 정해진 시간을 채우기 전에 멈춘 판, 「포모도로」의 중단은 25분 전에 멈춘 판입니다. 시간은 쓴 만큼 들어 있습니다.
-- 시간은 책상에 앉아 있던 것입니다. 쓴 분량은 여기에 없습니다.
+- 「타이핑」의 중단은 정해진 시간을 채우기 전에 멈춘 판, 「포모도로」의 중단은 25분 전에 멈춘 판입니다. 시간은 쓴 만큼 들어 있습니다.
+- 「늘어난 원고」는 그날 스크리브너 원고의 글자가 늘어난 만큼입니다(200자 원고지 매수, 작품별). 하루치라서, 타이핑과 포모도로를 섞은 날은 어느 쪽에서 나온 분량인지 가를 수 없습니다. 한 가지 방식으로만 쓴 날끼리 견주어 주세요.
+- 고쳐 쓰느라 글자가 준 날은 「늘어난 원고 없음」으로 나옵니다. 덜 쓴 날로 읽지 마세요. 시간도 책상에 앉아 있던 것일 뿐입니다.
+- 이 절의 하루는 새벽 4시부터 다음 날 새벽 4시까지입니다.
 
 [부탁]
 1. 지금 내가 어떤 상태인지 서너 문장으로 말해 주세요.
 2. 되풀이되는 흐름을 짚어 주세요. 요일, 끝낸 시각, 한 루틴이 빠지면 뒤따라 빠지는 것, 어떤 일이 루틴을 밀어내는지.
-3. 글쓰기를 「이어 쓰기」로 한 날과 「포모도로」로 한 날, 둘을 섞은 날을 견주어 주세요. 시간, 중단이 잦은 날이나 때, 어느 방식이 어떤 날에 맞아 보이는지. 기록이 며칠 안 되면 아직 말하기 이르다고 해 주세요.
+3. 글쓰기를 「타이핑」로 한 날과 「포모도로」로 한 날, 둘을 섞은 날을 견주어 주세요. 시간, 늘어난 원고, 한 시간에 는 매수, 중단이 잦은 날이나 때, 어느 방식이 어떤 날에 맞아 보이는지. 기록이 며칠 안 되면 아직 말하기 이르다고 해 주세요.
 4. 이번 주에 바꿔 볼 것을 한 가지만 권해 주세요. 작고 구체적인 것으로.
 나무라지 말고, 평이한 문장으로 답해 주세요. 기록에 없는 것은 짐작이라고 밝혀 주세요.`;
+}
+/* 쓴 분량(12/25, 작가가 정함): 다시의 botaegi_kv 'scriv' 줄의 by {날:{프로젝트:늘어난 글자}} — 맥의 scrivcount가 올린 숫자뿐(원고의 내용은 없다). 하루는 새벽 4시부터.
+   NOV.sc에는 이틀치만 있어 여기서 따로 받는다. 못 받으면 분량 없이 */
+async function advScriv(){
+  if (!(K.bt && K.bt.url && K.bt.key)) return null;
+  try{ const r = await fetch(K.bt.url + '/rest/v1/botaegi_kv?select=data&id=eq.scriv', { headers:{ apikey: K.bt.key, Authorization:'Bearer ' + K.bt.key }, cache:'no-store' }); if (!r.ok) return null;
+    const j = await r.json(), d = j && j[0] && j[0].data; return d && d.by && typeof d.by === 'object' ? d.by : null; }catch(e){ return null; }
 }
 async function advOpen(){
   $('#advT').textContent = '조언 구하기'; $('#advTx').value = '기록을 모으는 중…'; $('#advMsg').textContent = ''; $('#adv').showModal();   // 같은 창을 「앱 모으기」도 쓴다
   const D = await advData();
-  try{ await logSync(true); }catch(e){}   // 12/25: 글쓰기의 속(이어 쓰기 · 포모도로)을 넣으려고 시간 기록을 먼저 맞춘다
+  try{ await logSync(true); }catch(e){}   // 12/25: 글쓰기의 속(타이핑 · 포모도로)을 넣으려고 시간 기록을 먼저 맞춘다
   if (!D){ $('#advTx').value = ''; $('#advMsg').textContent = '방점의 기록을 받지 못했습니다. 인터넷이나 열쇠를 보세요.'; return; }
-  $('#advTx').value = advText(D); $('#advTx').scrollTop = 0;
+  $('#advTx').value = advText(D, await advScriv()); $('#advTx').scrollTop = 0;
   $('#advMsg').textContent = '「복사」를 눌러 클로드에 붙여 넣습니다. 원고의 내용은 들어 있지 않습니다.';
 }
 $('#amAdv').addEventListener('click', e => { e.preventDefault(); advOpen(); });
@@ -2528,7 +2539,7 @@ function pomoEnd(c){
   drawNov();
   toast(!full ? `「포모도로」 중단 · 쓴 만큼만 적었습니다` : sprint ? `오늘 ${nth}번째 · 스프린트 하나가 끝났습니다. 길게 쉬세요.` : `「포모도로」 끝 · 오늘 ${nth}번째`);
 }
-/* 마당에서 포모도로 시작(12/25, 작가가 정함 — 글쓰기는 하나, 방식이 둘: 이어 쓰기 · 포모도로): 기본 루틴 「글쓰기」 줄의 「포모도로」, 안내 카드의 「포모도로로」, 「소설」 칸의 「포모도로로 더」.
+/* 마당에서 포모도로 시작(12/25, 작가가 정함 — 글쓰기는 하나, 방식이 둘: 타이핑 · 포모도로): 기본 루틴 「글쓰기」 줄의 「포모도로」, 안내 카드의 「포모도로로」, 「소설」 칸의 「포모도로로 더」.
    「소설」 칸에서 고른 작품으로. 대시보드는 마당이 열지 않는다(글감통 서버의 pomo_loop) */
 function pomoGo(){
   if (RUN.cur){ toast(`「${runLab(RUN.cur)}」 하는 중입니다. 「소설」 칸에서 먼저 「중단」이나 「끝」을 누르세요.`); $('#novRun').scrollIntoView({ block:'nearest' }); return; }
