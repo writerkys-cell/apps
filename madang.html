@@ -541,7 +541,8 @@ dialog.pgd::backdrop{background:rgba(37,34,29,.45)}
   .yard .manual{grid-column:1 / 7;grid-row:5}
   .yard .kys{grid-column:7 / 13;grid-row:5}
   /* 소설 칸의 키를 고정(12/26, 작가가 정함) — 탭(소설 · 독서 · 할일)을 바꾸거나 「하는 중」 줄이 생겨도 칸의 크기가 달라지지 않게. 넘치면 가운데(#novBd)만 안에서 스크롤, 고르기 칩은 늘 바닥에 온전히 */
-  .yard .nov{height:460px}
+  .yard .nov{height:380px}
+  .yard .nov .bar{margin-top:10px}.yard .nov dl{margin-top:12px;gap:8px 14px}.yard .nov dd{font-size:18px;margin-top:1px}.yard .nov .bk{margin-top:8px}   /* 12/26 낮 4: 키 380 — 정보의 여백과 글자를 조금 조였다 */
   .yard .nov > *{flex:0 0 auto}
   .yard .nov #novBd{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;margin-right:-8px;padding-right:8px}
   .yard .nov .pick{margin-top:0;padding-top:10px}   /* 칩은 잘리지 않는다 — 바닥에서부터 제 줄 수만큼 쌓아 올리고, 그만큼 가운데(#novBd)가 줄어 안에서 스크롤(12/26 새벽 6, 작가가 정함) */
@@ -2676,13 +2677,10 @@ function drawRd(){
   }
   if (L.some(b => !b.known) && !rdBusy && Date.now() - rdAt > 8000) rdSync(true);   // 아직 받지 못한 책이 있다
   const w = rdSel(L), I = rdInfo(w), cells = [];
-  cells.push(['읽은 쪽', w.known ? `${nfmt(w.page)}쪽<small>${w.total ? `전체 ${nfmt(w.total)}쪽` : '전체 쪽수 없음'}</small><small>오늘 ${Math.max(0, w.page - w.start)}쪽</small>` : '받는 중']);
+  cells.push(['읽은 쪽', w.known ? `${nfmt(w.page)}쪽<small>${w.total ? `전체 ${nfmt(w.total)}쪽` : '전체 쪽수 없음'}</small><small>오늘 ${Math.max(0, w.page - w.start)}쪽${I.tgt ? (w.page >= I.tgt ? ' · 오늘 몫을 읽었습니다' : ` · ${I.tgt}쪽까지`) : ''}</small>` : '받는 중']);
   cells.push(['든 포모도로', I.s.p ? `${rdF1(I.s.p)}개<small>${I.s.rate ? `하나에 ${rdF1(I.s.rate)}쪽` : '쪽을 적으면 속도가 나옵니다'}</small>` : '아직 없음']);
   cells.push(['남은 포모도로', w.total && !I.left ? '다 읽었습니다' : I.need ? `${rdF1(I.need)}개쯤<small>남은 ${nfmt(I.left)}쪽${I.own ? '' : ' · 다른 책 평균'}</small>` : `<small>${w.total ? '첫 포모도로를 끝내면 나옵니다' : '서가에 전체 쪽수가 있어야 합니다'}</small>`]);
-  if (w.due){
-    const dd = new Date(w.due + 'T12:00:00'), t0 = new Date(); t0.setHours(12, 0, 0, 0); const left = Math.round((dd - t0) / 864e5);
-    cells.push(['언제까지', `${dd.getMonth() + 1}월 ${dd.getDate()}일<small>${left > 0 ? left + '일 남음' : left === 0 ? '오늘' : '지났습니다'}</small>${I.tgt ? `<small>${w.page >= I.tgt ? '오늘 몫을 읽었습니다' : `오늘 ${I.tgt}쪽까지`}</small>` : ''}`]);
-  } else cells.push(['언제까지', '없음']);
+  /* 12/26 낮 3(작가가 정함): 「언제까지」 칸을 뺐다 — 칸을 줄이려고. 「오늘 ○쪽까지」만 「읽은 쪽」 아래 작은 글로 옮겼다 */
   const sg = IOS ? { href: './seoga-phone.html', app: 'seoga-phone', lab: '쪽 적기', tip: '폰 서가의 쪽 적기가 열립니다 — 코멘트 · 아이디어 · 모델 문장도 여기서' } : { href: './seoga.html#read', app: 'seoga', lab: '서가', tip: '서가가 열립니다' };
   bd.innerHTML = `<div class="bk"><span class="ti">${esc(w.name)}</span><button type="button" class="go" data-start data-rdgo title="이 책으로 단축어 「포모도로」(25분)를 돌립니다 — 기본 루틴의 「독서」와 같습니다">시작</button><a class="go lt" href="${esc(sg.href)}" data-app="${sg.app}" title="${esc(sg.tip)}">${sg.lab}</a></div>`
     + (w.total ? `<div class="bar" aria-hidden="true"><i style="width:${Math.min(100, w.page / w.total * 100).toFixed(1)}%"></i></div>` : '')
@@ -2800,10 +2798,7 @@ function drawNovIn(){
     }
   } else cells.push(['마감', '없음']);
   const k = jakKey(w.code), tq = 'typewriter.html#' + encodeURIComponent('작품') + '=' + encodeURIComponent(w.code + '|' + w.name);
-  if (DARI.list){   // 12/21 밤: 타자기 서랍의 이 작품 글감
-    const mine = DARI.list.filter(x => jakKey(x.code) === k || (x.work && jakKey(x.work) === k));
-    cells.push(['글감', `<a href="${esc(tq)}" data-app="typewriter" title="누르면 타자기가 이 작품으로 열립니다 — 서랍의 글감을 늘려 「초고로」">서랍에 ${mine.length}</a><small>${nfmt(mine.reduce((n, x) => n + x.n, 0))}자</small>`]);
-  } else cells.push(['글감', `<a href="${esc(tq)}" data-app="typewriter">타자기 열기</a>`]);
+  /* 12/26 낮 3(작가가 정함): 「글감」 칸(타자기 서랍의 수)을 뺐다 — 칸을 줄이려고. 서랍의 수는 대시보드의 「서랍」 칸에서 */
   bd.innerHTML = `<div class="bk"><span class="ti">${esc(w.name)}</span><button type="button" class="go" data-start data-novgo title="이 작품으로 단축어 「포모도로」(25분)를 돌립니다 — 기본 루틴의 「글쓰기」와 같습니다">시작</button><a class="go lt" href="${esc(g.href)}"${g.app ? ` data-app="${g.app}"` : ''} title="${esc(g.tip)}">${g.lab}</a>${IOS ? '' : `<a class="go lt" href="${esc(DASH(w))}" target="${esc('jangpyeon-' + w.code)}" title="이 작품의 장편 대시보드가 크롬에서 열립니다(이 맥의 글감통 서버)">대시보드</a>`}</div>`
     + (goal ? `<div class="bar" aria-hidden="true"><i style="width:${Math.min(100, ch / goal * 100).toFixed(1)}%"></i></div>` : '')
     + `<dl>${cells.map(c => `<div><dt>${c[0]}</dt><dd>${c[1]}</dd></div>`).join('')}</dl>` + (say ? `<p class="say">${say}</p>` : '');
