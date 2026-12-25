@@ -2480,7 +2480,7 @@ const RUN_KEY = 'madang.run', RUN_ROW = 'soseol-run', LED_KEY = 'madang.led', RU
    개정 2도 개정 1처럼 맥에서 그 작품의 스크리브너를 연다(고쳐 입력하는 시간). 재는 중인 것은 cur.rv로 알고, 장부의 rt도 「개정 1」 · 「개정 2」.
    방점의 amNovGo · 루틴 줄과 같다(바꾸면 둘 다). 아침 말 gather.py가 rt 「개정 1」 · 「개정 2」를 오전 · 오후로 읽는다 */
 const REV_LAB = { pen:'개정 1', gungri:'개정 2' };
-const runLab = c => c ? RUN_LAB[c.k] || '글쓰기' : '';   // 12월 21일(작가가 정함): 개정 작품도 「글쓰기」 — 「개정 1」 · 「개정 2」는 지난 장부의 이름으로만 남는다
+const runLab = c => c ? (c.pomo ? '포모도로' : RUN_LAB[c.k] || '글쓰기') : '';   // 12월 21일(작가가 정함): 개정 작품도 「글쓰기」 — 「개정 1」 · 「개정 2」는 지난 장부의 이름으로만 남는다
 function amLab(am){ return ''; }
 const runRead = () => { const o = lsJson(RUN_KEY) || {}, l = o.lim || {}; return { cur: o.cur && o.cur.at && RUN_LAB[o.cur.k] ? o.cur : null, at: +o.at || 0, lim: { pen: +l.pen || 54, gungri: +l.gungri || 69 }, limAt: +o.limAt || 0, dirty: !!o.dirty }; };
 let RUN = runRead(), LOUT = (() => { const o = lsJson(LED_KEY); return o && Array.isArray(o.out) ? o.out : []; })(), LED = null, ledAt = 0, ledBusy = false, runBusy = false, runAt = 0, ledErr = '';
@@ -2488,11 +2488,33 @@ const runSave = () => lsSet(RUN_KEY, RUN), ledSave = () => lsSet(LED_KEY, { out:
 const durKo = m => m < 60 ? m + '분' : Math.floor(m / 60) + '시간' + (m % 60 ? ' ' + (m % 60) + '분' : '');
 const runMin = () => RUN.cur ? (Date.now() - RUN.cur.at) / 60000 : 0;
 const runLim = k => k === 'jak' ? JAK_MIN : RUN.lim[k] || RUN.lim.pen;   // 작가의 일은 단축어 「작가」에 넘기는 60분
-const runFull = () => !!RUN.cur && runMin() >= runLim(RUN.cur.k);   // 12/22 저녁: 정해진 시간을 채웠는가 — 채우면 「중단」이 「끝」으로
+/* 포모도로(2026년 12월 25일, 작가가 정함) — 「포모 시작」(pomodoro/pomo-sijak.html)이 시작한 것은 cur.pomo(분, 25)가 있다. 마당도 알아본다:
+   줄은 「포모도로 · 작품 · 25분을 채우면 끝」, 「중단」 · 「끝」은 「포모 끝」(pomo-kkeut.html)과 똑같이 — 쓴 만큼 적고(줄에 pomo:1, 35분을 넘겼으면 25분 · cap),
+   「하는 중」을 지우고, 단축어 「휴식」(25분을 채운 것이 오늘의 넷째마다 「긴휴식」 · 스프린트). 「알람끝」을 돌리지 않고 기본 루틴의 「글쓰기」를 체크하지 않는다.
+   하루는 새벽 4시부터(대시보드의 통계와 같다). 「한번 더」는 같은 작품으로 포모도로를 다시(단축어 「포모도로」 — 대시보드는 글감통 서버가 연다).
+   셈을 바꾸면 pomo-sijak.html · pomo-kkeut.html과 함께(pomodoro/포모도로_인계.md) */
+const POMO_SPRINT = 4, POMO_SC = { go:'포모도로', rest:'휴식', long:'긴휴식' };
+const curLim = c => c.pomo ? +c.pomo || 25 : runLim(c.k);
+const pomoFull = c => Date.now() - c.at >= (curLim(c) * 60 - 20) * 1000;   // 알람은 시작보다 조금 늦게 걸린다 — 20초는 봐 준다
+const pomoDay = at => keyOf(new Date(at - 4 * 3600000));
+const pomoToday = () => Object.values(LOG.it).filter(x => x && x.pomo && x.done && !x.del && pomoDay(x.at) === pomoDay(Date.now())).length;
+function pomoEnd(c){
+  const end = Date.now(), raw = Math.round((end - c.at) / 60000), lim = curLim(c), full = pomoFull(c), nth = pomoToday() + (full ? 1 : 0), sprint = full && nth % POMO_SPRINT === 0;
+  runSc(sprint ? POMO_SC.long : POMO_SC.rest);
+  if (raw >= 1){ const m = raw > lim + RUN_OVER ? lim : raw, x = { id: 'r' + c.at, k: 'pen', n: c.n || '', code: c.code || '', at: c.at, end, m, done: full, ed: end, dev: HARU_DEV, pomo: 1 }; if (m !== raw) x.cap = raw; LOG.it[x.id] = x; logTouch(x); }
+  lsSet(LAST_KEY, { k: 'pen', rv: !!c.rv, n: c.n || '', tid: c.tid || '', code: c.code || '', used: raw, bad: false, at: end, day: keyOf(new Date()), stop: !full, pomo: lim, nth, sprint });
+  runSet(null); drawNov();
+  toast(!full ? `「포모도로」 중단 · 쓴 만큼만 적었습니다` : sprint ? `오늘 ${nth}번째 · 스프린트 하나가 끝났습니다. 길게 쉬세요.` : `「포모도로」 끝 · 오늘 ${nth}번째`);
+}
+function pomoStart(L){
+  runSet({ k: 'pen', rid: '', tid: L.tid || '', code: L.code || '', n: L.n || '', rv: !!L.rv, kd: '', at: Date.now(), dev: HARU_DEV, pomo: +L.pomo || 25 });
+  runSc(POMO_SC.go); toast(`단축어 「${POMO_SC.go}」${L.n ? ' · ' + L.n : ''}`);
+}
+const runFull = () => !!RUN.cur && (RUN.cur.pomo ? pomoFull(RUN.cur) : runMin() >= runLim(RUN.cur.k));   // 12/22 저녁: 정해진 시간을 채웠는가 — 채우면 「중단」이 「끝」으로
 const runVoid = () => false;   // 12/22(작가가 정함): 시간을 재지 않는다 — 넘겨서 무효가 되는 일도 없다
 const runStale = () => !!RUN.cur && Date.now() - RUN.cur.at > 18 * 3600000;   // 끝을 누르지 않고 잊은 것(18시간)은 치운다
 const runAm = k => (k === 'jak' && AM.find(a => a.jak)) || AM.find(a => a.nov === k) || AM.find(a => a.nov === 'pen');   // 옛 'gungri'도 글쓰기로
-const runIs = t => !!(RUN.cur && t && runAm(RUN.cur.k).re.test(String(t.text || '')));
+const runIs = t => !!(RUN.cur && !RUN.cur.pomo && t && runAm(RUN.cur.k).re.test(String(t.text || '')));   // 포모도로는 루틴의 체크와 상관없다(12/25)
 const runTask = k => { const { T } = amTasks(), a = runAm(k); return T ? T.find(x => x && x.rep && !x.done && !x.echo && a.re.test(String(x.text || ''))) : null; };
 function runSet(cur){ RUN.cur = cur; RUN.at = Math.max(Date.now(), RUN.at + 1); RUN.dirty = true; runSave(); drawRun(); runSync(true); }
 function runStart(am, w){
@@ -2501,6 +2523,7 @@ function runStart(am, w){
 }
 function runEnd(stop, force){
   const c = RUN.cur; if (!c) return;
+  if (c.pomo){ pomoEnd(c); return; }   // 12/25: 포모도로는 「포모 끝」과 똑같이
   const bad = runVoid(), end = Date.now(), used = Math.max(1, Math.round((end - c.at) / 60000)), t = runTask(c.k);
   if (!c.alt && !force && !runFull()) stop = true;   // 12/22 저녁: 정해진 시간을 채우지 않았으면 「중단」 — 체크하지 않는다
   runSc('알람끝');
@@ -2544,20 +2567,25 @@ function runAgain(k){
     return;
   }
   try{ localStorage.removeItem(LAST_KEY); }catch(e){}
+  if (L.pomo){ pomoStart(L); drawRun(); return; }   // 12/25: 포모도로의 「한번 더」는 포모도로를 다시
   { const a = runAm(L.k); if (a.jak) amJak(a); else amNov(a); } drawRun();
 }
 function drawRun(){
   const el = $('#novRun'), c = RUN.cur, ask = LOUT.find(x => x.ov && !x.ans); let h = '';
   if (c && runStale()){ runSet(null); return; }   // 잊은 것은 치운다
   if (c){
-    const m = Math.floor(runMin()), lim = runLim(c.k), nm = c.alt ? `<b>자리 지킴 · ${runLab(c)}</b> · ${esc(c.alt)}` : `<b>${runLab(c)}</b>${c.n ? ' · ' + esc(c.n) : ''}`;
+    const m = Math.floor(runMin()), lim = curLim(c), nm = c.alt ? `<b>자리 지킴 · ${runLab(c)}</b> · ${esc(c.alt)}` : `<b>${runLab(c)}</b>${c.n ? ' · ' + esc(c.n) : ''}`;
     if (c.alt) h = `<p>${nm}<small>${hm(c.at)}에 시작 · 마치면 「끝」</small></p><button type="button" data-run="end" title="체크하지 않고 「자리 지킴」으로 적습니다">끝</button><button type="button" class="lt" data-run="cancel" title="체크를 남기지 않습니다">취소</button>`;
+    else if (c.pomo) h = pomoFull(c)
+      ? `<p>${nm}<small>${hm(c.at)}에 시작 · ${durKo(m)}째 · ${lim}분을 채웠습니다 · 누르면 오늘 ${pomoToday() + 1}번째</small></p><button type="button" data-run="end" title="쓴 시간을 적고 단축어 「휴식」을 돌립니다(넷째마다 「긴휴식」)">끝</button>`
+      : `<p>${nm}<small>${hm(c.at)}에 시작 · ${durKo(m)}째 · ${lim}분을 채우면 「끝」</small></p><button type="button" data-run="stop" title="쓴 만큼만 적고 단축어 「휴식」을 돌립니다. 스프린트에는 세지 않습니다">중단</button>`;
     else if (m >= lim) h = `<p>${nm}<small>${hm(c.at)}에 시작 · ${durKo(m)}째 · ${lim}분을 채웠습니다</small></p><button type="button" data-run="end" title="단축어 「알람끝」을 돌리고 루틴을 체크합니다">끝</button>`;
     else h = `<p>${nm}<small>${hm(c.at)}에 시작 · ${durKo(m)}째 · ${lim}분을 채우면 「끝」</small></p><button type="button" data-run="stop" title="단축어 「알람끝」을 돌리고 멈춥니다. 체크하지 않습니다">중단</button>`;
   }
   const L = runLast();
   if (c && L && +c.at > +L.at){ try{ localStorage.removeItem(LAST_KEY); }catch(e){} }   // 그 뒤에 새로 재기 시작했다
   else if (!c && L && L.alt) h = `<p><b>자리 지킴 · ${runLab(L)} 끝</b> · ${esc(L.alt)}<small>${hm(L.at)}에 끝냄 · 같은 일을 더 하려면 「한번 더」 · 소설을 쓰려면 ${runLab(L)}의 「시작」</small></p><button type="button" data-run="again" title="같은 일로 자리 지킴을 다시 시작합니다. 체크하지 않습니다">한번 더</button><button type="button" class="lt" data-run="shut" title="이 줄을 치웁니다">닫기</button>`;
+  else if (!c && L && L.pomo) h = `<p><b>포모도로 ${L.stop ? '중단' : '끝'}</b>${L.n ? ' · ' + esc(L.n) : ''}<small>${hm(L.at)}에 ${L.stop ? '멈춤 · 쓴 만큼만 적었습니다' : `끝냄 · 오늘 ${L.nth}번째${L.sprint ? ' · 스프린트 하나가 끝났습니다' : ''}`} · 쉬고 나서 「한번 더」</small></p><button type="button" data-run="again" title="같은 작품으로 단축어 「포모도로」를 다시 돌립니다">한번 더</button><button type="button" class="lt" data-run="shut" title="이 줄을 치웁니다">닫기</button>`;
   else if (!c && L) h = `<p><b>${runLab(L)} ${L.stop ? '중단' : '끝'}</b>${L.n ? ' · ' + esc(L.n) : ''}<small>${hm(L.at)}에 ${L.stop ? '멈춤' : '끝냄'} · 더 하고 싶으면 「한번 더」</small></p><button type="button" data-run="again" title="단축어를 다시 돌립니다">한번 더</button><button type="button" class="lt" data-run="shut" title="이 줄을 치웁니다">닫기</button>`;
   if (!c) ['pen', 'jak'].forEach(k => { if (L && (L.k === 'jak' ? 'jak' : 'pen') === k) return; if (!kDone(k)) return;
     h += (h ? '<i class="br"></i>' : '') + `<p><b>${RUN_LAB[k]} 끝</b><small>오늘 체크했습니다 · 더 하고 싶으면 「한번 더」</small></p><button type="button" data-run="again" data-k="${k}" title="단축어를 다시 돌립니다">한번 더</button><button type="button" class="lt" data-run="shut" data-k="${k}" title="이 줄을 치웁니다">닫기</button>`; });   // 12/22: 어느 기기에서 끝냈든
@@ -2692,7 +2720,7 @@ async function logSync(force){
   finally{ logBusy = false; drawTime(); }
 }
 const logOf = d => Object.values(LOG.it).filter(x => x && !x.del && keyOf(new Date(x.at)) === d).sort((a, b) => a.at - b.at);
-const logLive = () => { const c = RUN.cur; if (!c || c.alt) return null; const raw = Math.floor(runMin()); return raw < 1 ? null : { id:'live', live:true, k: c.k === 'jak' ? 'jak' : 'pen', n: c.n || '', at: c.at, m: logMin(c.k, raw) }; };
+const logLive = () => { const c = RUN.cur; if (!c || c.alt) return null; const raw = Math.floor(runMin()); return raw < 1 ? null : { id:'live', live:true, k: c.k === 'jak' ? 'jak' : 'pen', n: c.n || '', at: c.at, pomo: c.pomo ? 1 : 0, m: c.pomo ? (raw > curLim(c) + RUN_OVER ? curLim(c) : raw) : logMin(c.k, raw) }; };
 function drawTime(){
   const el = $('#novTime'); if (!el) return;
   const today = keyOf(new Date()), days = []; for (let i = 6; i >= 0; i--){ const d = new Date(); d.setDate(d.getDate() - i); days.push(keyOf(d)); }
@@ -2710,8 +2738,8 @@ function drawTime(){
         return `<span class="${d === today ? 'on' : ''}" title="${d} · 글쓰기 ${durKo(p)} · 작가의 일 ${durKo(j)}"><b>${hh(p + j)}</b><i class="j" style="height:${Math.round(j / max * 44)}px"></i><i class="p" style="height:${Math.round(p / max * 44)}px"></i>${W[dd.getDay()]}</span>`; }).join('');
       const G = {}; all.forEach(x => { const key = x.k + '|' + (x.n || ''); (G[key] = G[key] || { k: x.k, n: x.n || '', m: 0, d: {} }); G[key].m += +x.m || 0; G[key].d[keyOf(new Date(x.at))] = 1; });
       const gl = Object.values(G).sort((a, b) => b.m - a.m).map(g => `<li><span>${RUN_LAB[g.k]}${g.n ? ' · ' + esc(g.n) : ''}</span><em>${durKo(g.m)} · ${Object.keys(g.d).length}일</em></li>`).join('');
-      const tl = T.map(x => x.live ? `<li><span>${hm(x.at)}– ${RUN_LAB[x.k]}${x.n ? ' · ' + esc(x.n) : ''} · 하는 중</span><em>${durKo(x.m)}</em></li>`
-        : `<li><span>${hm(x.at)}–${hm(x.end)} ${RUN_LAB[x.k]}${x.n ? ' · ' + esc(x.n) : ''}${x.done ? '' : ' · 중단'}${x.cap ? ` · ${durKo(x.cap)} 가운데 ${runLim(x.k)}분만` : ''}</span><em>${durKo(+x.m || 0)}</em><button type="button" data-tm="fix" data-v="${esc(x.id)}" title="분을 고칩니다">고치기</button><button type="button" data-tm="del" data-v="${esc(x.id)}" title="이 판을 지웁니다">지우기</button></li>`).join('');
+      const tl = T.map(x => x.live ? `<li><span>${hm(x.at)}– ${x.pomo ? '포모도로' : RUN_LAB[x.k]}${x.n ? ' · ' + esc(x.n) : ''} · 하는 중</span><em>${durKo(x.m)}</em></li>`
+        : `<li><span>${hm(x.at)}–${hm(x.end)} ${x.pomo ? '포모도로' : RUN_LAB[x.k]}${x.n ? ' · ' + esc(x.n) : ''}${x.done ? '' : ' · 중단'}${x.cap ? ` · ${durKo(x.cap)} 가운데 ${x.pomo ? +x.m || 25 : runLim(x.k)}분만` : ''}</span><em>${durKo(+x.m || 0)}</em><button type="button" data-tm="fix" data-v="${esc(x.id)}" title="분을 고칩니다">고치기</button><button type="button" data-tm="del" data-v="${esc(x.id)}" title="이 판을 지웁니다">지우기</button></li>`).join('');
       h += `<div class="bd"><div class="wk" aria-label="지난 일곱 날">${wk}</div><p class="lg"><i class="p"></i>글쓰기<i class="j"></i>작가의 일</p>`
         + `<h4>지난 일곱 날</h4><ul>${gl}</ul>`
         + `<h4>오늘의 판</h4>${tl ? `<ul>${tl}</ul>` : '<p class="ms">오늘은 아직 없습니다.</p>'}`
