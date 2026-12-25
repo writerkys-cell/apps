@@ -51,6 +51,12 @@ textarea{width:100%;font:inherit;font-size:14px;border:1.2px solid var(--ink);bo
 .pg span{flex:1;min-width:0}
 .pg input{width:5.2em;font:inherit;font-size:22px;text-align:right;border:1.2px solid var(--ink);border-radius:8px;padding:6px 8px;background:#fff;font-variant-numeric:tabular-nums}
 .sm{font-size:14px;border:1.2px solid var(--ink);border-radius:8px;background:#fff;padding:6px 14px;margin-top:8px}
+.ck{display:flex;align-items:center;gap:12px;background:var(--paper);border:1.5px solid var(--ink);border-radius:12px;padding:12px 16px;margin:0 0 4px;font-size:16px;word-break:keep-all;min-height:52px}
+.ck input{width:24px;height:24px;flex:none;accent-color:var(--red)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.row .link{margin-top:0}
+.fin{font-size:15px;border:1.5px solid var(--red);color:var(--red);border-radius:18px;padding:6px 16px;background:#fff;min-height:36px}
+.card h2.off{text-decoration:line-through;color:var(--soft)}
 </style>
 </head><body>
 <div class="wrap">
@@ -75,8 +81,9 @@ const lsDel = k => { try{ localStorage.removeItem(k); }catch(e){} };
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
 const pad = n => String(n).padStart(2, '0');
 const oneLine = s => String(s || '').replace(/\s+/g, ' ').trim();
-const POMO = 25, OVER = 10, CHECK = 4, RCHECK = 2, STALE = 18 * 3600000;   // 25분 · 10분 넘게 넘기면 25분으로 · 채운 것이 넷째에 기본 루틴 「글쓰기」, 독서는 둘째에 「독서」 체크 · 18시간 지난 「하는 중」은 잊은 것(마당과 같다)
+const POMO = 25, OVER = 10, CHECK = 4, RCHECK = 2, TCHECK = 2, STALE = 18 * 3600000;   // 25분 · 10분 넘게 넘기면 25분으로 · 채운 것이 넷째에 기본 루틴 「글쓰기」, 독서는 둘째에 「독서」 체크 · 18시간 지난 「하는 중」은 잊은 것(마당과 같다)
 const SC = { go:'포모도로', rest:'휴식' };
+const NEED = { pen: CHECK, read: RCHECK, todo: TCHECK }, KLAB = { pen: '글쓰기', read: '독서', todo: '할일' }, RTLAB = { pen: '글쓰기', read: '독서', todo: '작가의 일' }, DID = { pen: '쓴', read: '읽은', todo: '한' };   // 체크까지의 수 · 탭의 이름 · 체크되는 기본 루틴 · 「○ 만큼만 적고」의 말
 const RUN_ROW = 'soseol-run', LOG_ROW = m => 'runlog-' + m, PEND = 'pomo.pend', ST_ROW = 'dokseo-st', SEL_ROW = 'dokseo';
 const DEV = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'ipad'
   : /iPhone|iPod/.test(navigator.userAgent) ? 'iphone' : /Android/.test(navigator.userAgent) ? 'phone' : 'mac';   // 마당의 HARU_DEV와 같다
@@ -107,7 +114,7 @@ let S = { ok: false, run: null, log: {}, at: 0 }, busy = false, said = '';
 const cur = () => { const c = S.run && S.run.cur; return c && c.at && Date.now() - c.at < STALE ? c : null; };
 const months = () => [...new Set([logMon(Date.now()), logMon(Date.now() - 864e5), ...(cur() ? [logMon(cur().at)] : [])])];
 const lines = () => Object.values(S.log).flatMap(it => Object.values(it || {})).filter(x => x && x.id && x.at && !x.del);
-const kindOf = x => x && x.k === 'read' ? 'read' : 'pen';
+const kindOf = x => x && x.k === 'read' ? 'read' : x && x.k === 'todo' ? 'todo' : 'pen';
 const fullToday = k => lines().filter(x => x.pomo && x.done && kindOf(x) === (k || 'pen') && dayOf(x.at) === dayOf(Date.now())).length;   // 오늘 25분을 채운 포모도로 — 작품 · 책을 가리지 않고, 글쓰기와 독서는 따로
 /* 서가의 표(미래 프로젝트 — 마당과 같은 열쇠)에 쪽 적기. 서가의 규칙: 같은 날 같은 책은 한 줄(id 'pg-<책id>-<날짜>')을 덮어쓰고, 끝 표시(end) · 지운 표시(gone)가 붙은 줄은 두고 새 줄 */
 async function tPut(table, rows, quick){
@@ -153,6 +160,7 @@ async function flush(){
       if (!d || (+d.at || 0) < (+p.run.at || 0)) await sbPut(RUN_ROW, p.run);
     }
     if (p.act && p.act.day === keyOf(new Date()) && !(await actSent(p.act.target))) await actPut(p.act);
+    for (const id of (Array.isArray(p.tds) ? p.tds : [])){ if (!(await actSent(id))) await actPut({ target: id }); }   // 끝낸 할일의 끝냄 쪽지
     if (p.page) await pagePut(p.page);
     if (p.st) await stPut(p.st);
     if (p.sel){ const j = await sbGet('madang?select=data&id=eq.' + SEL_ROW), d = (j[0] && j[0].data) || null; if (!d || (+d.at || 0) < (+p.sel.at || 0)) await sbPut(SEL_ROW, p.sel); }
@@ -173,8 +181,8 @@ async function load(extra){
   }catch(e){ S.ok = false; said = '읽지 못했습니다. 인터넷을 확인하고 「다시」를 눌러 주세요.'; }
   finally{ busy = false; draw(); }
 }
-function dots(n, kind){ const N = kind === 'read' ? RCHECK : CHECK; return '<div class="dots">' + Array.from({ length: N }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('') + `<span>${n ? `오늘 ${n}번` : '오늘은 아직'}</span></div>`; }   // 점은 체크까지의 수(글쓰기 넷 · 독서 둘)
-function head(){ const a = fullToday('pen'), b = fullToday('read'); $('#cnt').textContent = S.ok ? (b ? `글쓰기 ${a} · 독서 ${b}` : `오늘 ${a}번`) : ''; }
+function dots(n, kind){ const N = NEED[kind] || CHECK; return '<div class="dots">' + Array.from({ length: N }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('') + `<span>${n ? `오늘 ${n}번` : '오늘은 아직'}</span></div>`; }   // 점은 체크까지의 수(글쓰기 넷 · 독서 둘 · 할일 둘)
+function head(){ const a = fullToday('pen'), b = fullToday('read'), t = fullToday('todo'); $('#cnt').textContent = S.ok ? (b || t ? `글쓰기 ${a} · 독서 ${b} · 할일 ${t}` : `오늘 ${a}번`) : ''; }
 function keyBox(){ return `<div class="card"><h2>열쇠가 없습니다</h2><p>이 브라우저에서 마당을 한 번 열어 두면 저절로 읽습니다. 마당을 쓰지 않는 브라우저라면, 마당의 열쇠 꾸러미에서 「내보내기」로 복사한 글을 아래에 붙여 주세요.</p><textarea id="kin" placeholder="마당열쇠 {…}"></textarea><button class="sm" id="kok">넣기</button></div>`; }
 function keyWire(){ const b = $('#kok'); if (!b) return; b.onclick = () => { let j = null; try{ j = JSON.parse($('#kin').value.trim().replace(/^마당열쇠\s*/, '')); }catch(e){} if (!j || !j.mr || !j.mr.url || !j.mr.key){ $('#msg').textContent = '마당에서 내보낸 글이 아닙니다.'; return; } lsSet('pomo.keys', { mr: j.mr, list: j.list || '' }); K = keys(); boot(); }; }
 const minOf = c => Math.floor((Date.now() - c.at) / 60000);
@@ -182,13 +190,24 @@ const clock = c => { const s = Math.max(0, Math.floor((Date.now() - c.at) / 1000
 document.addEventListener('visibilitychange', () => { if (!document.hidden) boot(); });
 window.addEventListener('pageshow', e => { if (e.persisted) boot(); });
 setInterval(() => { const t = $('#clock'), c = cur(); if (t && c) t.textContent = clock(c); if (typeof tick === 'function') tick(); if (S.ok && Date.now() - S.at > 60000 && !document.hidden) boot(); }, 1000);
+/* 할일 포모도로(2026년 12월 26일, 작가가 정함): 방점에서 「할일」 이름표(kind 'todo')를 붙인 일 가운데 끝내지 않은 것(반복 일 · 미결은 뺀다 — 마당 tdList와 같은 법, 바꾸면 함께).
+   cur {k:'todo', tid:방점 일 id, n:제목, ns:[이 판에서 한 할일의 제목들], fin:[이 판에서 끝낸 일 id], pomo:25, code:''}. 한 판에서 여러 할일을 할 수 있다 — 「끝냈다」는 시계와 따로(방점의 끝냄 쪽지 done),
+   다른 할일을 누르면 cur.at(시계)은 그대로 두고 tid · n만 바꾼다. 판 줄은 k:'todo', n = 한 할일들의 제목. 25분을 채운 것이 오늘 둘째(TCHECK)면 기본 루틴 「작가의 일」의 끝냄 쪽지.
+   끝낸 일은 맥의 방점이 쪽지를 받기 전에도 목록에서 빠지게 이 기기의 'pomo.tdone' {day, ids}에 적어 둔다 */
+const TD_KEY = 'pomo.tdone';
+const todoTasks = T => (Array.isArray(T) ? T : []).filter(t => t && !t.done && !t.echo && !t.gam && !t.hold && !t.rep && t.kind === 'todo' && oneLine(t.text));
+const tdone = () => { const o = lsJson(TD_KEY); return o && o.day === keyOf(new Date()) && Array.isArray(o.ids) ? o.ids.map(String) : []; };
+const tdoneAdd = id => lsSet(TD_KEY, { day: keyOf(new Date()), ids: [...new Set([...tdone(), String(id)])] });
+const finOf = c => (c && Array.isArray(c.fin) ? c.fin.map(String) : []);
+const bangUrl = id => 'bangjeom.html#' + enc('일') + '=' + enc(String(id));
+const pendAdd = o => { const p = lsJson(PEND) || {}, tds = [...new Set([...(Array.isArray(p.tds) ? p.tds : []), ...((o && o.tds) || [])].map(String))]; lsSet(PEND, Object.assign(p, o, tds.length ? { tds } : {})); };
 /* ── 여기까지 같은 부분 ── */
 
 /* ── 포모 시작 ── 탭 둘(12/25 밤): 「글쓰기」 · 「독서」. 보던 탭은 이 기기에만('pomo.tab').
    작품 = 마당의 「소설」 칸과 같은 법(방점의 쓰기 · 개정 일 가운데 스크리브너 링크가 있고 끝내지 않은 것 — 마당 novList. 바꾸면 함께). 마당이 고른 작품(줄 'soseol')을 맨 위에 — 읽기만 한다.
    책 = 방점의 읽기 일(kind 'read') 가운데 끝내지 않았고 서가의 책(ref.id)이 붙은 것 — 마당의 「독서」 탭(rdList)과 같은 법. 고른 책(줄 'dokseo')을 맨 위에, 다른 책으로 시작하면 그 책을 고른 것으로 적는다.
    책 줄: 지금 쪽 / 전체 쪽 · 든 포모도로 · 남은 포모도로(남은 쪽 ÷ 이 책에서 포모도로 하나에 읽은 쪽, 아직 없으면 다른 책들의 평균) · 「언제까지」가 있으면 오늘 어디까지 */
-let W = null, SEL = null, B = null, RSEL = null, ST = null, TAB = lsJson('pomo.tab') === 'read' ? 'read' : 'pen';
+let W = null, SEL = null, B = null, RSEL = null, ST = null, TD = null, TAB = ['read', 'todo'].includes(lsJson('pomo.tab')) ? lsJson('pomo.tab') : 'pen';   // 탭 셋(12/26): 글쓰기 · 독서 · 할일
 const jakNorm = v => String(v || '').normalize('NFC').replace(/\s+/g, '').toLowerCase();
 const jakCode = u => {
   if (!/^(x-scrivener-item|scrivener):/i.test(String(u || '').trim())) return '';
@@ -219,7 +238,13 @@ function gotExtra(x){
   B.forEach(b => { b.sel = !!RSEL && (b.id === String(RSEL.id) || b.bid === String(RSEL.bid)); });
   if (B.filter(b => b.sel).length > 1){ const one = B.find(b => b.id === String(RSEL.id)) || B.find(b => b.sel); B.forEach(b => { b.sel = b === one; }); }
   B.sort(byDue);
+  /* 할일(12/26): 「할일」 이름표의 일. 기한이 있는 것을 가까운 차례로 앞에, 나머지는 방점 목록의 차례. 매단 프로젝트의 이름을 작은 글로 */
+  const all = Array.isArray(T) ? T : [];
+  TD = todoTasks(T).map((t, i) => { const p = t.pj ? all.find(x => x && String(x.id) === String(t.pj)) : null; return { id: String(t.id), name: oneLine(t.text), due: String(t.due || '').slice(0, 10), pj: p ? oneLine(p.text) : '', i }; });
+  TD.sort((a, b) => ((a.due || '9') < (b.due || '9') ? -1 : (a.due || '9') > (b.due || '9') ? 1 : a.i - b.i));
 }
+const tdShown = c => { const off = new Set([...tdone(), ...finOf(c), ...(c && c.k === 'todo' ? [String(c.tid)] : [])]); return (TD || []).filter(t => !off.has(t.id)); };
+const tdSmall = t => { const a = []; if (t.due) a.push(`~${+t.due.slice(5, 7)}/${+t.due.slice(8, 10)}`); if (t.pj) a.push(esc(t.pj)); return a.length ? `<small>${a.join(' · ')}</small>` : ''; };
 /* 책 줄의 작은 글 — 마당의 「독서」 탭(rdInfo)과 같은 셈(바꾸면 함께) */
 function bookInfo(b){
   const s = bookStat(ST, b.bid), left = b.total ? Math.max(0, b.total - b.page) : 0, rate = s.rate || s.avg, a = [];
@@ -235,12 +260,22 @@ function bookInfo(b){
   return a.join(' · ') + (today ? '<br>' + today : '') + (b.sel ? '<br>지금 읽는 책' : '');
 }
 const boot = () => load(extra);
-const tabs = () => `<div class="tabs" role="group" aria-label="글쓰기와 독서 가운데 고르기"><button type="button" data-tab="pen" aria-pressed="${TAB === 'pen'}">글쓰기</button><button type="button" data-tab="read" aria-pressed="${TAB === 'read'}">독서</button></div>`;
+const tabs = () => `<div class="tabs" role="group" aria-label="글쓰기 · 독서 · 할일 가운데 고르기">${['pen', 'read', 'todo'].map(k => `<button type="button" data-tab="${k}" aria-pressed="${TAB === k}">${KLAB[k]}</button>`).join('')}</div>`;
 function draw(){
   head(); const M = $('#main'); $('#msg').textContent = said; $('#msg').className = 'msg';
   if (!K){ M.innerHTML = keyBox(); keyWire(); return; }
   if (!S.ok){ M.innerHTML = '<button class="sm" id="again">다시</button>'; $('#again').onclick = boot; return; }
   const c = cur();
+  if (c && c.pomo && c.k === 'todo'){   // 할일 판: 「끝냈다」와 다른 할일로 바꾸기 — 시계는 그대로 간다
+    const done = finOf(c).includes(String(c.tid)), rest = tdShown(c);
+    M.innerHTML = dots(fullToday('todo'), 'todo') + `<div class="card"><p>${done ? '끝낸 할일' : '하는 중'}</p><h2${done ? ' class="off"' : ''}>${esc(c.n || '할일')}</h2><div class="big" id="clock">${clock(c)}</div>`
+      + `<p>${done ? '끝냈습니다. 시간이 남았으면 아래에서 다음 할일을 누르세요. ' : ''}${POMO}분 알람이 울리면 「포모 끝」을 누르세요.</p>`
+      + `<div class="row">${done ? '' : '<button class="fin" id="tfin">끝냈다</button>'}<a class="link" href="${bangUrl(c.tid)}">방점의 페이지</a><a class="link" href="pomo-kkeut.html">포모 끝으로</a></div></div>`
+      + (rest.length ? `<p class="lead">다른 할일을 누르면 시계는 그대로 가고 일만 바뀝니다.</p>` + rest.map(t => `<button class="work" data-sw="${esc(t.id)}">${esc(t.name)}${tdSmall(t)}</button>`).join('') : '');
+    const f = $('#tfin'); if (f) f.onclick = finishTodo;
+    M.querySelectorAll('.work[data-sw]').forEach(b => { b.onclick = () => switchTodo(TD.find(t => t.id === b.dataset.sw)); });
+    return;
+  }
   if (c){
     const rd = c.k === 'read';
     M.innerHTML = dots(fullToday(kindOf(c)), kindOf(c)) + (c.pomo
@@ -249,13 +284,18 @@ function draw(){
     return;
   }
   const n = fullToday(TAB); let h = tabs() + dots(n, TAB);
-  if (TAB === 'read'){
+  if (TAB === 'todo'){
+    const L = tdShown(null);
+    if (!L.length) h += '<div class="card"><h2>고를 할일이 없습니다</h2><p>방점에서 「할일」 이름표를 붙인 일이 여기에 나옵니다. 마당의 방점 칸에서 「할일」을 켜고 적어도 됩니다.</p></div>';
+    else h += `<p class="lead">할일을 누르면 ${POMO}분이 시작됩니다. 둘을 채우면 기본 루틴의 작가의 일이 체크됩니다.</p>` + L.map(t => `<button class="work" data-t="${esc(t.id)}">${esc(t.name)}${tdSmall(t)}</button>`).join('');
+  } else if (TAB === 'read'){
     if (!B || !B.length) h += '<div class="card"><h2>고를 책이 없습니다</h2><p>방점에 읽기 일이 있어야 합니다. 서가에서 책을 「방점으로」 보내면 여기에 나옵니다.</p></div>';
     else h += `<p class="lead">책을 누르면 ${POMO}분이 시작됩니다. 둘을 채우면 기본 루틴의 독서가 체크됩니다.</p>` + B.map((b, i) => `<button class="work${b.sel ? ' sel' : ''}" data-b="${i}">${esc(b.name)}<small>${bookInfo(b)}</small></button>`).join('');
   } else if (!W || !W.length) h += '<div class="card"><h2>고를 작품이 없습니다</h2><p>방점에 스크리브너 링크가 붙은 쓰기 · 개정 일이 있어야 합니다. 마당의 「소설」 칸에 보이는 작품과 같습니다.</p></div>';
   else h += `<p class="lead">작품을 누르면 ${POMO}분이 시작됩니다.</p>` + W.map((w, i) => `<button class="work${w.sel ? ' sel' : ''}" data-i="${i}">${esc(w.name)}${w.sel ? '<small>마당에서 고른 작품</small>' : ''}</button>`).join('');
   M.innerHTML = h;
-  M.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => { TAB = b.dataset.tab === 'read' ? 'read' : 'pen'; lsSet('pomo.tab', TAB); draw(); }; });
+  M.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => { TAB = KLAB[b.dataset.tab] ? b.dataset.tab : 'pen'; lsSet('pomo.tab', TAB); draw(); }; });
+  M.querySelectorAll('.work[data-t]').forEach(b => { b.onclick = () => startTodo(TD.find(t => t.id === b.dataset.t)); });
   M.querySelectorAll('.work[data-i]').forEach(b => { b.onclick = () => start(W[+b.dataset.i]); });
   M.querySelectorAll('.work[data-b]').forEach(b => { b.onclick = () => startRead(B[+b.dataset.b]); });
 }
@@ -277,6 +317,27 @@ function startRead(b){
   const at = Date.now(), sel = b.sel ? null : { v: 1, id: b.id, bid: b.bid, at };
   if (sel){ RSEL = sel; B.forEach(x => { x.sel = x === b; }); }
   begin({ k: 'read', rid: '', tid: b.id, bid: b.bid, code: '', n: b.name, rv: false, kd: '', at, dev: DEV, pomo: POMO, fp: b.page }, sel ? { sel } : null);
+}
+function startTodo(t){
+  if (!S.ok || !t || cur()) return;
+  begin({ k: 'todo', rid: '', tid: t.id, code: '', n: t.name, ns: [t.name], fin: [], rv: false, kd: '', at: Date.now(), dev: DEV, pomo: POMO });
+}
+/* 하는 중인 할일 판을 고쳐 적는다 — 시계(cur.at)는 그대로, 줄의 at만 올려 다른 기기가 새것으로 받게. 단축어는 부르지 않는다 */
+function reRun(c, tds){
+  const old = S.run || {}, data = { v: 1, cur: c, at: Math.max(Date.now(), (+old.at || 0) + 1), lim: old.lim || { pen: 54, gungri: 69 }, limAt: +old.limAt || 0 };
+  pendAdd(Object.assign({ run: data }, tds ? { tds } : {}));
+  Promise.all([ sbPut(RUN_ROW, data), ...(tds || []).map(id => actPut({ target: id })) ])
+    .then(() => { const p = lsJson(PEND); if (p && p.run && p.run.at === data.at) lsDel(PEND); }, () => { said = '아직 올리지 못했습니다. 인터넷이 닿으면 다시 올립니다.'; draw(); });
+  S.run = data; S.at = Date.now(); draw();
+}
+function switchTodo(t){
+  const c = cur(); if (!S.ok || !t || !c || !c.pomo || c.k !== 'todo') return;
+  reRun(Object.assign({}, c, { tid: t.id, n: t.name, ns: [...(Array.isArray(c.ns) ? c.ns : [c.n]).filter(Boolean), t.name] }));
+}
+function finishTodo(){
+  const c = cur(); if (!S.ok || !c || !c.pomo || c.k !== 'todo' || !c.tid || finOf(c).includes(String(c.tid))) return;
+  tdoneAdd(c.tid);
+  reRun(Object.assign({}, c, { fin: [...finOf(c), String(c.tid)] }), [String(c.tid)]);
 }
 boot();
 </script>
