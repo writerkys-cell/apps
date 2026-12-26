@@ -3089,15 +3089,20 @@ let LF = LS.get(LF_KEY) || '';
 const lfProj = () => { if(!LF.startsWith('p:')) return null; const p = byId(LF.slice(2)); return p && canProj(p) ? p : null; };
 const LF_K = [['write','쓰기'], ['rev','개정'], ['read','읽기'], ['ask','요구'], ['offer','제안'], ['todo','할일'], ['none','이름표 없음'], ['rep','반복']];   // 「요구」 단추는 2026년 12월 14일에 뺐다가 같은 날 되살렸다(작가가 정함), 「제안」을 더함
 const lfBucket = t => t.rep ? 'rep' : (t.kind && t.kind !== 'idea' && KINDS[t.kind] ? t.kind : 'none');   // 할일(todo)은 진짜 이름표(2026년 12월 26일) — 이름표 없는 일은 'none'
+let LFPK = '';   // 프로젝트 묶음을 어느 이름표로 좁혔는가(12/26 밤 3, 작가가 정함) — 「쓰기」를 고르면 쓰기 프로젝트만. 그 가운데 하나를 눌러도 그대로
 function lfHead(live, info){
   const pros = live.filter(isProj);   // 12/26 저녁: 작품 · 책 · 프로젝트로 넣은 일도 처음부터 보인다 // 한 번 일이 걸린 프로젝트는 걸린 일이 없어도 남는다(2026년 12월 14일, 작가가 정함)
   if(LF.startsWith('p:') && !pros.some(t => 'p:' + t.id === LF)) LF = '';
   if(LF.startsWith('k:') && !LF_K.some(([k]) => 'k:' + k === LF)) LF = '';
+  if(LF.startsWith('k:')) LFPK = LF.slice(2);
+  else if(LF.startsWith('p:')){ const p0 = byId(LF.slice(2)); if(!p0 || lfBucket(p0) !== LFPK) LFPK = ''; }
+  else LFPK = '';
+  const prosS = LFPK ? pros.filter(p => lfBucket(p) === LFPK) : pros;
   const top = live.filter(t => !isKid(t));   // 몫은 프로젝트 아래에서만 센다(12/26 저녁)
   const n = k => top.filter(t => lfBucket(t) === k).length;
-  const b = (v, lab, c, cls) => `<button type="button" data-lf="${v}" class="${LF === v ? 'sel' : ''}${!c && v ? ' zero' : ''}${cls || ''}">${esc(lab)}<i>${c}</i></button>`;
+  const b = (v, lab, c, cls) => `<button type="button" data-lf="${v}" class="${LF === v || (LFPK && v === 'k:' + LFPK) ? 'sel' : ''}${!c && v ? ' zero' : ''}${cls || ''}">${esc(lab)}<i>${c}</i></button>`;
   return `<span class="flt">${b('', '모두', top.length)}${b('today', '오늘', live.filter(isToday).length, ' tdf')}${LF_K.map(([k, lab]) => b('k:' + k, lab, n(k))).join('')}</span>`
-    + (pros.length ? `<span class="flt pj"><span class="lab">프로젝트</span>${pros.map(p => b('p:' + p.id, p.text, kidsOf(p).length).replace(' zero', '')).join('')}</span>` : '')
+    + (prosS.length ? `<span class="flt pj"><span class="lab">${LFPK && KINDS[LFPK] ? esc(KINDS[LFPK]) + ' 프로젝트' : '프로젝트'}</span>${prosS.map(p => b('p:' + p.id, p.text, kidsOf(p).length).replace(' zero', '')).join('')}</span>` : '')
     + (info ? `<span class="info">${info}</span>` : '');
 }
 
@@ -3271,7 +3276,7 @@ function addRep(text, r){
 function editorHtml(t){
   return `<li class="editor" id="edBox">
       <input id="edTxt" value="${esc(t.text)}" placeholder="할 일">
-      <div class="kinds" id="edKinds">${Object.entries(KINDS).filter(([k]) => k !== 'free' || editKind === 'free').map(([k, lab]) => `<button data-ek="${k}" class="${editKind === k ? 'sel' : ''}">${lab}</button>`).join('')}<button id="edToday" class="${isToday(t) ? 'sel' : ''}" title="켜 두면 오늘 안에 할 일입니다. 추천이 이 일들부터 고릅니다">오늘</button><button id="edRepTog" class="${t.rep ? 'sel' : ''}" title="반복되는 일로 바꿉니다. 종류·기한·오늘 표는 떼어집니다">반복</button></div>
+      <div class="kinds" id="edKinds">${Object.entries(KINDS).filter(([k]) => k !== 'free' || editKind === 'free').map(([k, lab]) => `<button data-ek="${k}" class="${editKind === k ? 'sel' : ''}">${lab}</button>`).join('')}<button id="edToday" class="${isToday(t) ? 'sel' : ''}" title="켜 두면 오늘 안에 할 일입니다. 추천이 이 일들부터 고릅니다">오늘</button>${t.pj ? '' : `<button id="edProj" class="${isProj(t) ? 'sel' : ''}" title="이 일을 프로젝트로 삼습니다 — 페이지에 「할 일」 칸이 생기고, 거기에 적은 오늘의 몫이 「오늘」에 오릅니다. 프로젝트 자신은 「오늘」에 오르지 않습니다">프로젝트</button>`}<button id="edRepTog" class="${t.rep ? 'sel' : ''}" title="반복되는 일로 바꿉니다. 종류·기한·오늘 표는 떼어집니다">반복</button></div>
       <select id="edRef" hidden title="태그에 걸 작품·책"></select>
       <div id="edRepBox" ${t.rep ? '' : 'hidden'}>${repFormHtml(t.rep)}</div>
       <input id="edUrl" value="${esc(t.url && !KIND_URLS.includes(t.url) ? t.url : '')}" placeholder="링크 (비우면 읽기는 서가, 아니면 없음)" autocapitalize="off" autocorrect="off" spellcheck="false">
@@ -3299,11 +3304,19 @@ function wireEditor(){
     refSel.hidden = false;
   };
   fillRef();
-  const setEdRep = on => { repTog.classList.toggle('sel', on); repBox.hidden = !on; if(on){ editKind = ''; box.querySelectorAll('[data-ek]').forEach(x => x.classList.remove('sel')); tdTog.classList.remove('sel'); fillRef(); } };
-  tdTog.onclick = () => { tdTog.classList.toggle('sel'); if(tdTog.classList.contains('sel')) setEdRep(false); };   // 오늘 표를 켜면 반복이 꺼진다
+  const setEdRep = on => { repTog.classList.toggle('sel', on); repBox.hidden = !on; if(on){ editKind = ''; box.querySelectorAll('[data-ek]').forEach(x => x.classList.remove('sel')); tdTog.classList.remove('sel'); if($('#edProj') && !hasKids(t) && !t.wasPj) $('#edProj').classList.remove('sel'); fillRef(); } if($('#edProj')){ const on2 = !on && ($('#edProj').classList.contains('sel')); tdTog.style.opacity = on2 ? '.4' : ''; } };
+  /* 「프로젝트」(12/26 밤 3, 작가가 정함): 단발성 일을 프로젝트로 바꾼다. 프로젝트는 「오늘」을 고를 수 없다. 쓰기 · 개정 · 읽기 일과 일이 매달린 일은 늘 프로젝트 */
+  const pjTog = $('#edProj'), pjForced = () => !!PEN_K[editKind] || editKind === 'read' || hasKids(t) || !!t.wasPj, pjOn = () => !!pjTog && !repTog.classList.contains('sel') && (pjTog.classList.contains('sel') || pjForced());
+  const pjSync = () => { if(!pjTog) return; if(pjForced() && !repTog.classList.contains('sel')) pjTog.classList.add('sel'); if(pjOn()) tdTog.classList.remove('sel'); tdTog.style.opacity = pjOn() ? '.4' : ''; };
+  if(pjTog) pjTog.onclick = () => {
+    if(pjTog.classList.contains('sel') && pjForced()){ toast(hasKids(t) || t.wasPj ? '일이 매달린 일은 프로젝트입니다' : '쓰기 · 개정 · 읽기 일은 늘 프로젝트입니다'); return; }
+    pjTog.classList.toggle('sel'); if(pjTog.classList.contains('sel')) setEdRep(false); pjSync();
+  };
+  tdTog.onclick = () => { if(pjOn()){ toast('프로젝트는 「오늘」에 오르지 않습니다 — 저장한 뒤 페이지의 「할 일」에서 오늘의 몫에 「오늘」을 누르세요'); return; } tdTog.classList.toggle('sel'); if(tdTog.classList.contains('sel')) setEdRep(false); };   // 오늘 표를 켜면 반복이 꺼진다
+  pjSync();
   wireRepForm(repBox);
   repTog.onclick = () => setEdRep(!repTog.classList.contains('sel'));
-  box.querySelectorAll('[data-ek]').forEach(b => b.onclick = () => { editKind = editKind === b.dataset.ek ? '' : b.dataset.ek; box.querySelectorAll('[data-ek]').forEach(x => x.classList.toggle('sel', x.dataset.ek === editKind)); if(editKind) setEdRep(false); fillRef(); });   // 종류를 고르면 반복이 꺼진다
+  box.querySelectorAll('[data-ek]').forEach(b => b.onclick = () => { editKind = editKind === b.dataset.ek ? '' : b.dataset.ek; box.querySelectorAll('[data-ek]').forEach(x => x.classList.toggle('sel', x.dataset.ek === editKind)); if(editKind) setEdRep(false); fillRef(); if(pjTog && !pjForced() && !t.proj) pjTog.classList.remove('sel'); pjSync(); });   // 종류를 고르면 반복이 꺼진다
   const save = () => {
     const r = splitLink($('#edTxt').value);
     if(!r.text) return;
@@ -3318,8 +3331,9 @@ function wireEditor(){
     else delete t.ref;
     if(t.kind || newRep) delete t.fresh;               // 태그를 달면 새 표시가 사라진다
     { const q = splitDue(t.text); const dv = q.due || $('#edDue').value; t.text = q.text || t.text; if(dv && !newRep) t.due = dv; else delete t.due; }
+    if(pjTog){ if(!newRep && pjTog.classList.contains('sel')) t.proj = true; else delete t.proj; }   // 12/26 밤 3: 프로젝트로 · 도로 단발성으로
     if(newRep){ t.rep = newRep; delete t.today; }       // 반복 일에는 종류·기한·오늘 표가 없다. 끝낸 날(repLast)은 그대로 둔다
-    else { delete t.rep; delete t.repLast; if(tdTog.classList.contains('sel')){ t.today = true; delete t.noToday; delete S.skip[t.id]; } else { if(isToday(t) && nearDue(t)) t.noToday = true; delete t.today; } }
+    else { delete t.rep; delete t.repLast; if(isProj(t)){ delete t.today; } else if(tdTog.classList.contains('sel')){ t.today = true; delete t.noToday; delete S.skip[t.id]; } else { if(isToday(t) && nearDue(t)) t.noToday = true; delete t.today; } }
     editOpen = null; editKind = '';
     commit();
     repick(true);                                       // 종류·반복이 바뀌면 지금 할 일이 달라질 수 있다
