@@ -55,6 +55,9 @@ textarea{width:100%;font:inherit;font-size:14px;border:1.2px solid var(--ink);bo
 .tabs button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
 .pg{display:flex;align-items:center;gap:10px;background:var(--paper);border:1.5px solid var(--ink);border-radius:12px;padding:12px 16px;margin:0 0 4px;font-size:16px;word-break:keep-all}
 .pg span{flex:1;min-width:0}
+.pg.ch{flex-wrap:wrap}
+.pg.ch span{flex:1 1 100%}
+.pg.ch input{width:7em;font-size:22px;margin-left:auto}
 .pg input{width:5.2em;font:inherit;font-size:22px;text-align:right;border:1.2px solid var(--ink);border-radius:8px;padding:6px 8px;background:#fff;font-variant-numeric:tabular-nums}
 .sm{font-size:14px;border:1.2px solid var(--ink);border-radius:8px;background:#fff;padding:6px 14px;margin-top:8px}
 .ck{display:flex;align-items:center;gap:12px;background:var(--paper);border:1.5px solid var(--ink);border-radius:12px;padding:12px 16px;margin:0 0 4px;font-size:16px;word-break:keep-all;min-height:52px}
@@ -190,7 +193,7 @@ async function load(extra){
 function dots(n, kind){ const N = NEED[kind] || CHECK; return '<div class="dots">' + Array.from({ length: N }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('') + `<span>${n ? `오늘 ${n}번` : '오늘은 아직'}</span></div>`; }   // 점은 체크까지의 수(글쓰기 넷 · 독서 둘 · 할일 둘)
 function head(){ const a = fullToday('pen'), b = fullToday('read'), t = fullToday('todo'); $('#cnt').textContent = S.ok ? (b || t ? `글쓰기 ${a} · 독서 ${b} · 할일 ${t}` : `오늘 ${a}번`) : ''; }
 function keyBox(){ return `<div class="card"><h2>열쇠가 없습니다</h2><p>이 브라우저에서 마당을 한 번 열어 두면 저절로 읽습니다. 마당을 쓰지 않는 브라우저라면, 마당의 열쇠 꾸러미에서 「내보내기」로 복사한 글을 아래에 붙여 주세요.</p><textarea id="kin" placeholder="마당열쇠 {…}"></textarea><button class="sm" id="kok">넣기</button></div>`; }
-function keyWire(){ const b = $('#kok'); if (!b) return; b.onclick = () => { let j = null; try{ j = JSON.parse($('#kin').value.trim().replace(/^마당열쇠\s*/, '')); }catch(e){} if (!j || !j.mr || !j.mr.url || !j.mr.key){ $('#msg').textContent = '마당에서 내보낸 글이 아닙니다.'; return; } lsSet('pomo.keys', { mr: j.mr, list: j.list || '' }); K = keys(); boot(); }; }
+function keyWire(){ const b = $('#kok'); if (!b) return; b.onclick = () => { let j = null; try{ j = JSON.parse($('#kin').value.trim().replace(/^마당열쇠\s*/, '')); }catch(e){} if (!j || !j.mr || !j.mr.url || !j.mr.key){ $('#msg').textContent = '마당에서 내보낸 글이 아닙니다.'; return; } lsSet('pomo.keys', Object.assign({ mr: j.mr, list: j.list || '' }, j.bt ? { bt: j.bt } : {})); K = keys(); boot(); }; }
 const minOf = c => Math.floor((Date.now() - c.at) / 60000);
 const clock = c => { const s = Math.max(0, Math.floor((Date.now() - c.at) / 1000)); return (s >= 3600 ? Math.floor(s / 3600) + ':' + pad(Math.floor(s % 3600 / 60)) : Math.floor(s / 60)) + ':' + pad(s % 60); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) boot(); });
@@ -223,6 +226,17 @@ const tdoneAdd = id => lsSet(TD_KEY, { day: keyOf(new Date()), ids: [...new Set(
 const finOf = c => (c && Array.isArray(c.fin) ? c.fin.map(String) : []);
 const bangUrl = id => 'bangjeom.html#' + enc('일') + '=' + enc(String(id));
 const pendAdd = o => { const p = lsJson(PEND) || {}, tds = [...new Set([...(Array.isArray(p.tds) ? p.tds : []), ...((o && o.tds) || [])].map(String))]; lsSet(PEND, Object.assign(p, o, tds.length ? { tds } : {})); };
+/* 숫자 몫(2026년 12월 27일, 작가가 정함) — 방점의 몫에 t.goal {u:'p'|'m', n}이 있으면 책의 몫은 「n쪽까지 읽기」, 작품의 몫은 「n매까지 쓰기」.
+   포모 끝이 독서 판에서 적은 쪽이 n 이상이면, 글쓰기 판에서 적은 원고 폴더의 글자 수(공백 포함) ÷ 200(소수 버림)이 n 이상이면 그 몫의 끝냄 쪽지(done)를 보낸다. 못 미치거나 비우면 몫은 남는다.
+   한 번 넘으면 끝난 것 — 뒤에 원고가 줄어도 되살리지 않는다. 갈래를 「할일」로 바꾼 몫은 숫자로 끝나지 않는다. 판(cur)에는 gl = {u, n}, 글쓰기 판 줄에는 ch = 적은 글자 수.
+   글자 수는 맥의 scrivcount가 다시의 botaegi_kv 'scriv' 줄에 올린 projs[프로젝트].chars를 미리 채워 보인다(숫자뿐 · 10분쯤 늦을 수 있다 — 작가가 고쳐 적는다). 열쇠는 'madang.keys'의 bt(없으면 'pomo.keys').
+   방점의 goalUnit · goalText, 마당의 goalT와 같은 셈(바꾸면 함께) */
+const MAE = 200, maeOf = ch => Math.floor((+ch || 0) / MAE);
+const goalT = (T, t) => { const g = t && t.goal, n = g ? Math.floor(+g.n || 0) : 0, l = g ? laneT(T, t) : ''; return n >= 1 && ((g.u === 'p' && l === 'read') || (g.u === 'm' && l === 'pen')) ? { u: g.u, n } : null; };
+const glOk = (c, u) => { const g = c && c.gl; return g && g.u === u && +g.n >= 1 ? { u, n: Math.floor(+g.n) } : null; };
+const btK = () => { const a = lsJson('madang.keys'), b = lsJson('pomo.keys'), k = a && a.bt && a.bt.url && a.bt.key ? a.bt : b && b.bt && b.bt.url && b.bt.key ? b.bt : null; return k ? { url: String(k.url).replace(/\/+$/, ''), key: k.key } : null; };
+async function scvGet(){ const b = btK(); if (!b) return null; try{ const r = await fetch(b.url + '/rest/v1/botaegi_kv?select=data&id=eq.scriv', { headers: { apikey: b.key, Authorization: 'Bearer ' + b.key }, cache: 'no-store' }); if (!r.ok) return null; const j = await r.json(); return (j[0] && j[0].data && j[0].data.projs) || null; }catch(e){ return null; } }
+const scvChars = (P, code) => { const nm = v => String(v || '').normalize('NFC').replace(/\s+/g, '').toLowerCase(), k = code && P ? Object.keys(P).find(n => nm(n) === nm(code)) : null; return k ? +P[k].chars || 0 : null; };   // 모르면 null
 /* ── 여기까지 같은 부분 ── */
 
 /* ── 포모 끝 ── 「끝」 하나. 그때까지의 시간을 적고(1분이 안 되면 적지 않는다, 35분을 넘겼으면 25분으로 — cap에 원래 분), 「하는 중」을 지우고, 단축어 「휴식」.
@@ -234,9 +248,10 @@ const LAST = 'pomo.last';
 const PEN_RE = /^\s*(?:글\s*쓰기|(?:원고\s*)?타이핑|소설\s*쓰기\s*1|오전\s*2\s*시간|몰입\s*1)\s*$/;
 const READ_RE = /^\s*(?:자기\s*전\s*(?:읽기|독서)|30\s*분\s*읽기|독서)\s*$/;
 const TODO_RE = /^\s*(?:작가의\s*일|저녁\s*2\s*시간)\s*$/;   // 할일 포모도로 둘째에 「작가의 일」 체크(12/26, 작가가 정함) — 마당 AM의 re와 같다
-let RT = null, PRE = null, PGV = '', TFIN = false;   // TFIN: 할일 판의 「이 할일을 끝냈다」 체크
+let RT = null, PRE = null, PGV = '', TFIN = false, TS = null, SCV = null, CHV = '', CHFOR = 0;   // TS: 방점의 일들 · SCV: 맥이 센 글자 수 · CHV: 글자 수 칸에 적은 것 · CHFOR: 그 칸을 미리 채운 판(cur.at)   // TFIN: 할일 판의 「이 할일을 끝냈다」 체크
 const extra = async () => {
-  const j = await sbGet('bangjeom?id=eq.' + enc(K.list) + '&select=tasks:data->tasks'), T = j[0] && j[0].tasks, o = {};
+  const [j, sc] = await Promise.all([ sbGet('bangjeom?id=eq.' + enc(K.list) + '&select=tasks:data->tasks'), scvGet() ]), T = j[0] && j[0].tasks, o = {};
+  TS = arrT(T); SCV = sc;
   for (const [k, re] of [['pen', PEN_RE], ['read', READ_RE], ['todo', TODO_RE]]){
     const t = (Array.isArray(T) ? T : []).find(x => x && x.rep && !x.done && !x.echo && re.test(String(x.text || '')));
     if (t) o[k] = { id: String(t.id), on: t.repLast === keyOf(new Date()) || await actSent(String(t.id)) };
@@ -252,6 +267,9 @@ async function prefetch(){
     PRE = { bid: c.bid, at: c.at, date, book, day, st: (st[0] && st[0].data) || { v: 1, b: {} } }; draw();
   }catch(e){ PRE = null; }
 }
+/* 숫자 몫(12/27): 이 판의 목표 — 방점의 지금 것을 먼저, 못 읽었으면 시작할 때 판에 적어 둔 것(cur.gl) */
+function goalOf(c, u){ const t = c && c.tid ? arrT(TS).find(x => x && String(x.id) === String(c.tid)) : null, g = t ? goalT(TS, t) : glOk(c, u); return g && g.u === u ? g : null; }
+const unitOf = g => (g.u === 'p' ? '쪽' : '매');
 const boot = () => load(extra);
 const isFull = c => Date.now() - c.at >= (POMO * 60 - 20) * 1000;   // 알람은 시작보다 조금 늦게 걸린다 — 20초는 봐 준다
 let wasFull = null;
@@ -266,14 +284,18 @@ function draw(){
     const rd = c.k === 'read', td = c.k === 'todo', kind = kindOf(c), n = fullToday(kind), full = wasFull = isFull(c), nth = n + 1, chk = NEED[kind], rt = RT && RT[kind];
     const tdDone = td && finOf(c).includes(String(c.tid)), kl = kind === 'pen' ? '' : KLAB[kind] + ' ';
     const P = rd ? preOf(c) : null, fp = P ? +P.book.page || 0 : +c.fp || 0, tot = P ? +P.book.total || 0 : 0;
-    const had = document.activeElement && document.activeElement.id === 'pg';
-    M.innerHTML = dots(n, kind) + `<div class="card"><p>${rd ? '읽는 중' : tdDone ? '끝낸 할일' : '하는 중'}</p><h2${tdDone ? ' class="off"' : ''}>${esc(c.n || (rd ? '책 없이' : td ? '할일' : '작품 없이'))}</h2><div class="big" id="clock">${clock(c)}</div><p>${full
+    const had = document.activeElement && document.activeElement.id === 'pg', hadC = document.activeElement && document.activeElement.id === 'ch';
+    const G = rd ? goalOf(c, 'p') : !td ? goalOf(c, 'm') : null, sc = G && G.u === 'm' ? scvChars(SCV, c.code) : null;
+    if (G && G.u === 'm' && sc != null && CHFOR !== c.at){ CHFOR = c.at; if (!String(CHV).trim()) CHV = String(sc); }   // 맥이 센 수를 한 번 채운다 — 그 뒤로는 작가가 적은 것
+    M.innerHTML = dots(n, kind) + `<div class="card"><p>${rd ? '읽는 중' : tdDone ? '끝낸 할일' : '하는 중'}</p><h2${tdDone ? ' class="off"' : ''}>${esc(c.n || (rd ? '책 없이' : td ? '할일' : '작품 없이'))}</h2>${!td && c.mk ? `<p>${esc(c.mk)}</p>` : ''}<div class="big" id="clock">${clock(c)}</div><p>${full
       ? `누르면 오늘 ${kl}${nth}번째입니다.${nth >= chk && rt && !rt.on ? ` 기본 루틴의 ${RTLAB[kind]}${kind === 'pen' ? '가' : kind === 'read' ? '가' : '이'} 체크됩니다.` : ''}`
       : `아직 ${POMO}분 전입니다. 지금 누르면 ${DID[kind]} 만큼만 적고 오늘의 수에는 세지 않습니다.`}</p>${td && c.tid ? `<div class="row"><a class="link" href="${bangUrl(c.tid)}">방점의 페이지</a><a class="link" href="pomo-sijak.html">다른 할일로</a></div>` : ''}</div>`
       + (td && c.tid && !tdDone ? `<label class="ck"><input id="tfin" type="checkbox"${TFIN ? ' checked' : ''}><span>이 할일을 끝냈다<br><small style="color:var(--soft);font-size:13px">체크하고 「끝」을 누르면 방점에서 끝낸 일이 됩니다</small></span></label>` : '')
-      + (rd ? `<label class="pg"><span>어디까지 읽었습니까<br><small style="color:var(--soft);font-size:13px">${fp}쪽부터${tot ? ` · 전체 ${tot}쪽` : ''}</small></span><input id="pg" type="number" inputmode="numeric" min="1" value="${esc(PGV)}" aria-label="읽은 데까지의 쪽">쪽</label>` : '')
+      + (rd ? `<label class="pg"><span>어디까지 읽었습니까<br><small style="color:var(--soft);font-size:13px">${fp}쪽부터${tot ? ` · 전체 ${tot}쪽` : ''}${G ? `<br>${G.n}쪽 이상을 적으면 이 몫이 끝납니다` : ''}</small></span><input id="pg" type="number" inputmode="numeric" min="1" value="${esc(PGV)}" aria-label="읽은 데까지의 쪽">쪽</label>` : '')
+      + (G && G.u === 'm' ? `<label class="pg ch"><span>원고 폴더의 전체 글자 수<br><small style="color:var(--soft);font-size:13px">공백 포함 · ${G.n}매(${(G.n * MAE).toLocaleString()}자) 이상이면 이 몫이 끝납니다${sc != null ? '<br>맥이 센 수를 채웠습니다. 다르면 고쳐 적으세요' : ''}</small></span><input id="ch" type="number" inputmode="numeric" min="0" value="${esc(CHV)}" aria-label="원고 폴더의 전체 글자 수">자</label>` : '')
       + `<button class="go" id="end">끝</button>`;
     $('#end').onclick = end;
+    const chI = $('#ch'); if (chI){ chI.oninput = () => { CHV = chI.value; }; if (hadC) chI.focus(); }
     const pg = $('#pg'); if (pg){ pg.oninput = () => { PGV = pg.value; }; if (had){ pg.focus(); } }
     const tf = $('#tfin'); if (tf) tf.onchange = () => { TFIN = tf.checked; };
     return;
@@ -281,20 +303,27 @@ function draw(){
   if (c){ M.innerHTML = dots(fullToday()) + `<div class="card"><p>하는 중</p><h2>${esc(c.n || (c.k === 'jak' ? '작가의 일' : '글쓰기'))}</h2><div class="big" id="clock">${clock(c)}</div><p>마당에서 시작한 ${c.k === 'jak' ? '「작가의 일」' : '「글쓰기」'}입니다. 마당에서 「중단」이나 「끝」을 눌러 주세요.</p></div>`; return; }
   const L = lsJson(LAST), fresh = L && L.day === dayOf(Date.now()) && Date.now() - L.end < 3600000, rd = fresh && L.kind === 'read', lk = fresh && NEED[L.kind] ? L.kind : 'pen', kl = lk === 'pen' ? '' : KLAB[lk] + ' ';
   const pgs = rd ? (L.tp ? ` ${L.fp}쪽에서 ${L.tp}쪽까지.` : L.m ? ' 쪽은 적지 않았습니다. 서가의 쪽 적기에 적을 수 있습니다.' : '') : '';
+  const gs = !fresh || !L.gl ? '' : L.gfin ? ` ${L.gl.u === 'm' ? `원고 ${L.gv}매. ` : ''}「${esc(L.mk || (L.gl.n + unitOf(L.gl) + '까지'))}」 몫을 끝냈습니다.` : L.gv >= 0 ? ` ${L.gl.u === 'm' ? `원고 ${L.gv}매. ` : ''}${L.gl.n}${unitOf(L.gl)}까지 ${L.gl.n - L.gv}${unitOf(L.gl)} 남았습니다.` : L.gl.u === 'm' ? ' 글자 수를 적지 않아 몫은 그대로 둡니다.' : ' 몫은 그대로 둡니다.';
   M.innerHTML = dots(fullToday(lk), lk) + (fresh
-    ? `<div class="card"><p>끝${L.m ? ` · ${L.m}분` : ''}</p><h2>${esc(L.n || (rd ? '책 없이' : lk === 'todo' ? '할일' : '작품 없이'))}</h2><p>${L.full ? `오늘 ${kl}${L.nth}번째. ${L.chk ? `기본 루틴의 ${RTLAB[lk]}${lk === 'todo' ? '을' : '를'} 체크했습니다. ` : ''}5분 쉬세요.` : L.m ? `${POMO}분 전에 끝냈습니다. ${DID[lk]} ${L.m}분만 적었습니다.` : '1분이 안 되어 적지 않았습니다.'}${pgs}${L.tfin ? ' 할일을 끝낸 일로 보냈습니다.' : ''}</p><a class="link" href="pomo-sijak.html">포모 시작으로</a></div>`
+    ? `<div class="card"><p>끝${L.m ? ` · ${L.m}분` : ''}</p><h2>${esc(L.n || (rd ? '책 없이' : lk === 'todo' ? '할일' : '작품 없이'))}</h2><p>${L.full ? `오늘 ${kl}${L.nth}번째. ${L.chk ? `기본 루틴의 ${RTLAB[lk]}${lk === 'todo' ? '을' : '를'} 체크했습니다. ` : ''}5분 쉬세요.` : L.m ? `${POMO}분 전에 끝냈습니다. ${DID[lk]} ${L.m}분만 적었습니다.` : '1분이 안 되어 적지 않았습니다.'}${pgs}${gs}${L.tfin ? ' 할일을 끝낸 일로 보냈습니다.' : ''}</p><a class="link" href="pomo-sijak.html">포모 시작으로</a></div>`
     : `<div class="card"><h2>하는 중인 포모도로가 없습니다</h2><p>「포모 시작」에서 작품이나 책, 할일을 골라 시작합니다.</p><a class="link" href="pomo-sijak.html">포모 시작으로</a></div>`);
 }
 function end(){
   const c = cur(); if (!S.ok || !c || !c.pomo) return;
   const rd = c.k === 'read', td = c.k === 'todo', kind = kindOf(c), P = rd ? preOf(c) : null, fp = P ? +P.book.page || 0 : +c.fp || 0;
-  const tds = td && TFIN && c.tid && !finOf(c).includes(String(c.tid)) ? [String(c.tid)] : null;   // 「이 할일을 끝냈다」 — 방점의 끝냄 쪽지
-  let tp = 0;
+  const G = rd ? goalOf(c, 'p') : !td ? goalOf(c, 'm') : null;   // 숫자 몫(12/27)
+  let tp = 0, ch = -1;
+  if (G && G.u === 'm' && String(CHV).trim()){
+    ch = Math.round(+String(CHV).replace(/[^\d.]/g, ''));
+    if (!(ch >= 0 && ch <= 9999999)){ said = '글자 수를 숫자로 적어 주세요.'; $('#msg').textContent = said; return; }
+  }
   if (rd && String(PGV).trim()){
     tp = Math.round(+String(PGV).replace(/[^\d.]/g, ''));
     const tot = P ? +P.book.total || 0 : 0;
     if (!(tp >= 1 && tp <= 9999) || (tot && tp > tot)){ said = tot && tp > tot ? `전체 ${tot}쪽보다 큽니다. 쪽을 다시 적어 주세요.` : '쪽을 숫자로 적어 주세요.'; $('#msg').textContent = said; return; }
   }
+  const gv = !G ? -1 : G.u === 'p' ? (tp || -1) : ch >= 0 ? maeOf(ch) : -1, gfin = !!G && !!c.tid && gv >= G.n;   // 적은 쪽 · 매수가 목표에 닿았다 — 이 몫의 끝냄 쪽지
+  const tds = (td && TFIN && c.tid && !finOf(c).includes(String(c.tid))) || gfin ? [String(c.tid)] : null;   // 「이 할일을 끝냈다」 · 숫자 몫 — 방점의 끝냄 쪽지
   const fin = Date.now(), raw = Math.round((fin - c.at) / 60000), full = isFull(c), m = raw > POMO + OVER ? POMO : raw, old = S.run || {};
   const nth = fullToday(kind) + (full ? 1 : 0), rt = RT && RT[kind];
   const run = { v: 1, cur: null, at: Math.max(fin, (+old.at || 0) + 1), lim: old.lim || { pen: 54, gungri: 69 }, limAt: +old.limAt || 0 };
@@ -302,6 +331,7 @@ function end(){
   if (raw >= 1){ line = { id: 'r' + c.at, k: kind, n: c.n || '', code: c.code || '', at: c.at, end: fin, m, done: full, ed: fin, dev: DEV, pomo: 1 }; if (m !== raw) line.cap = raw;
     if (c.tid) line.tid = String(c.tid); if (c.pj) line.pj = String(c.pj); if (c.mk) line.mk = c.mk;   // 12/26 저녁: 몫 · 프로젝트 — 방점이 몫에 든 시간을 tid로 센다
     if (rd){ line.bid = c.bid || ''; line.fp = fp; if (tp) line.tp = tp; }
+    if (ch >= 0) line.ch = ch;   // 글쓰기 판: 끝낼 때 적은 원고 폴더의 글자 수
     if (td){ const ns = (Array.isArray(c.ns) ? c.ns : [c.n]).filter(Boolean); line.n = [...new Set(ns)].join(' · '); line.tid = c.tid || ''; }
     if ((rd || td) && c.wk) line.wk = c.wk; }   // 작품 표시(12/26 밤) — 이 판이 어느 작품의 일인지. 대시보드가 그 작품에 든 포모도로로 센다
   const act = full && nth >= NEED[kind] && rt && !rt.on ? { target: rt.id, day: keyOf(new Date()) } : null;
@@ -315,8 +345,8 @@ function end(){
       page ? (P ? (pr ? pageSend(pr, true) : null) : pagePut(page)) : null, st ? stPut(st, P ? P.st : null, true) : null ])
     .then(() => { const p = lsJson(PEND); if (p && p.run && p.run.at === run.at) lsDel(PEND); }, () => { said = '아직 올리지 못했습니다. 인터넷이 닿으면 다시 올립니다.'; draw(); });
   if (act) rt.on = true;
-  lsSet(LAST, { kind, n: (line && line.n) || c.n || '', m: line ? m : 0, full, nth, chk: !!act, end: fin, day: dayOf(fin), fp, tp, tfin: !!tds });
-  PGV = ''; PRE = null; TFIN = false;
+  lsSet(LAST, { kind, n: (line && line.n) || c.n || '', m: line ? m : 0, full, nth, chk: !!act, end: fin, day: dayOf(fin), fp, tp, tfin: !!tds && !gfin, gl: G, gv, gfin, mk: c.mk || '' });
+  PGV = ''; PRE = null; TFIN = false; CHV = ''; CHFOR = 0;
   S.run = run; S.log[mon] = it; S.at = Date.now(); draw();
   runSc(SC.rest);
 }

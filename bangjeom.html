@@ -415,7 +415,8 @@ ol.list.pend li .body{color:var(--ink-soft)}
 #shPj .mk .sb.on{background:var(--seal);border-color:var(--seal);color:#fff8f2}
 #shPj .mk.dn .t{color:var(--ink-faint);text-decoration:line-through;cursor:pointer}
 #shPj .mks .new{display:flex;gap:.4rem;align-items:center;margin-top:.3rem}
-#shPj .mks .new input{flex:1 1 auto}
+#shPj .mks .new input{flex:1 1 auto;min-width:0}
+#shPj .mks .gnow{font-size:.74rem;color:var(--ink-faint);margin-top:.15rem;word-break:keep-all}
 #shPj .mks .more{font-size:.76rem;color:var(--seal);border-bottom:1px dotted var(--seal-soft);padding:0;margin-top:.2rem}
 @media (hover:none){ #shPj .mk .grip{display:none} #shPj .mk .ud{display:inline-block} }
 @media (max-width:560px){ #shPj .mk{flex-wrap:wrap} #shPj .mk .t{flex-basis:calc(100% - 5.2rem)} #shPj .mk .m{margin-left:auto;order:9} }   /* 좁은 화면: 첫 줄에 순서 단추와 제목, 둘째 줄에 단추들 */
@@ -1466,7 +1467,7 @@ async function loadWriteGoal(){
     const kv = await restGet(pb, 'botaegi_kv?select=id,data&id=in.(days,works,sabaek,fomo,scriv)');
     const get = id => ((kv || []).find(x => x.id === id) || {}).data || null;
     const days = get('days'), works = get('works'), sb = get('sabaek');
-    G.fomo = get('fomo');
+    G.fomo = get('fomo'); G.scv = get('scriv');   // G.scv(12/27): 숫자 몫의 「지금 ○매」에 쓴다 — 프로젝트마다의 원고 폴더 글자 수(숫자만)
     const all = (+(days && days.adv && days.adv[key]) || 0) + (+(sb && sb.adv && sb.adv[key]) || 0);
     /* 2026년 12월 2일(작가가 정함) — 오늘 쓴 매수는 본고만 세고, 초고(글감 다듬기)는 재료로 옆에 따로 보인다.
        타이핑이 days 줄에 올리는 bon(날짜 → 본고에서 늘어난 글자)과 bonSince(따로 적기 시작한 날)를 읽는다. 오늘이 bonSince부터면 chars = 본고, mat = 그 밖(초고 + 4baek).
@@ -2960,6 +2961,25 @@ function booksRowHtml(t){   // 글 프로젝트: 이 글을 위한 책
   const bs = booksFor(t); if(!bs.length) return '';
   return `<div class="pjrow" style="margin-bottom:.4rem"><span>이 글을 위한 책 · 일</span>${bs.map(b => `<button type="button" class="more" data-pgo="${b.id}" style="font-size:.85rem">${esc(b.text)}${b.done ? ' · 끝냄' : ''}</button>`).join('')}</div>`;
 }
+/* 숫자 몫(2026년 12월 27일, 작가가 정함) — 책의 몫은 「몇 쪽까지」, 작품의 몫은 「몇 매까지」. 「할 일」 칸에 숫자만 적으면 t.goal = {u:'p'|'m', n}과 제목 「200쪽까지 읽기」 · 「20매까지 쓰기」가 생긴다(글로 적으면 전과 같은 몫).
+   끝내는 것은 포모 끝 · 마당: 독서 판을 끝내며 적은 쪽이 n 이상이면, 글쓰기 판을 끝내며 적은 원고 폴더의 글자 수(공백 포함) ÷ 200(소수 버림)이 n 이상이면 끝냄 쪽지(done)를 보낸다.
+   한 번 넘으면 끝난 것 — 뒤에 원고가 줄어도 되살리지 않는다. 갈래를 「할일」로 바꾼 몫(lane 'todo')은 숫자로 끝나지 않는다. 같은 셈이 포모 시작 · 포모 끝 · 마당의 goalT에(바꾸면 함께) */
+const goalUnit = p => p && p.kind === 'read' ? 'p' : p && PEN_K[p.kind] ? 'm' : '';
+const goalText = (u, n) => u === 'p' ? `${n}쪽까지 읽기` : `${n}매까지 쓰기`;
+const goalNum = (v, u) => { const m = /^(\d{1,5})\s*(쪽|매)?(\s*까지)?$/.exec(String(v || '').trim()); return m && (!m[2] || m[2] === (u === 'p' ? '쪽' : '매')) ? +m[1] : 0; };
+function goalNow(p){   // 지금 어디인가 {now, tot} — 책은 같은 브라우저의 서가(seoga.v1), 작품은 scrivcount가 올린 글자 수. 모르면 null
+  if(!p) return null;
+  if(p.kind === 'read'){ const R = lsJson('seoga.v1'), b = p.ref && p.ref.id ? ((R && R.books) || []).find(x => x && String(x.id) === String(p.ref.id)) : null; return b ? {now:+b.page || 0, tot:+b.total || 0} : null; }
+  const c = scvNorm(scvCode(p.url)), P = (G.scv && G.scv.projs) || {}, k = c ? Object.keys(P).find(n => scvNorm(n) === c) : null;
+  return k ? {now:Math.floor((+P[k].chars || 0) / 200), tot:0} : null;
+}
+function goalBad(p, u, n){   // 막을 숫자면 그 까닭
+  const g = goalNow(p), w = u === 'p' ? '쪽' : '매';
+  if(!(n >= 1)) return '1보다 큰 숫자를 적어 주세요';
+  if(g && n <= g.now) return `지금 ${g.now}${w}입니다. 더 큰 숫자를 적어 주세요`;
+  if(g && g.tot && n > g.tot) return `전체 ${g.tot}쪽보다 큽니다`;
+  return '';
+}
 function mokRow(x, p){
   const ed = sheet && sheet.mkEdit === x.id, lane = mokLane(x), canLane = !!PEN_K[p.kind] || p.kind === 'read', mm = mokMin(x), td = isToday(x);
   if(x.done) return `<div class="mk dn"><button type="button" class="t" data-pgo="${x.id}" title="누르면 이 일의 페이지가 열립니다">${esc(x.text)}</button><span class="m">끝냄${mm ? ' · ' + minText(mm) : ''}</span></div>`;
@@ -2972,8 +2992,9 @@ function mokRow(x, p){
 }
 function pjSheetCore(t){
   if(isProj(t)){
+    const gu = goalUnit(t), gn = gu ? goalNow(t) : null;   // 12/27: 책 · 작품이면 숫자 몫
     const kids = kidsOf(t, true), live = kids.filter(x => !x.done), dn = kids.filter(x => x.done).sort((a, b) => String(b.doneAt || '') < String(a.doneAt || '') ? -1 : 1);
-    return `<div class="pjstat" id="pjStat">${esc(pjTimeText(t))}</div><div class="mks"><h4>할 일 ${live.length}</h4>${live.map(x => mokRow(x, t)).join('')}<div class="new"><input id="mkNew" type="text" placeholder="${live.length ? '새 일을 적고 엔터 — 맨 아래에 섭니다' : '오늘 할 몫부터 차례로 적습니다 — 적고 엔터'}" autocomplete="off" enterkeyhint="done"></div>`
+    return `<div class="pjstat" id="pjStat">${esc(pjTimeText(t))}</div><div class="mks"><h4>할 일 ${live.length}</h4>${live.map(x => mokRow(x, t)).join('')}<div class="new"><input id="mkNew" type="text" placeholder="${gu === 'p' ? '몇 쪽까지 읽을지 숫자만 적고 엔터' : gu === 'm' ? '몇 매까지 쓸지 숫자만 적고 엔터' : live.length ? '새 일을 적고 엔터 — 맨 아래에 섭니다' : '오늘 할 몫부터 차례로 적습니다 — 적고 엔터'}" autocomplete="off" enterkeyhint="done"></div>${gu ? `<div class="gnow">${gu === 'p' ? '200을 적으면 「200쪽까지 읽기」' : '20을 적으면 「20매까지 쓰기」'} · 글로 적어도 됩니다${gn ? ` · 지금 ${gn.now}${gu === 'p' ? '쪽' : '매'}${gn.tot ? ` · 전체 ${gn.tot}쪽` : ''}` : ''}</div>` : ''}`
       + (dn.length ? `<h4 style="margin-top:.5rem">끝낸 일 ${dn.length}</h4>` + (sheet.kidsOpen ? dn.map(x => mokRow(x, t)).join('') + `<button type="button" class="more" data-pkopen>접기</button>` : dn.slice(0, 2).map(x => mokRow(x, t)).join('') + (dn.length > 2 ? `<button type="button" class="more" data-pkopen>모두 보기</button>` : '')) : '') + `</div>`;
   }
   if(t.kind === 'read') return '';                                                   // 책은 매달지 않는다(12/11)
@@ -3031,6 +3052,12 @@ function mkAdd(p, text){
   const r = splitLink(splitDue(text).text), due = splitDue(text).due; if(!r.text) return null;
   const t = {id:uid(), text:r.text, url:r.url, note:'', kind:'', done:false, doneAt:null, createdAt:now(), pj:p.id};
   if(due) t.due = due;
+  const gu = goalUnit(p), gn = gu ? goalNum(r.text, gu) : 0;   // 12/27: 숫자만 적으면 숫자 몫
+  if(gu && /^\d/.test(r.text.trim()) && /^\d+\s*(쪽|매)?(\s*까지)?$/.test(r.text.trim())){
+    const bad = gn ? goalBad(p, gu, gn) : (gu === 'p' ? '책의 몫은 쪽으로 적습니다' : '작품의 몫은 매수로 적습니다');
+    if(bad){ toast(bad); return null; }
+    t.goal = {u:gu, n:gn}; t.text = goalText(gu, gn);
+  }
   const ks = kidsOf(p), last = ks.length ? S.tasks.indexOf(ks[ks.length - 1]) : S.tasks.indexOf(p);
   S.tasks.splice(last + 1, 0, t); p.wasPj = true;
   return t;
@@ -3051,7 +3078,12 @@ function mkStep(id, dir){
 function mkEditSave(){
   const i = $('#mkEd'); if(!i || !sheet || !sheet.mkEdit) return;
   const t = byId(sheet.mkEdit), v = i.value.replace(/\s+/g, ' ').trim(); delete sheet.mkEdit;
-  if(t && v && v !== t.text){ t.text = v; commit(); } else renderSheet();
+  if(t && v && v !== t.text){
+    const p = pjOf(t), gu = goalUnit(p), n = gu ? goalNum(v, gu) : 0, m = gu && !n ? /^(\d{1,5})\s*(쪽|매)까지/.exec(v) : null;   // 12/27: 숫자만 적으면 숫자 몫으로, 「○쪽까지 …」의 숫자를 고치면 목표도, 다른 글로 바꾸면 보통 몫으로
+    if(n){ const bad = goalBad(p, gu, n); if(bad){ toast(bad); renderSheet(); return; } t.goal = {u:gu, n}; t.text = goalText(gu, n); }
+    else { t.text = v; if(m && m[2] === (gu === 'p' ? '쪽' : '매') && +m[1] >= 1) t.goal = {u:gu, n:+m[1]}; else delete t.goal; }
+    commit();
+  } else renderSheet();
 }
 document.addEventListener('click', e => {
   if(!sheet || sheet.ro || !e.target.closest || !e.target.closest('#shPj')) return;
