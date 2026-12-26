@@ -209,7 +209,15 @@ const isToday = t => !!t && !t.done && !t.rep && !t.hold && t.kind !== 'free' &&
 const scvOk = u => { if (!/^(x-scrivener-item|scrivener):/i.test(String(u || '').trim())) return false; let s = String(u); try{ s = decodeURIComponent(s); }catch(e){} const m = /([^\/]+)\.scriv(?=[\/?#]|$)/i.exec(s.normalize('NFC')), c = m ? m[1].trim() : ''; return !!c && c !== 'writerKYS' && c !== '템플릿'; };
 const isPenT = t => /^(write|bon|gae|rev)$/.test(t.kind || '') && scvOk(t.url);
 const isReadT = t => t.kind === 'read' && !!(t.ref && t.ref.id);
-const todoTasks = T => (Array.isArray(T) ? T : []).filter(t => t && !t.done && !t.echo && !t.gam && !t.hold && !t.rep && isToday(t) && !isPenT(t) && !isReadT(t) && oneLine(t.text));
+/* 몫(12/26 저녁) — 프로젝트(작품 · 책 · 일이 매달렸던 일 · 프로젝트로 넣은 일)는 「오늘」에 오르지 않는다. 오르는 것은 프로젝트에 매단 오늘의 몫과 단발성 일.
+   갈래는 프로젝트에서: 작품의 몫 = 글쓰기, 책의 몫 = 독서, 그 밖(또는 t.lane 'todo') = 할일. 방점의 isProj · mokLane, 마당의 isProjT · laneT와 같은 셈(바꾸면 함께) */
+const PJ_K = /^(write|bon|gae|rev|read)$/;
+const arrT = T => (Array.isArray(T) ? T : []);
+const isProjT = (T, t) => !!t && !t.pj && !t.rep && !t.gam && t.kind !== 'free' && (!!t.proj || !!t.wasPj || PJ_K.test(t.kind || '') || arrT(T).some(x => x && String(x.pj || '') === String(t.id)));
+const pjT = (T, t) => (t && t.pj ? arrT(T).find(x => x && String(x.id) === String(t.pj)) : null) || null;
+const laneT = (T, t) => { const p = pjT(T, t); return !p || t.lane === 'todo' ? 'todo' : isPenT(p) ? 'pen' : isReadT(p) ? 'read' : 'todo'; };
+const mokOk = (T, t) => !!t && !t.done && !t.echo && !t.gam && !t.hold && !t.rep && isToday(t) && !isProjT(T, t) && !!oneLine(t.text);
+const todoTasks = T => arrT(T).filter(t => mokOk(T, t) && laneT(T, t) === 'todo');
 const tdone = () => { const o = lsJson(TD_KEY); return o && o.day === keyOf(new Date()) && Array.isArray(o.ids) ? o.ids.map(String) : []; };
 const tdoneAdd = id => lsSet(TD_KEY, { day: keyOf(new Date()), ids: [...new Set([...tdone(), String(id)])] });
 const finOf = c => (c && Array.isArray(c.fin) ? c.fin.map(String) : []);
@@ -292,6 +300,7 @@ function end(){
   const run = { v: 1, cur: null, at: Math.max(fin, (+old.at || 0) + 1), lim: old.lim || { pen: 54, gungri: 69 }, limAt: +old.limAt || 0 };
   let line = null;
   if (raw >= 1){ line = { id: 'r' + c.at, k: kind, n: c.n || '', code: c.code || '', at: c.at, end: fin, m, done: full, ed: fin, dev: DEV, pomo: 1 }; if (m !== raw) line.cap = raw;
+    if (c.tid) line.tid = String(c.tid); if (c.pj) line.pj = String(c.pj); if (c.mk) line.mk = c.mk;   // 12/26 저녁: 몫 · 프로젝트 — 방점이 몫에 든 시간을 tid로 센다
     if (rd){ line.bid = c.bid || ''; line.fp = fp; if (tp) line.tp = tp; }
     if (td){ const ns = (Array.isArray(c.ns) ? c.ns : [c.n]).filter(Boolean); line.n = [...new Set(ns)].join(' · '); line.tid = c.tid || ''; }
     if ((rd || td) && c.wk) line.wk = c.wk; }   // 작품 표시(12/26 밤) — 이 판이 어느 작품의 일인지. 대시보드가 그 작품에 든 포모도로로 센다
