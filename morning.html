@@ -877,6 +877,45 @@ function refreshProgress(live){
   $("lineSend").hidden = sent || done || !editor.value.trim();
   if(done && !reached){ reached=true; if(live){ chime(); toast(GOAL+"단어. 오늘의 "+PG_NAME[pgNow()]+" 쪽이 끝났습니다."); } }
   if(!done) reached=false;
+  if(done) rtCheck(live);
+}
+
+/* ===== 기본 루틴 「모닝페이지 작성」 체크(2026년 12월 27일, 작가가 정함) =====
+   오늘의 쪽 수를 채우면 방점에 끝냄 쪽지(표 bangjeom_act, kind 'done', target = 그 반복 일의 id)를 보낸다 — 포모 끝이 「글쓰기」를 체크하는 것과 같은 모양.
+   방점이 쪽지를 받아 그 일을 끝내고, 마당은 방점의 목록에서 체크를 본다. 마당 · 방점은 고치지 않았다.
+   · 쪽 수를 채우기 전의 「지금 끝내기」는 체크하지 않는다(손으로 체크한다).
+   · 하루 한 번: 이 기기가 보낸 날(S.rtDone) · 방점에서 이미 끝낸 날(repLast) · 오늘 보낸 쪽지가 있으면 다시 보내지 않는다. 채운 뒤 글을 지워도 풀지 않는다.
+   · 이름은 마당 AM의 re와 같다 — 루틴의 이름을 바꾸면 여기도. */
+const RT_RE = /^\s*모닝\s*페이지(?:\s*작성)?\s*$/;
+let rtBusy = false, rtFailAt = 0;
+function rtList(){
+  const nm = o => (o && o.list ? String(o.list).trim() : "");
+  return nm(lsGet("bangjeom.cfg", null)) || nm(lsGet("madang.keys", null)) || "bangjeom";
+}
+async function rtCheck(live){
+  const k = todayKey;
+  if (S.rtDone === k || rtBusy || k !== keyOf(new Date()) || Date.now() - rtFailAt < 60000 || !conn()) return;
+  rtBusy = true;
+  try{
+    const list = rtList(), e = encodeURIComponent;
+    const j = await rest("bangjeom?id=eq."+e(list)+"&select=tasks:data->tasks");
+    const T = j && j[0] && j[0].tasks;
+    const t = (Array.isArray(T) ? T : []).find(x => x && x.rep && !x.done && !x.echo && RT_RE.test(String(x.text||"")));
+    if (!t){ rtFailAt = Date.now(); return; }   /* 방점에 그 반복 일이 없다 — 보내지 않는다(일 분 뒤에 다시 본다) */
+    let did = t.repLast === k;
+    if (!did){
+      const d0 = new Date(); d0.setHours(0,0,0,0);
+      const sent = await rest("bangjeom_act?select=id&list=eq."+e(list)+"&kind=eq.done&target=eq."+e(String(t.id))+"&created_at=gte."+e(d0.toISOString())+"&limit=1");
+      did = !!(sent && sent.length);
+    }
+    if (!did){
+      await rest("bangjeom_act", { method:"POST", headers:{ Prefer:"return=minimal" },
+        body: JSON.stringify({ list, kind:"done", target:String(t.id), text:null, device:"morning" }) });
+      if (live) toast("기본 루틴 「모닝페이지 작성」을 체크했습니다.");
+    }
+    if (todayKey === k){ S.rtDone = k; persist(); }
+  }catch(er){ rtFailAt = Date.now(); }   /* 닿지 않으면 조용히 — 다음에 열거나 더 쓸 때 다시 */
+  finally{ rtBusy = false; }
 }
 
 /* ================= 일지로 보내기 =================
