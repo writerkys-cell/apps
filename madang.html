@@ -997,22 +997,27 @@ function go(a){
 /* 방점 목록을 수파베이스에서(2026년 12월 3일): 홈 화면에 올린 마당은 방점을 연 적이 없으면 bangjeom.state가 없어 수가 비었다(아이패드).
    열쇠 꾸러미의 미래와 목록 이름으로 표 bangjeom의 그 줄에서 data.tasks만 읽는다(1분에 한 번까지). 받은 것을 먼저, 없으면 같은 저장소의 bangjeom.state */
 let BJV = { tasks: null, at: 0 }, bjBusy = false, bjTried = false;
+/* 2026년 12월 27일(작가가 정함): 방점에서 고친 것이 바로 보이게.
+   · 이 기기의 방점 목록(bangjeom.state)이 받아 둔 것(BJV)보다 나중에 고친 것이면 그쪽을 쓴다 — 같은 브라우저의 방점이 고치면 storage 알림으로 곧바로 다시 그린다(통신 없음). 견주는 것은 두 목록의 updatedAt.
+   · 창으로 돌아올 때는 1분을 기다리지 않고 받는다(bangNow — 5초 안에 받았으면 건너뛴다). 1분마다 받기는 그대로. */
+const bjLocal = st => !!(st && Array.isArray(st.tasks) && (!BJV.tasks || (BJV.upd && Date.parse(st.updatedAt || '') > Date.parse(BJV.upd))));
+const bangNow = () => { if (Date.now() - BJV.at > 5000) pullBang(true); };
 async function pullBang(force){
   if (bjBusy || !(K.mr && K.mr.url && K.mr.key) || (!force && Date.now() - BJV.at < 60000)) return;
   bjBusy = true;
   try{
-    const r = await fetch(K.mr.url + '/rest/v1/bangjeom?id=eq.' + encodeURIComponent((K.list || '').trim() || 'bangjeom') + '&select=tasks:data->tasks,amOff:data->amOff,rev:data->rev', { headers:{ apikey: K.mr.key, Authorization:'Bearer ' + K.mr.key }, cache:'no-store' });
-    if (r.ok){ const j = await r.json(), t = j && j[0] && j[0].tasks; if (Array.isArray(t)){ jakLearn(t, j[0].rev); BJV = { tasks: t, amOff: Array.isArray(j[0].amOff) ? j[0].amOff : [], at: Date.now() }; drawCounts(); drawAm(); drawSai(); drawNov(); } }
+    const r = await fetch(K.mr.url + '/rest/v1/bangjeom?id=eq.' + encodeURIComponent((K.list || '').trim() || 'bangjeom') + '&select=tasks:data->tasks,amOff:data->amOff,rev:data->rev,upd:data->updatedAt', { headers:{ apikey: K.mr.key, Authorization:'Bearer ' + K.mr.key }, cache:'no-store' });
+    if (r.ok){ const j = await r.json(), t = j && j[0] && j[0].tasks; if (Array.isArray(t)){ jakLearn(t, j[0].rev); BJV = { tasks: t, amOff: Array.isArray(j[0].amOff) ? j[0].amOff : [], at: Date.now(), upd: j[0].upd || '' }; drawCounts(); drawAm(); drawSai(); drawNov(); } }
   }catch(e){ /* 끊겼으면 다음에 */ }
   finally{ bjBusy = false; bjTried = true; drawAm(); }
 }
 function drawCounts(){
-  const st = lsJson('bangjeom.state'), T = BJV.tasks || (st && Array.isArray(st.tasks) ? st.tasks : null);
+  const st = lsJson('bangjeom.state'), loc = bjLocal(st), T = loc ? st.tasks : BJV.tasks;
   const put = (id, n, word) => { const el = $('#' + id); el.textContent = n ? n + word : ''; };
   if (!T){ $('#cBang').textContent = ''; $('#cntnote').textContent = ''; return; }
   const live = t => t && !t.done && !t.echo && !t.hold;
   put('cBang', T.filter(t => live(t) && t.fresh).length, ' 인박스');
-  if (BJV.tasks){ $('#cntnote').textContent = '카드의 수는 수파베이스의 방점 목록에서 셉니다 (' + hm(BJV.at) + '에 받음).'; return; }
+  if (BJV.tasks && !loc){ $('#cntnote').textContent = '카드의 수는 수파베이스의 방점 목록에서 셉니다 (' + hm(BJV.at) + '에 받음).'; return; }
   let at = 0; try{ at = +(st.savedAt || st.at || 0); }catch(e){}
   $('#cntnote').textContent = '카드의 수는 이 브라우저에 남은 방점 목록에서 셉니다' + (at ? ' (' + hm(at) + ')' : '') + '. 방점을 열면 새로워집니다.';
 }
@@ -1336,8 +1341,8 @@ const AM_KEY = 'madang.am';
 let AMS = (() => { const o = lsJson(AM_KEY); return o && typeof o === 'object' ? Object.assign({ day:'', mark:{}, prev:{}, out:[] }, o) : { day:'', mark:{}, prev:{}, out:[] }; })();
 const amSave = () => lsSet(AM_KEY, AMS);
 function amTasks(){
-  const st = lsJson('bangjeom.state'), T = BJV.tasks || (st && Array.isArray(st.tasks) ? st.tasks : null);
-  const off = BJV.tasks ? (BJV.amOff || []) : (st && Array.isArray(st.amOff) ? st.amOff : []);
+  const st = lsJson('bangjeom.state'), loc = bjLocal(st), T = loc ? st.tasks : BJV.tasks;
+  const off = loc ? (Array.isArray(st.amOff) ? st.amOff : []) : (BJV.amOff || []);
   return { T, off };
 }
 let AMPN = -1;
@@ -3572,8 +3577,8 @@ function drawDok(){
     + `<p class="ms">${n >= DOK_GOAL ? `기준선 ${DOK_GOAL}쪽을 넘었습니다.` : n ? `기준선 ${DOK_GOAL}쪽까지 ${DOK_GOAL - n}쪽.` : '오늘은 아직 적은 쪽이 없습니다. 아이폰의 쪽 적기에 읽은 쪽을 적으면 여기에 오릅니다.'}${DOK.err ? ' · 새로 받지 못해 지난번 것입니다.' : ''}</p>`;
 }
 function refresh(){ drawDok(); dokSync(); rdSync(); briefSync(); pullMan(); drawFlow(); drawDay(); drawCounts(); drawAm(); drawSai(); drawNov(); drawRun(); novSync(); runSync(); logSync(); novLed(); drawWarn(); pullCalView(); memoSync(); pullBang(); saiSync(); amFlush(); }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
-window.addEventListener('focus', refresh);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible'){ refresh(); bangNow(); } });
+window.addEventListener('focus', () => { refresh(); bangNow(); });
 window.addEventListener('storage', e => { if (['dari-v1', 'dari.in'].includes(e.key)) drawFlow(); });
 window.addEventListener('focus', drawFlow);
 window.addEventListener('storage', e => { if (!e.key || e.key === 'bangjeom.state' || e.key === 'sai.v1' || e.key === KKEY) { if (!e.key || e.key === 'bangjeom.state') jakLocal(); if (e.key === KKEY){ K = Object.assign(blankKeys(), lsJson(KKEY) || {}); CALV.at = 0; } refresh(); } else if (e.key === 'sijak.cal') drawCal(); else if (e.key === MEMO_KEY){ M = Object.assign({ v:1, notes:{}, off:{} }, lsJson(MEMO_KEY) || {}); if (!memoTyping()) drawMemo(); } });
