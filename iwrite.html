@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>iwrite</title>
+<!-- iwrite(2026-12-27 밤 늦게, 작가가 정함) — 초고를 치는 입력기. 작품을 고르고, 치고, 「초고로」 보낸다. 보내면 새 종이.
+     타자기(typewriter.html)를 본보기로 만들었지만 글자를 하나씩 다루지 않는다 — 보통 글 칸이라 백스페이스 · 끼워 넣기 · 골라 지우기 · 되돌리기가 그냥 된다.
+     서랍 · 맞추기 · 줄 긋기 · 표시 · 코멘트는 없다(타자기에 그대로 있다). 인계 문서: iwrite/iwrite_인계.md -->
+<link rel="apple-touch-icon" href="iwrite-icon.png">
+<link rel="icon" type="image/png" href="iwrite-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="iwrite">
+<meta name="application-name" content="iwrite">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#e8e9e6">
+<meta name="format-detection" content="telephone=no">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Gowun+Dodum&display=swap" rel="stylesheet">
+<style>
+/* 김동훈 타자기 — 타자기 · 궁리와 같은 파일(깃허브의 apps/에 이미 있다) */
+@font-face{ font-family:'김동훈타자기'; src:url('gungri-kdh.woff2') format('woff2'); font-display:swap; }
+:root{
+  --desk:#e8e9e6; --desk-2:#dfe0dc; --paper:#fbfaf7; --edge:#d6d5cf;
+  --ink:#201e1b; --ink-2:#6d6a63; --ink-3:#a9a69e; --seal:#8c2f2f; --ok:#1d4e6b;
+  --font-type:'김동훈타자기','Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',system-ui,sans-serif;
+  --font-ui:'Gowun Dodum','Apple SD Gothic Neo','Malgun Gothic',sans-serif;
+  --size:17px; --lh:1.9; --pgw:14.8cm; --pgh:21cm; --sm:1cm;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--desk);color:var(--ink);font-family:var(--font-ui);-webkit-font-smoothing:antialiased;display:flex;flex-direction:column;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+
+/* 머리줄 */
+#bar{flex:none;display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;padding:10px 16px;padding-top:calc(10px + env(safe-area-inset-top));border-bottom:1px solid var(--edge);background:var(--desk)}
+#bar .brand{font-size:15px;letter-spacing:.04em;color:var(--ink-2);margin-right:2px;white-space:nowrap}
+#bar .brand b{color:var(--seal);font-weight:400}
+#work{min-width:0;max-width:16em;flex:0 1 auto;padding:6px 26px 6px 10px;border:1px solid var(--edge);border-radius:8px;background:var(--paper);font-size:14.5px;text-overflow:ellipsis}
+#bar .sp{flex:1 1 0;min-width:0}
+#count{font-size:13px;color:var(--ink-2);white-space:nowrap;font-variant-numeric:tabular-nums}
+.t{border:1px solid var(--edge);background:transparent;border-radius:8px;padding:6px 11px;font-size:14px;white-space:nowrap}
+.t:hover{background:var(--desk-2)}
+.t.main{background:var(--ink);color:var(--paper);border-color:var(--ink);padding:6px 16px}
+.t.main:hover{background:#000}
+.t.main:disabled{opacity:.45;cursor:default}
+.t .n{color:var(--ink-3);margin-left:4px;font-variant-numeric:tabular-nums}
+.t.wait{border-color:var(--seal);color:var(--seal)}
+
+/* 종이 */
+#desk{flex:1 1 0;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:26px 14px 0}
+#paper{width:min(var(--pgw),100%);min-height:var(--pgh);margin:0 auto;background:var(--paper);border:1px solid var(--edge);box-shadow:0 1px 2px rgba(0,0,0,.05),0 10px 26px rgba(0,0,0,.06);padding:1.6cm var(--sm) 2.2cm}
+#ta{display:block;width:100%;min-height:calc(var(--pgh) - 3.8cm);border:0;outline:0;resize:none;overflow:hidden;background:transparent;color:var(--ink);
+  font-family:var(--font-type);font-size:var(--size);line-height:var(--lh);padding:0;margin:0;white-space:pre-wrap;word-break:break-all;overflow-wrap:anywhere;caret-color:var(--seal)}
+#ta::placeholder{color:var(--ink-3)}
+#tail{height:46vh}   /* 치는 줄이 화면 아래에 붙지 않게 */
+
+/* 창 */
+.veil{position:fixed;inset:0;background:rgba(32,30,27,.32);display:none;align-items:flex-start;justify-content:center;padding:7vh 14px 14px;z-index:20;overflow-y:auto}
+.veil.on{display:flex}
+.card{width:min(560px,100%);background:var(--paper);border:1px solid var(--edge);border-radius:12px;padding:20px 22px 22px;box-shadow:0 18px 50px rgba(0,0,0,.2)}
+.card h2{margin:0 0 4px;font-size:17px;font-weight:400;letter-spacing:.06em;display:flex;align-items:baseline;gap:10px}
+.card h2 span{flex:1}
+.card h2 button{border:0;background:none;color:var(--ink-2);font-size:13.5px;padding:2px 0}
+.card .hint{font-size:13px;color:var(--ink-2);line-height:1.65;margin:4px 0 12px;word-break:keep-all}
+.row{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--edge);font-size:14.5px}
+.row label{flex:1;min-width:0}
+.row select,.row input[type=number]{border:1px solid var(--edge);border-radius:7px;background:#fff;padding:5px 8px;font-size:14.5px}
+.row input[type=number]{width:5.2em;text-align:right}
+.row input[type=checkbox]{width:18px;height:18px;accent-color:var(--ink)}
+#sentList{list-style:none;margin:0;padding:0}
+#sentList li{border-top:1px solid var(--edge);padding:11px 0}
+#sentList .h{display:flex;gap:8px;align-items:baseline;font-size:13px;color:var(--ink-2)}
+#sentList .h b{color:var(--ink);font-weight:400;font-size:14.5px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sentList .h em{font-style:normal;white-space:nowrap}
+#sentList .b{font-size:13.5px;color:var(--ink-2);line-height:1.6;margin:4px 0 7px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-all}
+#sentList .a{display:flex;gap:8px;flex-wrap:wrap}
+#sentList .a button{border:1px solid var(--edge);background:none;border-radius:7px;padding:4px 10px;font-size:13px}
+#sentList .a button:hover{background:var(--desk-2)}
+.empty{font-size:14px;color:var(--ink-2);padding:14px 0 4px;border-top:1px solid var(--edge)}
+
+#toast{position:fixed;left:0;right:0;margin:0 auto;width:fit-content;bottom:calc(22px + env(safe-area-inset-bottom));max-width:min(560px,calc(100% - 28px));background:rgba(32,30,27,.93);color:#f5f3ee;font-size:14px;line-height:1.6;padding:10px 16px;border-radius:10px;z-index:40;opacity:0;pointer-events:none;transition:opacity .2s;word-break:keep-all}
+#toast.on{opacity:1}
+
+@media (max-width:560px){
+  #bar{padding:8px 10px;padding-top:calc(8px + env(safe-area-inset-top));gap:6px 6px}
+  #bar .brand{display:none}
+  #work{flex:1 1 100%;max-width:none;order:-1}
+  #desk{padding:10px 0 0}
+  #paper{border-left:0;border-right:0;box-shadow:none;padding:.9cm 18px 1.6cm;min-height:60vh}
+  #ta{min-height:50vh}
+}
+@media print{ #bar,.veil,#toast,#tail{display:none!important} body{display:block;overflow:visible;background:#fff} #desk{overflow:visible;padding:0} #paper{border:0;box-shadow:none;width:auto} }
+</style>
+</head>
+<body>
+<div id="bar">
+  <span class="brand"><b>i</b>write</span>
+  <select id="work" title="이 종이를 보낼 작품 — 방점의 쓰기 일"></select>
+  <span class="sp"></span>
+  <span id="count">0자 · 0매</span>
+  <button type="button" class="t" id="bSent" title="이 기기에서 보낸 글 — 이레 동안 둡니다">보낸 글<span class="n" id="sentN"></span></button>
+  <button type="button" class="t" id="bSet">설정</button>
+  <button type="button" class="t main" id="bSend" title="이 종이를 고른 작품의 스크리브너 「초고」 폴더로 보냅니다 (⌘Enter)">초고로</button>
+</div>
+<div id="desk"><div id="paper"><textarea id="ta" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="여기에 칩니다. 다 쳤으면 「초고로」."></textarea></div><div id="tail"></div></div>
+
+<div class="veil" id="vSent"><div class="card">
+  <h2><span>보 낸 글</span><button type="button" data-close>닫기</button></h2>
+  <p class="hint">이 기기에서 보낸 글을 이레 동안 둡니다. 다시 올리면 지금 종이에 그 글이 들어옵니다 — 다시 보내면 초고 폴더에 문서가 하나 더 생깁니다.</p>
+  <ul id="sentList"></ul>
+</div></div>
+
+<div class="veil" id="vSet"><div class="card">
+  <h2><span>설 정</span><button type="button" data-close>닫기</button></h2>
+  <p class="hint">처음에는 타자기의 설정을 그대로 가져옵니다. 여기서 바꾼 것은 iwrite에만 듭니다.</p>
+  <div class="row"><label for="fFace">종이 글씨</label><select id="fFace"><option value="kdh">김동훈 타자기</option><option value="gowun">고운돋움</option><option value="batang">고운바탕</option><option value="own">그 밖 — 타자기에서 고른 활자</option></select></div>
+  <div class="row"><label for="fSize">글씨 크기</label><input type="number" id="fSize" min="12" max="40" step="1"></div>
+  <div class="row"><label for="fLh">줄 간격</label><input type="number" id="fLh" min="1.2" max="3" step="0.05"></div>
+  <div class="row"><label for="fPaper">화면 종이</label><select id="fPaper"><option value="a5">A5</option><option value="a4">A4</option></select></div>
+  <div class="row"><label for="fSm">좌우 여백(cm)</label><input type="number" id="fSm" min="0.3" max="4" step="0.1"></div>
+  <div class="row"><label for="fSound">활자 소리</label><input type="checkbox" id="fSound"></div>
+  <div class="row"><label for="fSmart">따옴표 굽히기</label><input type="checkbox" id="fSmart"></div>
+  <div class="row"><label>타자기의 설정으로 되돌리기</label><button type="button" class="t" id="bFromTw">가져오기</button></div>
+</div></div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+'use strict';
+/* ── 바탕 ───────────────────────────────────────────
+   이 기기에 두는 것(localStorage): iwrite.cfg(설정) · iwrite.draft(치던 종이 {id, t, at}) · iwrite.work(고른 작품 {code, name}) ·
+   iwrite.sent(보낸 글 [{id, work, name, title, t, at, how}] — 이레 · 30장까지) · iwrite.cgq(쪽지로 올릴 줄) · iwrite.bjworks(방점의 쓰기 일 목록).
+   기기끼리 맞추지 않는다(작가가 정함 — 맥에서 치던 것을 아이패드에서 잇지 않는다). 읽는 것: 방점의 목록(쓰기 일) — 읽기만.
+   쓰는 것: 맥은 글감통 서버 POST /api/chogo {work, id, title, text}, 아이패드 · 아이폰은 방점의 쪽지 표 bangjeom_act kind 'chogo'
+   (target = 종이 id('iw…'), device 'iwrite', text {at, work, id, title, t} — 타자기 · snap · 모닝 · 다리와 같은 모양. 바꾸면 server.py의 chogo_take와 함께) */
+const $=s=>document.querySelector(s);
+const ls=k=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } };
+const lsSet=(k,v)=>{ try{ localStorage.setItem(k,JSON.stringify(v)); return true; }catch(e){ return false; } };
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ta=$('#ta');
+const UA=navigator.userAgent||'';
+const IS_MAC=!/iPhone|iPod|iPad|Android/.test(UA)&&!(navigator.maxTouchPoints>1&&/Macintosh/.test(UA));   /* 글감통 서버가 있는 곳 — 아이패드는 Macintosh로 보이므로 손가락 수로 가린다(타자기의 CG_ON과 같다) */
+let toastT=0;
+function toast(m,ms){ const t=$('#toast'); t.textContent=m; t.classList.add('on'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('on'),ms||3200); }
+
+/* ── 설정 — 처음에는 타자기의 것을 그대로(타자기.v1.cfg) ── */
+const CFG_KEY='iwrite.cfg', TW_CFG='타자기.v1.cfg';
+const CFG_DEF={face:'kdh',font:'',size:17,lh:1.9,spaper:'a5',sm:1,sound:true,smart:true};
+function fromTw(){
+  const c=ls(TW_CFG)||{}, o=Object.assign({},CFG_DEF);
+  ['font','size','lh','sm','sound','smart'].forEach(k=>{ if(c[k]!=null) o[k]=c[k]; });
+  o.face=c.face&&/^(kdh|gowun|batang|own)$/.test(c.face)?c.face:((c.font||'').trim()?'own':'kdh');
+  o.spaper=c.spaper==='a4'||c.spaper==='a5'?c.spaper:(c.paper==='a4'?'a4':'a5');
+  return o;
+}
+let CFG=Object.assign({},CFG_DEF,ls(CFG_KEY)||fromTw());
+const saveCFG=()=>lsSet(CFG_KEY,CFG);
+const FACES={kdh:"'김동훈타자기'",gowun:"'Gowun Dodum'",batang:"'Gowun Batang'"};
+const BASEFONT="'Apple SD Gothic Neo','Noto Sans KR','Pretendard','Malgun Gothic',system-ui,sans-serif";
+const PAGE={a5:[14.8,21],a4:[21,29.7]};
+const FF_FAMILY='타자기 활자 파일'; let ffOk=false;
+function applyCFG(){
+  const R=document.documentElement.style, own=CFG.face==='own', f=(CFG.font||'').trim();
+  R.setProperty('--font-type',own?(ffOk?'"'+FF_FAMILY+'",':'')+(f?'"'+f+'",':'')+BASEFONT:(FACES[CFG.face]||FACES.kdh)+','+BASEFONT);
+  R.setProperty('--size',(+CFG.size||17)+'px'); R.setProperty('--lh',+CFG.lh||1.9);
+  const pg=PAGE[CFG.spaper]||PAGE.a5; R.setProperty('--pgw',pg[0]+'cm'); R.setProperty('--pgh',pg[1]+'cm'); R.setProperty('--sm',(+CFG.sm||1)+'cm');
+  $('#fFace').value=CFG.face; $('#fSize').value=CFG.size; $('#fLh').value=CFG.lh; $('#fPaper').value=CFG.spaper; $('#fSm').value=CFG.sm;
+  $('#fSound').checked=!!CFG.sound; $('#fSmart').checked=!!CFG.smart;
+  fit();
+}
+/* 타자기에서 고른 활자 파일(이 기기의 IndexedDB typewriter-font / f / 'type')을 읽기만 한다 — 「그 밖」일 때 */
+async function ffLoad(){
+  if(CFG.face!=='own'||!window.indexedDB||ffOk) return;
+  try{
+    const buf=await new Promise((ok,no)=>{ const r=indexedDB.open('typewriter-font',1); r.onupgradeneeded=()=>r.result.createObjectStore('f');
+      r.onsuccess=()=>{ const db=r.result; try{ const q=db.transaction('f','readonly').objectStore('f').get('type'); q.onsuccess=()=>{ db.close(); ok(q.result&&q.result.buf); }; q.onerror=()=>{ db.close(); no(); }; }catch(e){ db.close(); no(e); } }; r.onerror=()=>no(); });
+    if(!buf) return; const face=new FontFace(FF_FAMILY,buf); await face.load(); document.fonts.add(face); ffOk=true; applyCFG();
+  }catch(e){}
+}
+const num=(v,a,b,d)=>{ v=parseFloat(v); return isFinite(v)?Math.min(b,Math.max(a,v)):d; };
+$('#fFace').addEventListener('change',e=>{ CFG.face=e.target.value; saveCFG(); applyCFG(); ffLoad(); });
+$('#fSize').addEventListener('change',e=>{ CFG.size=num(e.target.value,12,40,17); saveCFG(); applyCFG(); });
+$('#fLh').addEventListener('change',e=>{ CFG.lh=num(e.target.value,1.2,3,1.9); saveCFG(); applyCFG(); });
+$('#fPaper').addEventListener('change',e=>{ CFG.spaper=e.target.value==='a4'?'a4':'a5'; saveCFG(); applyCFG(); });
+$('#fSm').addEventListener('change',e=>{ CFG.sm=num(e.target.value,0.3,4,1); saveCFG(); applyCFG(); });
+$('#fSound').addEventListener('change',e=>{ CFG.sound=e.target.checked; saveCFG(); });
+$('#fSmart').addEventListener('change',e=>{ CFG.smart=e.target.checked; saveCFG(); });
+$('#bFromTw').addEventListener('click',()=>{ CFG=fromTw(); saveCFG(); applyCFG(); ffLoad(); toast('타자기의 설정을 가져왔습니다'); });
+
+/* ── 소리 — 타자기와 같은 소리. 글 칸의 input마다 한 번(한글은 자모 하나에 한 번) ── */
+let AC=null;
+function ac(){ if(!AC){ try{ AC=new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} } return AC; }
+function click(){
+  if(!CFG.sound) return; const a=ac(); if(!a) return; const t=a.currentTime;
+  const len=0.05, buf=a.createBuffer(1,Math.ceil(a.sampleRate*len),a.sampleRate), d=buf.getChannelData(0);
+  for(let n=0;n<d.length;n++) d[n]=(Math.random()*2-1)*Math.pow(1-n/d.length,8);
+  const src=a.createBufferSource(); src.buffer=buf;
+  const bp=a.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value=1750+Math.random()*650; bp.Q.value=1.2;
+  const g=a.createGain(); g.gain.value=0.13; src.connect(bp).connect(g).connect(a.destination); src.start(t);
+  const o=a.createOscillator(), og=a.createGain(); o.type='sine'; o.frequency.setValueAtTime(190+Math.random()*30,t); o.frequency.exponentialRampToValueAtTime(90,t+0.04);
+  og.gain.setValueAtTime(0.075,t); og.gain.exponentialRampToValueAtTime(0.0001,t+0.055); o.connect(og).connect(a.destination); o.start(t); o.stop(t+0.06);
+}
+function backTick(){
+  if(!CFG.sound) return; const a=ac(); if(!a) return; const t=a.currentTime;
+  const len=0.04, buf=a.createBuffer(1,Math.ceil(a.sampleRate*len),a.sampleRate), d=buf.getChannelData(0);
+  for(let n=0;n<d.length;n++) d[n]=(Math.random()*2-1)*Math.pow(1-n/d.length,6);
+  const src=a.createBufferSource(); src.buffer=buf;
+  const bp=a.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value=620; bp.Q.value=1.6;
+  const g=a.createGain(); g.gain.value=0.11; src.connect(bp).connect(g).connect(a.destination); src.start(t);
+}
+
+/* ── 작품 — 방점의 쓰기 일(끝내지 않은 쓰기 · 본고 · 개고 · 개정 가운데 스크리브너 링크가 걸린 것) + 맨 아래 writerKYS. 타자기의 jakList와 같은 셈(바꾸면 함께) ── */
+const jakNorm=v=>String(v||'').normalize('NFC').replace(/\s+/g,'').toLowerCase();
+const jakCode=u=>{
+  if(!/^(x-scrivener-item|scrivener):/i.test(String(u||'').trim())) return '';
+  let x=String(u); try{ x=decodeURIComponent(x); }catch(e){}
+  const m=/([^\/]+)\.scriv(?=[\/?#]|$)/i.exec(x.normalize('NFC')), c=m?m[1].trim():'';
+  return !c||c==='writerKYS'||c==='템플릿'?'':c;
+};
+function jakList(T){
+  if(!Array.isArray(T)) return null;
+  const seen=new Set(), L=[];
+  T.forEach(t=>{
+    if(!t||t.done||t.echo||t.gam||t.hold||!/^(write|bon|gae|rev)$/.test(t.kind||'')) return;
+    const code=jakCode(t.url); if(!code||seen.has(jakNorm(code))) return; seen.add(jakNorm(code));
+    const n=String(t.text||'').replace(/\s+/g,' ').trim();
+    L.push({code, name:(n||code)+(t.kind==='rev'&&!/개정/.test(n)?' (개정)':''), due:String(t.due||'').slice(0,10)});
+  });
+  return L.sort((a,b)=>(a.due||'9')<(b.due||'9')?-1:(a.due||'9')>(b.due||'9')?1:0);
+}
+/* 연결: bangjeom.cfg(마당 · 방점이 넣는다) → madang.keys의 mr → storyM의 주소 · 키. 이 파일에는 주소도 키도 박지 않는다 */
+function conf(){
+  const c=ls('bangjeom.cfg'); if(c&&c.url&&c.key) return {url:String(c.url).replace(/\/+$/,''),key:c.key,list:c.list||'bangjeom'};
+  const m=ls('madang.keys'); if(m&&m.mr&&m.mr.url&&m.mr.key) return {url:String(m.mr.url).replace(/\/+$/,''),key:m.mr.key,list:String(m.list||'').trim()||'bangjeom'};
+  let u='',k=''; try{ u=localStorage.getItem('storyM.sbUrl')||''; k=localStorage.getItem('storyM.sbKey')||''; }catch(e){}
+  return u&&k?{url:u.replace(/\/+$/,''),key:k,list:(c&&c.list)||'bangjeom'}:null;
+}
+const BT_KEY='iwrite.bjworks';
+let BT=(()=>{ const o=ls(BT_KEY)||ls('타자기.bjworks'); return o&&Array.isArray(o.L)?o:null; })(), btAt=0, btBusy=false;
+function works(){
+  let L=BT&&BT.L; if(!L){ const st=ls('bangjeom.state'); L=jakList(st&&st.tasks); }
+  const W=(L||[]).map(w=>({code:w.code,name:w.name}));
+  if(!W.some(w=>w.code==='writerKYS')) W.push({code:'writerKYS',name:'writerKYS'});
+  return W;
+}
+let WORK=ls('iwrite.work');   /* {code, name} */
+function drawWorks(){
+  const W=works(), sel=$('#work');
+  if(WORK&&WORK.code&&!W.some(w=>jakNorm(w.code)===jakNorm(WORK.code))) W.unshift({code:WORK.code,name:WORK.name||WORK.code});   /* 방점에 없는 작품으로 열렸으면 그 이름 그대로 */
+  if(!WORK||!WORK.code) WORK={code:W[0].code,name:W[0].name};
+  const cur=W.find(w=>jakNorm(w.code)===jakNorm(WORK.code)); if(cur) WORK={code:cur.code,name:cur.name};
+  sel.innerHTML=W.map(w=>`<option value="${esc(w.code)}"${jakNorm(w.code)===jakNorm(WORK.code)?' selected':''}>${esc(w.name)}</option>`).join('');
+  document.title=(WORK.name||'')+' · iwrite';
+}
+$('#work').addEventListener('change',e=>{ const w=works().find(x=>x.code===e.target.value); WORK=w?{code:w.code,name:w.name}:{code:e.target.value,name:e.target.value}; lsSet('iwrite.work',WORK); document.title=WORK.name+' · iwrite'; ta.focus(); });
+async function pullWorks(force){
+  if(btBusy||(!force&&Date.now()-btAt<30000)) return;
+  const c=conf(); if(!c) return;
+  btBusy=true; btAt=Date.now();
+  try{
+    const r=await fetch(c.url+'/rest/v1/bangjeom?id=eq.'+encodeURIComponent(c.list)+'&select=tasks:data->tasks',{headers:{apikey:c.key,Authorization:'Bearer '+c.key},cache:'no-store'});
+    if(r.ok){ const j=await r.json(), L=jakList(j&&j[0]&&j[0].tasks);
+      if(L){ const ch=!BT||JSON.stringify(BT.L)!==JSON.stringify(L); BT={at:Date.now(),L}; lsSet(BT_KEY,BT); if(ch) drawWorks(); } }
+  }catch(e){}
+  finally{ btBusy=false; }
+}
+/* 주소로 받기 — iwrite.html#작품=코드|제목 (마당 · 방점 · 대시보드가 이렇게 연다. 타자기의 주소와 같은 모양이고 「궁리=1」은 보지 않는다). 받은 뒤에는 주소 끝을 지운다 */
+function fromHash(){
+  const h=location.hash.replace(/^#/,''); if(!h) return;
+  const P={}; h.split('&').forEach(p=>{ const i=p.indexOf('='); try{ P[decodeURIComponent(i<0?p:p.slice(0,i))]=decodeURIComponent(i<0?'':p.slice(i+1)); }catch(e){} });
+  const v=P['작품']; if(v){ const i=v.indexOf('|'), code=(i<0?v:v.slice(0,i)).trim(), name=(i<0?'':v.slice(i+1)).trim(); if(code){ WORK={code,name:name||code}; lsSet('iwrite.work',WORK); drawWorks(); } }
+  try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){}
+}
+window.addEventListener('hashchange',fromHash);
+
+/* ── 종이 — 치던 글은 이 기기에 남는다 ── */
+const D_KEY='iwrite.draft';
+const newId=()=>'iw'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+let DRAFT=(()=>{ const d=ls(D_KEY); return d&&typeof d.t==='string'?{id:d.id||newId(),t:d.t,at:d.at||0}:{id:newId(),t:'',at:0}; })(), dT=0;
+function saveDraft(){ clearTimeout(dT); DRAFT.t=ta.value; DRAFT.at=Date.now(); if(!lsSet(D_KEY,DRAFT)) toast('이 기기에 저장하지 못했습니다 — 저장 공간을 살펴 주세요',5000); }
+const saveSoon=()=>{ clearTimeout(dT); dT=setTimeout(saveDraft,400); };
+const count=t=>String(t||'').replace(/\n/g,'').length;   /* 공백 포함, 줄바꿈 빼고 */
+function fit(){ ta.style.height='auto'; ta.style.height=ta.scrollHeight+'px'; }
+function drawCount(){ const n=count(ta.value); $('#count').textContent=n.toLocaleString()+'자 · '+(Math.round(n/20)/10).toLocaleString()+'매'; $('#bSend').disabled=busy||!ta.value.trim(); }
+/* 따옴표 굽히기 — 곧은 따옴표 하나를 칠 때만(붙여 넣은 글은 건드리지 않는다) */
+const OPENAFTER=/[\s(\[{<“‘"'\u2014\u2013\u2015·,;:]/;
+ta.addEventListener('beforeinput',e=>{
+  if(!CFG.smart||e.inputType!=='insertText'||(e.data!=='"'&&e.data!=="'")) return;
+  const a=ta.selectionStart, prev=a>0?ta.value[a-1]:'', open=prev===''||OPENAFTER.test(prev);
+  e.preventDefault(); const c=e.data==='"'?(open?'\u201C':'\u201D'):(open?'\u2018':'\u2019');
+  if(!document.execCommand||!document.execCommand('insertText',false,c)){ ta.setRangeText(c,a,ta.selectionEnd,'end'); }   /* execCommand여야 되돌리기(⌘Z)에 든다 */
+  ta.dispatchEvent(new Event('input',{bubbles:true}));
+});
+ta.addEventListener('input',e=>{
+  if(e.inputType&&/^delete/.test(e.inputType)) backTick(); else if(e.isTrusted) click();
+  fit(); drawCount(); saveSoon();
+});
+ta.addEventListener('keydown',e=>{
+  if(e.key==='Tab'&&!e.metaKey&&!e.ctrlKey&&!e.altKey){ e.preventDefault(); return; }   /* 글 칸에서 벗어나지 않게 — 들여쓰기는 스크리브너가 한다 */
+  if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)&&!e.isComposing){ e.preventDefault(); send(); }
+});
+window.addEventListener('pagehide',saveDraft);
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) saveDraft(); else { pullWorks(); cnFlush(); } });
+window.addEventListener('focus',()=>pullWorks());
+window.addEventListener('resize',fit);
+
+/* ── 초고로 ── */
+const Q_KEY='iwrite.cgq', S_KEY='iwrite.sent', KEEP=7*86400000, KEEP_N=30;
+let busy=false, cnBusy=false, cgBase='';
+const cnQ=()=>{ const a=ls(Q_KEY); return Array.isArray(a)?a:[]; };
+function sentList(){ const a=ls(S_KEY), now=Date.now(); return (Array.isArray(a)?a:[]).filter(x=>x&&x.t&&now-(+x.at||0)<KEEP).slice(0,KEEP_N); }
+function drawSentN(){ const n=sentList().length, q=cnQ().length; $('#sentN').textContent=n?String(n):''; $('#bSent').classList.toggle('wait',q>0); $('#bSent').title=q?`아직 올라가지 않은 글 ${q}장 — 이어지면 저절로 올라갑니다`:'이 기기에서 보낸 글 — 이레 동안 둡니다'; }
+function cgBases(){ let b='http://localhost:8790'; const c=ls('jeongri.conf'); if(c&&c.mbBase) b=String(c.mbBase); b=b.replace(/\/+$/,''); return b==='https://localhost:8791'?[b]:[b,'https://localhost:8791']; }
+async function cgPost(o){
+  for(const b of (cgBase?[cgBase]:cgBases())){
+    try{ const r=await fetch(b+'/api/chogo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)}); if(r.status===404) return {old:true}; cgBase=b; return await r.json(); }catch(e){}
+  }
+  cgBase=''; return null;
+}
+async function cnFlush(){
+  if(cnBusy) return 'wait';
+  const q=cnQ(); if(!q.length) return '';
+  const c=conf(); if(!c) return 'wait';
+  cnBusy=true;
+  try{
+    const rows=q.map(x=>({list:c.list,kind:'chogo',target:x.id,device:'iwrite',text:JSON.stringify({at:x.at,work:x.work,id:x.id,title:x.title,t:x.t})}));
+    const r=await fetch(c.url+'/rest/v1/bangjeom_act',{method:'POST',headers:{apikey:c.key,Authorization:'Bearer '+c.key,'Content-Type':'application/json',Prefer:'return=minimal'},body:JSON.stringify(rows)});
+    if(!r.ok) return 'wait';
+    const went=new Set(q.map(x=>x.id+':'+x.at)); lsSet(Q_KEY,cnQ().filter(x=>!went.has(x.id+':'+x.at)));
+    return 'sent';
+  }catch(e){ return 'wait'; }
+  finally{ cnBusy=false; drawSentN(); }
+}
+window.addEventListener('online',()=>cnFlush());
+const titleOf=t=>{ const l=String(t||'').split('\n').map(x=>x.trim()).find(Boolean)||''; return l.replace(/\s+/g,' ').slice(0,30)||'제목 없음'; };   /* 문서 이름 = 본문의 앞머리(타자기와 같다) */
+const setupMsg=w=>'‘'+w+'’의 초고 폴더(writerKYS/초고/'+w+'/스크리브너)가 아직 스크리브너와 이어지지 않았습니다 — 그 작품의 스크리브너에서 「파일 › 동기화 › 외부 폴더와」로 이으면 들어갑니다. 글은 종이에 그대로 있습니다';
+async function send(){
+  if(busy) return;
+  const text=ta.value.replace(/\r\n?/g,'\n').replace(/[ \t]+\n/g,'\n').trim();
+  if(!text){ toast('보낼 글이 없습니다.'); return; }
+  if(!WORK||!WORK.code){ toast('작품을 먼저 고릅니다.'); return; }
+  saveDraft(); busy=true; drawCount();
+  const o={work:WORK.code,id:DRAFT.id,title:titleOf(text),text}, at=Date.now(); let how='';
+  try{
+    if(IS_MAC){
+      const r=await cgPost(o);
+      if(!r||r.old){ toast('글감통 서버에 닿지 않습니다 — 맥에서 글감통이 켜져 있는지 보세요. 글은 종이에 그대로 있습니다',5200); return; }
+      if(r.setup){ toast(setupMsg(o.work),7000); return; }
+      if(!r.ok){ toast('보내지 못했습니다'+(r.error?' — '+r.error:'')+'. 글은 종이에 그대로 있습니다',5200); return; }
+      how='ok';
+    }else{
+      const q=cnQ(); q.push({id:o.id,at,work:o.work,title:o.title,t:o.text});
+      if(!lsSet(Q_KEY,q)){ toast('이 기기에 담지 못했습니다 — 저장 공간을 살펴 주세요. 글은 종이에 그대로 있습니다',5200); return; }
+      how=(await cnFlush())==='sent'?'note':'queued';
+    }
+    /* 보냈다 — 보낸 글에 두고 새 종이 */
+    const S=sentList(); S.unshift({id:o.id,work:o.work,name:WORK.name||o.work,title:o.title,t:text,at,how}); lsSet(S_KEY,S.slice(0,KEEP_N));
+    ta.value=''; DRAFT={id:newId(),t:'',at:Date.now()}; lsSet(D_KEY,DRAFT); fit(); $('#desk').scrollTop=0;
+    const nm='‘'+(WORK.name||o.work)+'’의 「초고」 폴더로 ';
+    toast(how==='ok'?nm+'보냈습니다 — 스크리브너의 「초고」에서 봅니다(바로 보려면 「파일 › 동기화 › 외부 폴더와 지금」)':how==='note'?nm+'보냈습니다 — 맥이 켜져 있을 때 들어가고, 스크리브너가 그 작품을 열 때 들여옵니다':nm+'보낼 줄에 두었습니다 — 이어지면 올라갑니다',5200);
+  }finally{ busy=false; drawCount(); drawSentN(); ta.focus(); }
+}
+$('#bSend').addEventListener('pointerdown',e=>e.preventDefault());
+$('#bSend').addEventListener('click',send);
+
+/* ── 보낸 글 — 이레 동안 이 기기에 ── */
+const whenKo=ms=>{ const d=new Date(ms), n=new Date(), p=x=>String(x).padStart(2,'0'), same=d.toDateString()===n.toDateString(); return (same?'오늘 ':(d.getMonth()+1)+'/'+d.getDate()+' ')+p(d.getHours())+':'+p(d.getMinutes()); };
+function drawSent(){
+  const S=sentList(), wait=new Set(cnQ().map(x=>x.id));
+  $('#sentList').innerHTML=S.length?S.map((x,i)=>`<li><div class="h"><b>${esc(x.title)}</b><em>${esc(x.name||x.work)} · ${whenKo(x.at)} · ${count(x.t).toLocaleString()}자${wait.has(x.id)?' · 올리는 중':''}</em></div><div class="b">${esc(x.t.slice(0,160))}</div><div class="a"><button type="button" data-back="${i}">종이에 다시 올리기</button><button type="button" data-copy="${i}">복사</button></div></li>`).join(''):'<div class="empty">아직 보낸 글이 없습니다.</div>';
+}
+$('#sentList').addEventListener('click',async e=>{
+  const b=e.target.closest('button'); if(!b) return; const S=sentList(), x=S[+(b.dataset.back||b.dataset.copy)]; if(!x) return;
+  if(b.dataset.copy!=null){ try{ await navigator.clipboard.writeText(x.t); toast(count(x.t).toLocaleString()+'자를 복사했습니다'); }catch(err){ toast('복사하지 못했습니다'); } return; }
+  const cur=ta.value.trim();
+  if(cur&&!confirm('지금 종이에 글이 있습니다. 그 뒤에 이어 붙일까요?')) return;
+  ta.value=cur?ta.value.replace(/\s+$/,'')+'\n\n'+x.t:x.t; saveDraft(); fit(); drawCount(); closeAll(); ta.focus(); ta.setSelectionRange(ta.value.length,ta.value.length);
+  toast('종이에 올렸습니다 — 다시 보내면 초고 폴더에 문서가 하나 더 생깁니다',4200);
+});
+
+/* ── 창 ── */
+function closeAll(){ document.querySelectorAll('.veil.on').forEach(v=>v.classList.remove('on')); }
+$('#bSent').addEventListener('click',()=>{ drawSent(); $('#vSent').classList.add('on'); });
+$('#bSet').addEventListener('click',()=>$('#vSet').classList.add('on'));
+document.addEventListener('click',e=>{ if(e.target.closest('[data-close]')||e.target.classList.contains('veil')){ closeAll(); ta.focus(); } });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&document.querySelector('.veil.on')){ closeAll(); ta.focus(); } });
+$('#paper').addEventListener('mousedown',e=>{ if(e.target.id==='paper'){ e.preventDefault(); ta.focus(); } });
+
+/* ── 시작 ── */
+ta.value=DRAFT.t;
+drawWorks(); fromHash(); applyCFG(); ffLoad(); drawCount(); drawSentN();
+lsSet(S_KEY,sentList());   /* 이레가 지난 것은 걷는다 */
+if(document.fonts&&document.fonts.ready) document.fonts.ready.then(fit);
+setTimeout(()=>{ pullWorks(true); cnFlush(); },0);
+setInterval(()=>{ if(cnQ().length) cnFlush(); },60000);
+ta.focus(); ta.setSelectionRange(ta.value.length,ta.value.length);
+</script>
+<script>
+/* 인터넷 없이 열기 — 타자기 · 마당과 같은 한 줄(같은 자리의 sw.js). 연결이 없어도 열리고, 보낸 글은 줄에 두었다가 이어지면 올린다 */
+if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)){
+  navigator.serviceWorker.register('sw.js').then(function(r){
+    try{ var t = +localStorage.getItem('sw.fresh') || 0, w = r.active || r.waiting || r.installing;
+      if(w && navigator.onLine && Date.now() - t > 3600000){ localStorage.setItem('sw.fresh', String(Date.now())); w.postMessage('fresh'); } }catch(e){}
+  }).catch(function(){});
+}
+/* 마당 안에서 열렸을 때(아이패드 홈 화면의 마당은 이 창에서 연다 — 뒤로 가는 단추가 없다): 마당이 남긴 표시(sessionStorage 'madang.in')가 있으면 머리줄 앞에 「‹ 마당」 */
+(function(){
+  try{ if(sessionStorage.getItem('madang.in') !== '1') return; }catch(e){ return; }
+  var h = document.getElementById('bar'); if(!h) return;
+  var a = document.createElement('a'); a.href = 'madang.html'; a.textContent = '‹ 마당';
+  a.style.cssText = 'flex:none;white-space:nowrap;font-size:13px;color:inherit;opacity:.75;text-decoration:none;padding:4px 6px 4px 0';
+  h.insertBefore(a, h.firstChild);
+})();
+</script>
+</body>
+</html>
