@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>iwrite</title>
-<!-- iwrite(2026-12-27 밤 늦게, 작가가 정함) — 초고를 치는 입력기. 작품을 고르고, 치고, 「초고로」 보낸다. 보내면 새 종이.
+<!-- iwrite(2026-12-27 밤 늦게, 작가가 정함) — 원고를 치는 입력기. 작품을 고르고, 치고, 「원고로」 보낸다(2026-12-27 한밤부터 — 전에는 「초고로」). 보내면 새 종이.
      타자기(typewriter.html)를 본보기로 만들었지만 글자를 하나씩 다루지 않는다 — 보통 글 칸이라 백스페이스 · 끼워 넣기 · 골라 지우기 · 되돌리기가 그냥 된다.
      서랍 · 맞추기 · 줄 긋기 · 표시 · 코멘트는 없다(타자기에 그대로 있다). 인계 문서: iwrite/iwrite_인계.md -->
 <link rel="apple-touch-icon" href="iwrite-icon.png">
@@ -104,13 +104,13 @@ button{cursor:pointer}
   <span id="count">0자 · 0매</span>
   <button type="button" class="t" id="bSent" title="이 기기에서 보낸 글 — 이레 동안 둡니다">보낸 글<span class="n" id="sentN"></span></button>
   <button type="button" class="t" id="bSet">설정</button>
-  <button type="button" class="t main" id="bSend" title="이 종이를 고른 작품의 스크리브너 「초고」 폴더로 보냅니다 (⌘Enter)">초고로</button>
+  <button type="button" class="t main" id="bSend" title="이 종이를 고른 작품의 스크리브너 「원고」 폴더로 보냅니다 (⌘Enter)">원고로</button>
 </div>
-<div id="desk"><div id="paper"><textarea id="ta" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="여기에 칩니다. 다 쳤으면 「초고로」."></textarea></div><div id="tail"></div></div>
+<div id="desk"><div id="paper"><textarea id="ta" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="여기에 칩니다. 다 쳤으면 「원고로」."></textarea></div><div id="tail"></div></div>
 
 <div class="veil" id="vSent"><div class="card">
   <h2><span>보 낸 글</span><button type="button" data-close>닫기</button></h2>
-  <p class="hint">이 기기에서 보낸 글을 이레 동안 둡니다. 다시 올리면 지금 종이에 그 글이 들어옵니다 — 다시 보내면 초고 폴더에 문서가 하나 더 생깁니다.</p>
+  <p class="hint">이 기기에서 보낸 글을 이레 동안 둡니다. 다시 올리면 지금 종이에 그 글이 들어옵니다 — 다시 보내면 원고 폴더에 문서가 하나 더 생깁니다.</p>
   <ul id="sentList"></ul>
 </div></div>
 
@@ -330,7 +330,7 @@ async function cnFlush(){
   const c=conf(); if(!c) return 'wait';
   cnBusy=true;
   try{
-    const rows=q.map(x=>({list:c.list,kind:'chogo',target:x.id,device:'iwrite',text:JSON.stringify({at:x.at,work:x.work,id:x.id,title:x.title,t:x.t})}));
+    const rows=q.map(x=>({list:c.list,kind:'chogo',target:x.id,device:'iwrite',text:JSON.stringify(Object.assign({at:x.at,work:x.work,id:x.id,title:x.title,t:x.t},x.to?{to:x.to}:{}))}));
     const r=await fetch(c.url+'/rest/v1/bangjeom_act',{method:'POST',headers:{apikey:c.key,Authorization:'Bearer '+c.key,'Content-Type':'application/json',Prefer:'return=minimal'},body:JSON.stringify(rows)});
     if(!r.ok) return 'wait';
     const went=new Set(q.map(x=>x.id+':'+x.at)); lsSet(Q_KEY,cnQ().filter(x=>!went.has(x.id+':'+x.at)));
@@ -341,30 +341,31 @@ async function cnFlush(){
 window.addEventListener('online',()=>cnFlush());
 const titleOf=t=>{ const l=String(t||'').split('\n').map(x=>x.trim()).find(Boolean)||''; return l.replace(/\s+/g,' ').slice(0,30)||'제목 없음'; };   /* 문서 이름 = 본문의 앞머리(타자기와 같다) */
 const setupMsg=w=>'‘'+w+'’의 초고 폴더(writerKYS/초고/'+w+'/스크리브너)가 아직 스크리브너와 이어지지 않았습니다 — 그 작품의 스크리브너에서 「파일 › 동기화 › 외부 폴더와」로 이으면 들어갑니다. 글은 종이에 그대로 있습니다';
+const wongoMsg=w=>'‘'+w+'’의 동기화 폴더에 원고 칸이 아직 없습니다 — 그 작품의 스크리브너에서 「파일 › 동기화 › 외부 폴더와」를 열어 「원고 폴더의 내용 동기화」를 켜고 동기화하면 들어갑니다. 글은 종이에 그대로 있습니다';
 async function send(){
   if(busy) return;
   const text=ta.value.replace(/\r\n?/g,'\n').replace(/[ \t]+\n/g,'\n').trim();
   if(!text){ toast('보낼 글이 없습니다.'); return; }
   if(!WORK||!WORK.code){ toast('작품을 먼저 고릅니다.'); return; }
   saveDraft(); busy=true; drawCount();
-  const o={work:WORK.code,id:DRAFT.id,title:titleOf(text),text}, at=Date.now(); let how='';
+  const o={work:WORK.code,id:DRAFT.id,title:titleOf(text),text,to:'wongo'}, at=Date.now();   /* to:'wongo' — 원고 폴더로(2026-12-27 한밤, 작가가 정함. server.py의 chogo_save가 읽는다) */ let how='';
   try{
     if(IS_MAC){
       const r=await cgPost(o);
       if(!r||r.old){ toast('글감통 서버에 닿지 않습니다 — 맥에서 글감통이 켜져 있는지 보세요. 글은 종이에 그대로 있습니다',5200); return; }
-      if(r.setup){ toast(setupMsg(o.work),7000); return; }
+      if(r.setup){ toast(r.wongo?wongoMsg(o.work):setupMsg(o.work),9000); return; }
       if(!r.ok){ toast('보내지 못했습니다'+(r.error?' — '+r.error:'')+'. 글은 종이에 그대로 있습니다',5200); return; }
       how='ok';
     }else{
-      const q=cnQ(); q.push({id:o.id,at,work:o.work,title:o.title,t:o.text});
+      const q=cnQ(); q.push({id:o.id,at,work:o.work,title:o.title,t:o.text,to:o.to});
       if(!lsSet(Q_KEY,q)){ toast('이 기기에 담지 못했습니다 — 저장 공간을 살펴 주세요. 글은 종이에 그대로 있습니다',5200); return; }
       how=(await cnFlush())==='sent'?'note':'queued';
     }
     /* 보냈다 — 보낸 글에 두고 새 종이 */
     const S=sentList(); S.unshift({id:o.id,work:o.work,name:WORK.name||o.work,title:o.title,t:text,at,how}); lsSet(S_KEY,S.slice(0,KEEP_N));
     ta.value=''; DRAFT={id:newId(),t:'',at:Date.now()}; lsSet(D_KEY,DRAFT); fit(); $('#desk').scrollTop=0;
-    const nm='‘'+(WORK.name||o.work)+'’의 「초고」 폴더로 ';
-    toast(how==='ok'?nm+'보냈습니다 — 스크리브너의 「초고」에서 봅니다(바로 보려면 「파일 › 동기화 › 외부 폴더와 지금」)':how==='note'?nm+'보냈습니다 — 맥이 켜져 있을 때 들어가고, 스크리브너가 그 작품을 열 때 들여옵니다':nm+'보낼 줄에 두었습니다 — 이어지면 올라갑니다',5200);
+    const nm='‘'+(WORK.name||o.work)+'’의 「원고」 폴더로 ';
+    toast(how==='ok'?nm+'보냈습니다 — 스크리브너의 「원고」 맨 끝에서 봅니다(바로 보려면 「파일 › 동기화 › 외부 폴더와 지금」)':how==='note'?nm+'보냈습니다 — 맥이 켜져 있을 때 들어가고, 스크리브너가 그 작품을 열 때 들여옵니다':nm+'보낼 줄에 두었습니다 — 이어지면 올라갑니다',5200);
   }finally{ busy=false; drawCount(); drawSentN(); ta.focus(); }
 }
 $('#bSend').addEventListener('pointerdown',e=>e.preventDefault());
@@ -382,7 +383,7 @@ $('#sentList').addEventListener('click',async e=>{
   const cur=ta.value.trim();
   if(cur&&!confirm('지금 종이에 글이 있습니다. 그 뒤에 이어 붙일까요?')) return;
   ta.value=cur?ta.value.replace(/\s+$/,'')+'\n\n'+x.t:x.t; saveDraft(); fit(); drawCount(); closeAll(); ta.focus(); ta.setSelectionRange(ta.value.length,ta.value.length);
-  toast('종이에 올렸습니다 — 다시 보내면 초고 폴더에 문서가 하나 더 생깁니다',4200);
+  toast('종이에 올렸습니다 — 다시 보내면 원고 폴더에 문서가 하나 더 생깁니다',4200);
 });
 
 /* ── 창 ── */
