@@ -171,6 +171,12 @@ button.t:focus-visible{outline:2px solid var(--insert);outline-offset:1px}
 #sheet .k{color:var(--strike);text-decoration:line-through;text-decoration-thickness:1px}
 #sheet .i{color:var(--insert)}
 #sheet .sel{background:rgba(29,78,107,.15)}
+/* 고른 대목 옆의 「다리로」(2026-12-27) — 맥은 고른 첫 줄 위, 아이패드는 끝 줄 아래. 모닝의 #edPop과 같은 모양 */
+#pkPop{position:fixed;z-index:40;left:0;top:0}
+#pkPop[hidden]{display:none}
+#pkPop button{font:inherit;font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;font-size:13px;line-height:1;color:#fff;background:#26282d;border:0;border-radius:6px;padding:8px 12px;cursor:pointer;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.22)}
+#pkPop button:hover{background:#3f8f5f}
+@media print{#pkPop{display:none}}
 #sheet .comp{border-bottom:1px solid var(--ink-3);opacity:.75}
 #caret{
   display:inline-block;width:0;height:1.05em;vertical-align:-.2em;
@@ -616,6 +622,7 @@ body.phone #phEd.on{display:block;position:fixed;left:0;right:0;bottom:0;z-index
   <textarea id="jrText" spellcheck="false" autocorrect="off" autocapitalize="off"></textarea>
   <div class="actions"><button class="s" data-close>취소</button><button class="p" id="jrOK">붙이기</button></div>
 </div></div>
+<div id="pkPop" hidden><button type="button" id="pkPopBtn" title="고른 글만 글감 하나로 다리에 보냅니다 — 종이는 그대로 있고, 보낸 곳은 초록빛으로 남습니다">다리로</button></div>
 <div id="toast"></div>
 <div id="print"></div>
 <input type="file" id="fileIn" accept="application/json" style="display:none">
@@ -763,6 +770,7 @@ function render(hold){
   gauge();
   place(hold);
   if(!IB.busy&&!composing&&(S.cur!==IB.end||S.cells.length!==IB.len)) imeReset();   /* 치는 것 말고 다른 일로 자리 · 글이 바뀌었다 — 입력 칸을 비운다 */
+  pkPopSoon();
 }
 function place(hold){
   const c=$('#caret'); if(!c) return;
@@ -1505,6 +1513,38 @@ window.addEventListener('keydown',e=>{
     case 'End': e.preventDefault(); move(lineEdge(1),e.shiftKey); return;
   }
 });
+
+/* ── 고른 대목 옆의 「다리로」(2026년 12월 27일, 작가가 정함) ─────────
+   종이에서 글을 열 자 넘게 골라 놓으면(끌기 · Shift+방향키) 그 대목 옆에 「다리로」가 뜬다 — 누르면 위의 「다리로」로 고른 글을 보내는 것과 같다(sendDari → sendPick).
+   끄는 동안에는 뜨지 않고 손을 뗀 뒤 · 방향키를 잠깐(0.3초) 멈춘 뒤에 뜬다. 고른 것이 풀리면(치기 · 누르기) 바로 사라진다. 맥은 고른 첫 줄 위(자리가 없으면 아래), 아이패드는 끝 줄 아래.
+   아이폰 화면(PHONE)에는 없다. 모닝의 #edPop과 같은 모양 */
+const PK_MIN=10; let pkT=0;
+function pkPopHide(){ clearTimeout(pkT); const p=document.getElementById('pkPop'); if(p&&!p.hidden) p.hidden=true; }
+function pkPopSoon(){
+  if(PHONE) return;
+  const p=document.getElementById('pkPop'); if(!p) return;
+  if(!selRange()){ pkPopHide(); return; }
+  p.hidden=true; clearTimeout(pkT); pkT=setTimeout(pkPopPlace,300);
+}
+function pkPopPlace(){
+  const p=document.getElementById('pkPop'); if(!p) return;
+  if(dragging||!selRange()||document.querySelector('dialog[open]')||pickRaw().length<PK_MIN){ p.hidden=true; return; }
+  const L=sheet.querySelectorAll('.sel'); if(!L.length){ p.hidden=true; return; }
+  const fa=L[0].getClientRects(), la=L[L.length-1].getClientRects(); if(!fa.length||!la.length){ p.hidden=true; return; }
+  const f=fa[0], l=la[la.length-1], dr=desk.getBoundingClientRect();
+  p.hidden=false;
+  const w=p.offsetWidth, h=p.offsetHeight;
+  let below=TOUCH||f.top-h-8<dr.top, y=below?l.bottom+8:f.top-h-8;
+  if(below&&y+h>dr.bottom){ if(f.top-h-8>=dr.top){ below=false; y=f.top-h-8; } else y=dr.bottom-h-8; }   /* 고른 것이 화면보다 길면 화면 아래 끝에 */
+  if(!below&&f.bottom<dr.top){ p.hidden=true; return; }
+  const x=Math.max(dr.left+8,Math.min((below?l.left:f.left),dr.right-w-8));
+  p.style.left=Math.round(x)+'px'; p.style.top=Math.round(y)+'px';
+}
+desk.addEventListener('scroll',()=>{ const p=document.getElementById('pkPop'); if(p&&!p.hidden) pkPopPlace(); },{passive:true});
+window.addEventListener('resize',()=>{ const p=document.getElementById('pkPop'); if(p&&!p.hidden) pkPopPlace(); });
+document.getElementById('pkPop').addEventListener('pointerdown',e=>e.preventDefault());   /* 글 칸의 초점(고른 것)을 뺏지 않는다 */
+document.getElementById('pkPop').addEventListener('mousedown',e=>{ e.preventDefault(); e.stopPropagation(); });
+document.getElementById('pkPopBtn').addEventListener('click',e=>{ e.preventDefault(); e.stopPropagation(); pkPopHide(); if(pickText()) sendDari(); });
 
 /* 마우스로 커서 옮기기 */
 let dragging=false;
