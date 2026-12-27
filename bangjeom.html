@@ -417,6 +417,7 @@ ol.list.pend li .body{color:var(--ink-soft)}
 #shPj .mks .new{display:flex;gap:.4rem;align-items:center;margin-top:.3rem}
 #shPj .mks .new input{flex:1 1 auto;min-width:0}
 #shPj .mks .gnow{font-size:.74rem;color:var(--ink-faint);margin-top:.15rem;word-break:keep-all}
+#shPj .mks #mkPrev{color:var(--ink);font-size:.8rem}#shPj .mks #mkPrev .more{margin-left:.5rem}
 #shPj .mks .more{font-size:.76rem;color:var(--seal);border-bottom:1px dotted var(--seal-soft);padding:0;margin-top:.2rem}
 @media (hover:none){ #shPj .mk .grip{display:none} #shPj .mk .ud{display:inline-block} }
 @media (max-width:560px){ #shPj .mk{flex-wrap:wrap} #shPj .mk .t{flex-basis:calc(100% - 5.2rem)} #shPj .mk .m{margin-left:auto;order:9} }   /* 좁은 화면: 첫 줄에 순서 단추와 제목, 둘째 줄에 단추들 */
@@ -2971,8 +2972,23 @@ function booksRowHtml(t){   // 글 프로젝트: 이 글을 위한 책
    끝내는 것은 포모 끝 · 마당: 독서 판을 끝내며 적은 쪽이 n 이상이면, 글쓰기 판을 끝내며 적은 원고 폴더의 글자 수(공백 포함) ÷ 200(소수 버림)이 n 이상이면 끝냄 쪽지(done)를 보낸다.
    한 번 넘으면 끝난 것 — 뒤에 원고가 줄어도 되살리지 않는다. 갈래를 「할일」로 바꾼 몫(lane 'todo')은 숫자로 끝나지 않는다. 같은 셈이 포모 시작 · 포모 끝 · 마당의 goalT에(바꾸면 함께) */
 const goalUnit = p => p && p.kind === 'read' ? 'p' : p && PEN_K[p.kind] ? 'm' : '';
-const goalText = (u, n) => u === 'p' ? `${n}쪽까지 읽기` : `${n}매까지 쓰기`;
-const goalNum = (v, u) => { const m = /^(\d{1,5})\s*(쪽|매)?(\s*까지)?$/.exec(String(v || '').trim()); return m && (!m[2] || m[2] === (u === 'p' ? '쪽' : '매')) ? +m[1] : 0; };
+/* 바퀴 몫(2026년 12월 27일 밤, 작가가 정함) — 작품의 몫에 한 자리 수만 적으면 「3바퀴까지 쓰기」(goal.u 'r' — Dramatica의 바퀴), 두 자리부터는 매수. 「3매」 · 「12바퀴」처럼 단위를 붙이면 그대로.
+   적기 전에 칸 아래 미리 보이고(mkPrev) 한 번 눌러 바꿀 수 있다(sheet.mkFlip). 바퀴 몫은 포모 끝 · 마당이 숫자로 끝내지 않는다 — 그쪽의 goalT는 'p' · 'm'만 숫자 몫으로 보므로 보통 몫처럼 「끝냈다」가 있다.
+   끝내는 것은 Dramatica: 바퀴를 닫으면 글감통 서버(server.py dramatica_round)가 그 작품에 딸린 「N바퀴까지」(N이 닫은 바퀴 이하) 몫마다 끝냄 쪽지(done)를 보낸다. 손으로 끝내도 된다 */
+const goalText = (u, n) => u === 'p' ? `${n}쪽까지 읽기` : u === 'r' ? `${n}바퀴까지 쓰기` : `${n}매까지 쓰기`;
+const goalParse = (v, gu, flip) => {   // 숫자만 적은 글 → {u, n}. 책은 쪽, 작품은 바퀴(한 자리) · 매(두 자리부터)
+  const m = /^(\d{1,5})\s*(쪽|매|바퀴)?(\s*까지)?$/.exec(String(v || '').trim()); if(!m || !gu) return null;
+  const n = +m[1]; if(gu === 'p') return !m[2] || m[2] === '쪽' ? {u:'p', n} : null;
+  if(m[2] === '쪽') return null; if(m[2]) return {u:m[2] === '매' ? 'm' : 'r', n};
+  const r = m[1].length === 1; return {u:(flip ? !r : r) ? 'r' : 'm', n};
+};
+function mkPrev(){   // 「할 일」 칸 아래: 지금 적은 숫자가 무엇으로 들어가는지
+  const i = $('#mkNew'), b = $('#mkPrev'), p = sheet ? byId(sheet.id) : null; if(!i || !b) return;
+  const gu = goalUnit(p), v = i.value.trim(); if(!v && sheet) delete sheet.mkFlip;
+  const g = gu ? goalParse(v, gu, sheet && sheet.mkFlip) : null, bare = /^\d+$/.test(v);
+  b.hidden = !g; if(!g) return;
+  b.innerHTML = `「${esc(goalText(g.u, g.n))}」로 들어갑니다${gu === 'm' && bare ? ` <button type="button" class="more" data-mkflip>${g.u === 'r' ? '매수로' : '바퀴로'} 바꾸기</button>` : ''}`;
+}
 function goalNow(p){   // 지금 어디인가 {now, tot} — 책은 같은 브라우저의 서가(seoga.v1), 작품은 scrivcount가 올린 글자 수. 모르면 null
   if(!p) return null;
   if(p.kind === 'read'){ const R = lsJson('seoga.v1'), b = p.ref && p.ref.id ? ((R && R.books) || []).find(x => x && String(x.id) === String(p.ref.id)) : null; return b ? {now:+b.page || 0, tot:+b.total || 0} : null; }
@@ -2980,7 +2996,7 @@ function goalNow(p){   // 지금 어디인가 {now, tot} — 책은 같은 브�
   return k ? {now:Math.floor((+P[k].chars || 0) / 200), tot:0} : null;
 }
 function goalBad(p, u, n){   // 막을 숫자면 그 까닭
-  const g = goalNow(p), w = u === 'p' ? '쪽' : '매';
+  const g = u === 'r' ? null : goalNow(p), w = u === 'p' ? '쪽' : '매';
   if(!(n >= 1)) return '1보다 큰 숫자를 적어 주세요';
   if(g && n <= g.now) return `지금 ${g.now}${w}입니다. 더 큰 숫자를 적어 주세요`;
   if(g && g.tot && n > g.tot) return `전체 ${g.tot}쪽보다 큽니다`;
@@ -3000,7 +3016,7 @@ function pjSheetCore(t){
   if(isProj(t)){
     const gu = goalUnit(t), gn = gu ? goalNow(t) : null;   // 12/27: 책 · 작품이면 숫자 몫
     const kids = kidsOf(t, true), live = kids.filter(x => !x.done), dn = kids.filter(x => x.done).sort((a, b) => String(b.doneAt || '') < String(a.doneAt || '') ? -1 : 1);
-    return `<div class="pjstat" id="pjStat">${esc(pjTimeText(t))}</div><div class="mks"><h4>할 일 ${live.length}</h4>${live.map(x => mokRow(x, t)).join('')}<div class="new"><input id="mkNew" type="text" placeholder="${gu === 'p' ? '몇 쪽까지 읽을지 숫자만 적고 엔터' : gu === 'm' ? '몇 매까지 쓸지 숫자만 적고 엔터' : live.length ? '새 일을 적고 엔터 — 맨 아래에 섭니다' : '오늘 할 몫부터 차례로 적습니다 — 적고 엔터'}" autocomplete="off" enterkeyhint="done"></div>${gu ? `<div class="gnow">${gu === 'p' ? '200을 적으면 「200쪽까지 읽기」' : '20을 적으면 「20매까지 쓰기」'} · 글로 적어도 됩니다${gn ? ` · 지금 ${gn.now}${gu === 'p' ? '쪽' : '매'}${gn.tot ? ` · 전체 ${gn.tot}쪽` : ''}` : ''}</div>` : ''}`
+    return `<div class="pjstat" id="pjStat">${esc(pjTimeText(t))}</div><div class="mks"><h4>할 일 ${live.length}</h4>${live.map(x => mokRow(x, t)).join('')}<div class="new"><input id="mkNew" type="text" placeholder="${gu === 'p' ? '몇 쪽까지 읽을지 숫자만 적고 엔터' : gu === 'm' ? '바퀴나 매수를 숫자만 적고 엔터' : live.length ? '새 일을 적고 엔터 — 맨 아래에 섭니다' : '오늘 할 몫부터 차례로 적습니다 — 적고 엔터'}" autocomplete="off" enterkeyhint="done"></div>${gu ? `<div class="gnow" id="mkPrev" hidden></div><div class="gnow">${gu === 'p' ? '200을 적으면 「200쪽까지 읽기」' : '3을 적으면 「3바퀴까지 쓰기」 · 20을 적으면 「20매까지 쓰기」'} · 글로 적어도 됩니다${gn ? ` · 지금 ${gn.now}${gu === 'p' ? '쪽' : '매'}${gn.tot ? ` · 전체 ${gn.tot}쪽` : ''}` : ''}</div>` : ''}`
       + (dn.length ? `<h4 style="margin-top:.5rem">끝낸 일 ${dn.length}</h4>` + (sheet.kidsOpen ? dn.map(x => mokRow(x, t)).join('') + `<button type="button" class="more" data-pkopen>접기</button>` : dn.slice(0, 2).map(x => mokRow(x, t)).join('') + (dn.length > 2 ? `<button type="button" class="more" data-pkopen>모두 보기</button>` : '')) : '') + `</div>`;
   }
   if(t.kind === 'read') return '';                                                   // 책은 매달지 않는다(12/11)
@@ -3058,11 +3074,11 @@ function mkAdd(p, text){
   const r = splitLink(splitDue(text).text), due = splitDue(text).due; if(!r.text) return null;
   const t = {id:uid(), text:r.text, url:r.url, note:'', kind:'', done:false, doneAt:null, createdAt:now(), pj:p.id};
   if(due) t.due = due;
-  const gu = goalUnit(p), gn = gu ? goalNum(r.text, gu) : 0;   // 12/27: 숫자만 적으면 숫자 몫
-  if(gu && /^\d/.test(r.text.trim()) && /^\d+\s*(쪽|매)?(\s*까지)?$/.test(r.text.trim())){
-    const bad = gn ? goalBad(p, gu, gn) : (gu === 'p' ? '책의 몫은 쪽으로 적습니다' : '작품의 몫은 매수로 적습니다');
+  const gu = goalUnit(p), gg = gu ? goalParse(r.text, gu, sheet && sheet.mkFlip) : null;   // 12/27: 숫자만 적으면 숫자 몫(밤: 작품은 한 자리면 바퀴)
+  if(gu && /^\d+\s*(쪽|매|바퀴)?(\s*까지)?$/.test(r.text.trim())){
+    const bad = gg ? goalBad(p, gg.u, gg.n) : (gu === 'p' ? '책의 몫은 쪽으로 적습니다' : '작품의 몫은 바퀴나 매수로 적습니다');
     if(bad){ toast(bad); return null; }
-    t.goal = {u:gu, n:gn}; t.text = goalText(gu, gn);
+    t.goal = gg; t.text = goalText(gg.u, gg.n);
   }
   const ks = kidsOf(p), last = ks.length ? S.tasks.indexOf(ks[ks.length - 1]) : S.tasks.indexOf(p);
   S.tasks.splice(last + 1, 0, t); p.wasPj = true;
@@ -3085,9 +3101,9 @@ function mkEditSave(){
   const i = $('#mkEd'); if(!i || !sheet || !sheet.mkEdit) return;
   const t = byId(sheet.mkEdit), v = i.value.replace(/\s+/g, ' ').trim(); delete sheet.mkEdit;
   if(t && v && v !== t.text){
-    const p = pjOf(t), gu = goalUnit(p), n = gu ? goalNum(v, gu) : 0, m = gu && !n ? /^(\d{1,5})\s*(쪽|매)까지/.exec(v) : null;   // 12/27: 숫자만 적으면 숫자 몫으로, 「○쪽까지 …」의 숫자를 고치면 목표도, 다른 글로 바꾸면 보통 몫으로
-    if(n){ const bad = goalBad(p, gu, n); if(bad){ toast(bad); renderSheet(); return; } t.goal = {u:gu, n}; t.text = goalText(gu, n); }
-    else { t.text = v; if(m && m[2] === (gu === 'p' ? '쪽' : '매') && +m[1] >= 1) t.goal = {u:gu, n:+m[1]}; else delete t.goal; }
+    const p = pjOf(t), gu = goalUnit(p), gg = gu ? goalParse(v, gu) : null, n = gg ? gg.n : 0, m = gu && !n ? /^(\d{1,5})\s*(쪽|매|바퀴)까지/.exec(v) : null, mu = m ? (m[2] === '쪽' ? 'p' : m[2] === '매' ? 'm' : 'r') : '';   // 12/27: 숫자만 적으면 숫자 몫으로, 「○쪽까지 …」의 숫자를 고치면 목표도, 다른 글로 바꾸면 보통 몫으로
+    if(n){ const bad = goalBad(p, gg.u, n); if(bad){ toast(bad); renderSheet(); return; } t.goal = gg; t.text = goalText(gg.u, n); }
+    else { t.text = v; if(m && (mu === 'p') === (gu === 'p') && +m[1] >= 1) t.goal = {u:mu, n:+m[1]}; else delete t.goal; }
     commit();
   } else renderSheet();
 }
@@ -3107,7 +3123,7 @@ document.addEventListener('keydown', e => {
   if(!sheet || !e.target || e.isComposing) return;
   if(e.target.id === 'mkNew' && e.key === 'Enter'){
     e.preventDefault(); const p = byId(sheet.id), i = e.target, v = i.value.trim(); if(!p || !v) return;
-    setTimeout(() => { const t = mkAdd(p, i.value.trim() || v); if(!t) return; i.value = ''; sheet.mkFocus = true; commit(); }, 0);   // 한글 조합이 끝난 뒤 읽는다
+    setTimeout(() => { const t = mkAdd(p, i.value.trim() || v); if(!t) return; i.value = ''; delete sheet.mkFlip; sheet.mkFocus = true; commit(); }, 0);   // 한글 조합이 끝난 뒤 읽는다
   } else if(e.target.id === 'mkEd'){
     if(e.key === 'Enter'){ e.preventDefault(); setTimeout(mkEditSave, 0); }
     else if(e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); delete sheet.mkEdit; renderSheet(); }
@@ -3257,6 +3273,8 @@ const GO_TIP = {write:'누르면 타이핑의 진행 탭에서 그 글의 초고
 let tagPick = null;
 // 새 글 이름 칸 — 적는 동안 목록이 다시 그려져도 적던 이름이 남게 tagPick.name에 적어 둔다. Enter는 「새 글로 걸기」
 document.addEventListener('input', e => { if(e.target && e.target.id === 'tpNew' && tagPick) tagPick.name = e.target.value; });
+document.addEventListener('input', e => { if(e.target && e.target.id === 'mkNew' && sheet) mkPrev(); });   // 12/27 밤: 숫자 몫을 적기 전에 미리 보인다
+document.addEventListener('click', e => { if(sheet && e.target.closest && e.target.closest('[data-mkflip]')){ sheet.mkFlip = !sheet.mkFlip; mkPrev(); const i = $('#mkNew'); if(i) i.focus(); } });
 document.addEventListener('keydown', e => { if(e.target && e.target.id === 'tpNew' && e.key === 'Enter' && !e.isComposing && e.keyCode !== 229){ e.preventDefault(); const b0 = e.target.closest('.picker').querySelector('#tpNewOk'); if(b0) b0.click(); } });
 const freeOpen = new Set();   // 글에 건 프리를 펼쳐 둔 쓰기 일의 id(이 창에서만)
 function pickerHtml(){
@@ -3413,7 +3431,7 @@ function renderSheet(){
   { const real = sheet.ro && d.id ? byId(d.id) : null;   // 끝낸 일의 페이지(매듭 전)에서도 프로젝트를 고른다(2026년 12월 14일)
     const mn = $('#mkNew'), keep = mn ? mn.value : '', foc = !!sheet.mkFocus || (mn && document.activeElement === mn); delete sheet.mkFocus;   // 「할 일」 칸: 다시 그려도 적던 글과 초점은 그대로(12/26 저녁)
     pe.innerHTML = !sheet.ro ? pjSheetHtml(d) : real && real.done && !real.echo && !hasKids(real) ? pjSheetHtml(real) : '';
-    const m2 = $('#mkNew'); if(m2){ if(keep) m2.value = keep; if(foc) m2.focus(); } }
+    const m2 = $('#mkNew'); if(m2){ if(keep) m2.value = keep; if(foc) m2.focus(); mkPrev(); } }
   if(!sheet.ro && (isProj(d) || d.pj || booksFor(d).length)){ pjTimesPull(); rlPull(); }
   if(!sheetEdit){
     $('#shBody').innerHTML = d.note
