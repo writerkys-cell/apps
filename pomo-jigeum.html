@@ -95,7 +95,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp
 const pad = n => String(n).padStart(2, '0');
 const oneLine = s => String(s || '').replace(/\s+/g, ' ').trim();
 const POMO = 25, STALE = 18 * 3600000, EVERY = 20000;   // 25분 · 18시간 지난 「하는 중」은 잊은 것 · 20초마다 받는다
-const NEED = { pen: 4, read: 2, todo: 2 }, KLAB = { pen: '글쓰기', read: '독서', todo: '할일' }, KINDS = ['pen', 'read', 'todo'];
+const NEED = { pen: 4, read: 2, todo: 2 }, KLAB = { pen: '글쓰기 포모도로', read: '독서', todo: '할일' }, KINDS = ['pen', 'read', 'todo'];
 const RUN_ROW = 'soseol-run', LOG_ROW = m => 'runlog-' + m;
 const DEVLAB = { iphone: '아이폰', ipad: '아이패드', mac: '맥', phone: '폰' };
 const keyOf = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
@@ -108,6 +108,13 @@ async function sbGet(path){ const r = await fetch(K.url + '/rest/v1/' + path, { 
 
 let S = { got: false, run: null, log: {}, at: 0, err: '' }, busy = false;
 const cur = () => { const c = S.run && S.run.cur; return c && c.at && Date.now() - c.at < STALE ? c : null; };
+/* 12/28 밤 늦게(작가가 정함): 오전 타이핑 1 · 2의 판은 포모도로가 아니다 — 판에 pomo가 없고 k가 'pen'(타이핑 1) · 'gungri'(타이핑 2. 끝난 줄에는 k 'pen'에 t2:1).
+   원은 제 시간에 걸쳐 준다: 타이핑 1 = 마당이 적어 둔 lim.pen(없으면 54분), 타이핑 2 = 73분(마당의 T2_MIN과 같다 — 바꾸면 함께) */
+const T1_MIN = 54, T2_MIN = 73, TLAB = { t1: '타이핑 1', t2: '타이핑 2' };
+const isTy = x => !!x && !x.pomo && (x.k === 'pen' || x.k === 'gungri');
+const tyOf = x => x.k === 'gungri' || x.t2 ? 't2' : 't1';
+const limOf = c => isTy(c) ? (tyOf(c) === 't2' ? T2_MIN : +((S.run && S.run.lim) || {}).pen || T1_MIN) : (+c.pomo || POMO);
+const labOf = x => isTy(x) ? TLAB[tyOf(x)] : KLAB[kindOf(x)];
 const kindOf = x => x && x.k === 'read' ? 'read' : x && x.k === 'todo' ? 'todo' : 'pen';
 const lines = () => Object.values(S.log).flatMap(it => Object.values(it || {})).filter(x => x && x.id && x.at && !x.del);
 const todays = () => lines().filter(x => dayOf(x.at) === dayOf(Date.now())).sort((a, b) => a.at - b.at);
@@ -139,11 +146,11 @@ $('#ticks').innerHTML = Array.from({ length: 12 }, (_, i) => { const a = i * Mat
 function tick(){
   const c = S.got ? cur() : null;
   if (c){
-    const lim = (+c.pomo || POMO) * 60, el = Math.max(0, Math.floor((Date.now() - c.at) / 1000)), left = lim - el;
+    const lim = limOf(c) * 60, el = Math.max(0, Math.floor((Date.now() - c.at) / 1000)), left = lim - el;
     $('#sec').setAttribute('d', sector(Math.max(0, left) / lim));
     $('#clock').innerHTML = left >= 0 ? '' : `+${Math.floor(-left / 60)}분<small>넘김</small>`;   // 12/27(작가가 정함): 남은 시간의 숫자는 보이지 않는다 — 원의 면으로만. 25분을 넘긴 것만 숫자로
     $('#clock').hidden = left >= 0;
-    document.title = (left >= 0 ? Math.ceil(left / 60) + '분' : '+' + Math.floor(-left / 60) + '분') + ' · ' + KLAB[kindOf(c)];
+    document.title = (left >= 0 ? Math.ceil(left / 60) + '분' : '+' + Math.floor(-left / 60) + '분') + ' · ' + labOf(c);
   } else {
     $('#sec').setAttribute('d', '');
     const last = S.got ? todays().filter(x => endOf(x) <= Date.now()).map(endOf).sort((a, b) => b - a)[0] : 0;
@@ -157,22 +164,24 @@ function tick(){
 function draw(){
   const c = S.got ? cur() : null, T = S.got ? todays() : [];
   const full = k => T.filter(x => x.pomo && x.done && kindOf(x) === k).length;
-  $('#state').textContent = !S.got ? (S.err === 'nokey' ? '열쇠 없음' : '받는 중') : c ? '포모도로' : '휴식';
+  $('#state').textContent = !S.got ? (S.err === 'nokey' ? '열쇠 없음' : '받는 중') : c ? (isTy(c) ? labOf(c) : '포모도로') : '휴식';
   $('#state').className = 'state' + (c ? ' run' : '');
   if (c){
     const k = kindOf(c), nm = oneLine(c.mk) || nameOf(c);
-    $('#nth').textContent = `${KLAB[k]} · 오늘 ${full(k) + 1}번째`;
-    $('#what').textContent = nm || KLAB[k];
+    $('#nth').textContent = isTy(c) ? `${limOf(c)}분` : `${KLAB[k]} · 오늘 ${full(k) + 1}번째`;
+    $('#what').textContent = nm || labOf(c);
     $('#sub').textContent = [c.mk && c.n && oneLine(c.n) !== oneLine(c.mk) ? oneLine(c.n) : '', hm(c.at) + '에 시작', DEVLAB[c.dev] || ''].filter(Boolean).join(' · ');
   } else {
     $('#nth').textContent = '';
     $('#what').textContent = '';
-    $('#sub').textContent = !S.got ? '' : T.length ? '마지막 포모도로가 끝난 뒤' : '오늘은 아직 포모도로가 없습니다.';
+    $('#sub').textContent = !S.got ? '' : T.length ? '마지막 판이 끝난 뒤' : '오늘은 아직 한 것이 없습니다.';
   }
-  $('#cnts').innerHTML = !S.got ? '' : KINDS.map(k => { const n = full(k), on = c && kindOf(c) === k, tot = Math.max(NEED[k], n + (on ? 1 : 0));
-    return `<div class="cnt"><b>${KLAB[k]}</b><div class="d">${Array.from({ length: tot }, (_, i) => `<i class="${i < n ? 'on' : on && i === n ? 'now' : ''}"></i>`).join('')}</div><span>${n}/${NEED[k]}</span></div>`; }).join('');
-  const rows = T.map(x => `<li class="${x.pomo && x.done ? '' : 'half'}"><span class="t">${hm(x.at)}–${hm(endOf(x))}</span><span class="n">${esc(KLAB[kindOf(x)])}${nameOf(x) ? ` <em>· ${esc(nameOf(x))}</em>` : ''}</span><span class="m">${+x.m || 0}분</span></li>`);
-  if (c) rows.push(`<li class="now"><span class="t">${hm(c.at)}–</span><span class="n">${esc(KLAB[kindOf(c)])}${nameOf(c) ? ` <em>· ${esc(nameOf(c))}</em>` : ''}</span><span class="m">하는 중</span></li>`);
+  const tyDone = t => T.some(x => isTy(x) && tyOf(x) === t && x.done), tyOn = t => !!c && isTy(c) && tyOf(c) === t;
+  const tyHtml = ['t1', 't2'].map(t => `<div class="cnt"><b>${TLAB[t]}</b><div class="d"><i class="${tyDone(t) ? 'on' : tyOn(t) ? 'now' : ''}"></i></div><span>${tyDone(t) ? 1 : 0}/1</span></div>`).join('');
+  $('#cnts').innerHTML = !S.got ? '' : tyHtml + KINDS.filter(k => k !== 'pen' || full(k) || (c && !isTy(c) && kindOf(c) === 'pen')).map(k => { const n = full(k), on = c && !isTy(c) && kindOf(c) === k, tot = Math.max(k === 'pen' ? 1 : NEED[k], n + (on ? 1 : 0));
+    return `<div class="cnt"><b>${KLAB[k]}</b><div class="d">${Array.from({ length: tot }, (_, i) => `<i class="${i < n ? 'on' : on && i === n ? 'now' : ''}"></i>`).join('')}</div><span>${k === 'pen' ? n : n + '/' + NEED[k]}</span></div>`; }).join('');
+  const rows = T.map(x => `<li class="${(x.pomo || isTy(x)) && x.done ? '' : 'half'}"><span class="t">${hm(x.at)}–${hm(endOf(x))}</span><span class="n">${esc(labOf(x))}${nameOf(x) ? ` <em>· ${esc(nameOf(x))}</em>` : ''}</span><span class="m">${+x.m || 0}분</span></li>`);
+  if (c) rows.push(`<li class="now"><span class="t">${hm(c.at)}–</span><span class="n">${esc(labOf(c))}${nameOf(c) ? ` <em>· ${esc(nameOf(c))}</em>` : ''}</span><span class="m">하는 중</span></li>`);
   $('#log').innerHTML = rows.join(''); $('#log').hidden = !rows.length;
   $('#none').hidden = true;
   $('#msg').textContent = S.err === 'nokey' ? '이 브라우저에 열쇠가 없습니다. 마당이나 포모 시작에서 열쇠를 넣은 뒤 다시 엽니다.'
