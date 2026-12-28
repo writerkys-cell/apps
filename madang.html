@@ -2564,7 +2564,9 @@ const mokOk = (T, t) => !!t && !t.done && !t.echo && !t.gam && !t.hold && !t.rep
    판을 끝낼 때(pomoEnd) 독서는 적은 쪽이 n 이상이면, 글쓰기는 적은 원고 폴더의 글자 수(공백 포함) ÷ 200(소수 버림)이 n 이상이면 그 몫의 끝냄 쪽지를 보낸다. 못 미치거나 비우면 몫은 남는다.
    한 번 넘으면 끝난 것 — 뒤에 원고가 줄어도 되살리지 않는다. 숫자 몫에는 「끝냈다」 단추가 없다(손으로 끝내려면 방점에서). 글자 수 칸은 scrivcount의 수(NOV.sc.projs)를 미리 채운다.
    판(cur)에 gl = {u, n}, 글쓰기 판 줄에 ch = 적은 글자 수. 방점의 goalUnit · goalText, 포모 시작 · 포모 끝의 goalT와 같은 셈(바꾸면 함께) */
-const goalT = (T, t) => { const g = t && t.goal, n = g ? Math.floor(+g.n || 0) : 0, l = g ? laneT(T, t) : ''; return n >= 1 && ((g.u === 'p' && l === 'rd') || (g.u === 'm' && l === 'nov')) ? { u: g.u, n } : null; };
+/* 12/28 밤(작가가 정함): 속에 숫자(t.goal)가 없어도 제목이 「○쪽까지 …」 · 「○매까지 …」로 시작하면 숫자 몫으로 본다(12/27 전에 만든 몫). 포모 시작 · 포모 끝 · 마당이 같은 셈 */
+const goalG = t => { const g = t && t.goal; if (g) return g; const m = /^\s*(\d{1,5})\s*(쪽|매)까지/.exec(String((t && t.text) || '')); return m ? { u: m[2] === '쪽' ? 'p' : 'm', n: +m[1] } : null; };
+const goalT = (T, t) => { const g = goalG(t), n = g ? Math.floor(+g.n || 0) : 0, l = g ? laneT(T, t) : ''; return n >= 1 && ((g.u === 'p' && l === 'rd') || (g.u === 'm' && l === 'nov')) ? { u: g.u, n } : null; };
 const goalOfTid = tid => { const { T } = amTasks(), t = tid && T ? T.find(x => x && String(x.id) === String(tid)) : null; return t ? goalT(T, t) : null; };
 const goalRun = c => { if (!c || !c.pomo || c.k === 'todo' || c.k === 'jak') return null; const u = c.k === 'read' ? 'p' : 'm', g = goalOfTid(c.tid) || (c.gl && +c.gl.n >= 1 ? { u: c.gl.u, n: Math.floor(+c.gl.n) } : null); return g && g.u === u ? g : null; };
 const maeOf = ch => Math.floor((+ch || 0) / 200);
@@ -3006,7 +3008,10 @@ function pomoEnd(c){
       if (c.bid){ RD.out.push({ bid: c.bid, id: x.id, p: Math.round(m / lim * 100) / 100, tp, date: keyOf(new Date()), at: new Date(end).toISOString(), g: 0, pg: tp ? 0 : 1 }); if (tp && RD.bk[c.bid]) RD.bk[c.bid].page = tp; rdSave(); } }
     if (ch >= 0) x.ch = ch;   // 글쓰기 판: 끝낼 때 적은 원고 폴더의 글자 수
     LOG.it[x.id] = x; logTouch(x); }
-  if (gfin){ amSend('done', String(c.tid), null); lsSet(TDF_KEY, { day: keyOf(new Date()), ids: [...new Set([...tdFin(), String(c.tid)])] }); setTimeout(() => pullBang(true), 5000); }   // 목표에 닿았다 — 이 몫의 끝냄 쪽지
+  /* 12/28 밤(작가가 정함): 같은 책에 매달린 다른 쪽 몫도, 적은 쪽이 넘었으면 함께 끝낸다 — 판이 어느 몫으로 시작했든(포모 끝과 같다) */
+  const also = rd && tp && c.bid && canSend() ? (() => { const T = amTasks().T || []; return T.filter(t => { if (!t || t.done || !t.pj || String(t.id) === String(c.tid)) return false; const p = pjT(T, t), g = p && isReadT(p) && String(p.ref.id) === String(c.bid) ? goalT(T, t) : null; return !!g && g.u === 'p' && g.n <= tp; }).map(t => String(t.id)); })() : [];
+  const fins = [...(gfin ? [String(c.tid)] : []), ...also];
+  if (fins.length){ fins.forEach(id => amSend('done', id, null)); lsSet(TDF_KEY, { day: keyOf(new Date()), ids: [...new Set([...tdFin(), ...fins])] }); setTimeout(() => pullBang(true), 5000); if (also.length) toast(`같은 책의 ${gfin ? '다른 ' : ''}쪽 몫 ${also.length}개${gfin ? '도' : '를'} 끝냈습니다`); }   // 목표에 닿았다 — 이 몫의 끝냄 쪽지
   lsSet(LAST_KEY, { k: kind, rv: !!c.rv, n: c.n || '', tid: c.tid || '', code: c.code || '', bid: c.bid || '', wk: c.wk || '', used: raw, bad: false, at: end, day: keyOf(new Date()), stop: !full, pomo: lim, nth, fp, tp });
   runSet(null);
   if (rd) rdSync(true);

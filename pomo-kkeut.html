@@ -232,7 +232,9 @@ const pendAdd = o => { const p = lsJson(PEND) || {}, tds = [...new Set([...(Arra
    글자 수는 맥의 scrivcount가 다시의 botaegi_kv 'scriv' 줄에 올린 projs[프로젝트].chars를 미리 채워 보인다(숫자뿐 · 10분쯤 늦을 수 있다 — 작가가 고쳐 적는다). 열쇠는 'madang.keys'의 bt(없으면 'pomo.keys').
    방점의 goalUnit · goalText, 마당의 goalT와 같은 셈(바꾸면 함께) */
 const MAE = 200, maeOf = ch => Math.floor((+ch || 0) / MAE);
-const goalT = (T, t) => { const g = t && t.goal, n = g ? Math.floor(+g.n || 0) : 0, l = g ? laneT(T, t) : ''; return n >= 1 && ((g.u === 'p' && l === 'read') || (g.u === 'm' && l === 'pen')) ? { u: g.u, n } : null; };
+/* 12/28 밤(작가가 정함): 속에 숫자(t.goal)가 없어도 제목이 「○쪽까지 …」 · 「○매까지 …」로 시작하면 숫자 몫으로 본다(12/27 전에 만든 몫). 포모 시작 · 포모 끝 · 마당이 같은 셈 */
+const goalG = t => { const g = t && t.goal; if (g) return g; const m = /^\s*(\d{1,5})\s*(쪽|매)까지/.exec(String((t && t.text) || '')); return m ? { u: m[2] === '쪽' ? 'p' : 'm', n: +m[1] } : null; };
+const goalT = (T, t) => { const g = goalG(t), n = g ? Math.floor(+g.n || 0) : 0, l = g ? laneT(T, t) : ''; return n >= 1 && ((g.u === 'p' && l === 'read') || (g.u === 'm' && l === 'pen')) ? { u: g.u, n } : null; };
 const glOk = (c, u) => { const g = c && c.gl; return g && g.u === u && +g.n >= 1 ? { u, n: Math.floor(+g.n) } : null; };
 const btK = () => { const a = lsJson('madang.keys'), b = lsJson('pomo.keys'), k = a && a.bt && a.bt.url && a.bt.key ? a.bt : b && b.bt && b.bt.url && b.bt.key ? b.bt : null; return k ? { url: String(k.url).replace(/\/+$/, ''), key: k.key } : null; };
 async function scvGet(){ const b = btK(); if (!b) return null; try{ const r = await fetch(b.url + '/rest/v1/botaegi_kv?select=data&id=eq.scriv', { headers: { apikey: b.key, Authorization: 'Bearer ' + b.key }, cache: 'no-store' }); if (!r.ok) return null; const j = await r.json(); return (j[0] && j[0].data && j[0].data.projs) || null; }catch(e){ return null; } }
@@ -305,7 +307,7 @@ function draw(){
   const pgs = rd ? (L.tp ? ` ${L.fp}쪽에서 ${L.tp}쪽까지.` : L.m ? ' 쪽은 적지 않았습니다. 서가의 쪽 적기에 적을 수 있습니다.' : '') : '';
   const gs = !fresh || !L.gl ? '' : L.gfin ? ` ${L.gl.u === 'm' ? `원고 ${L.gv}매. ` : ''}「${esc(L.mk || (L.gl.n + unitOf(L.gl) + '까지'))}」 몫을 끝냈습니다.` : L.gv >= 0 ? ` ${L.gl.u === 'm' ? `원고 ${L.gv}매. ` : ''}${L.gl.n}${unitOf(L.gl)}까지 ${L.gl.n - L.gv}${unitOf(L.gl)} 남았습니다.` : L.gl.u === 'm' ? ' 글자 수를 적지 않아 몫은 그대로 둡니다.' : ' 몫은 그대로 둡니다.';
   M.innerHTML = dots(fullToday(lk), lk) + (fresh
-    ? `<div class="card"><p>끝${L.m ? ` · ${L.m}분` : ''}</p><h2>${esc(L.n || (rd ? '책 없이' : lk === 'todo' ? '할일' : '작품 없이'))}</h2><p>${L.full ? `오늘 ${kl}${L.nth}번째. ${L.chk ? `기본 루틴의 ${RTLAB[lk]}${lk === 'todo' ? '을' : '를'} 체크했습니다. ` : ''}5분 쉬세요.` : L.m ? `${POMO}분 전에 끝냈습니다. ${DID[lk]} ${L.m}분만 적었습니다.` : '1분이 안 되어 적지 않았습니다.'}${pgs}${gs}${L.tfin ? ' 할일을 끝낸 일로 보냈습니다.' : ''}</p><a class="link" href="pomo-sijak.html">포모 시작으로</a></div>`
+    ? `<div class="card"><p>끝${L.m ? ` · ${L.m}분` : ''}</p><h2>${esc(L.n || (rd ? '책 없이' : lk === 'todo' ? '할일' : '작품 없이'))}</h2><p>${L.full ? `오늘 ${kl}${L.nth}번째. ${L.chk ? `기본 루틴의 ${RTLAB[lk]}${lk === 'todo' ? '을' : '를'} 체크했습니다. ` : ''}5분 쉬세요.` : L.m ? `${POMO}분 전에 끝냈습니다. ${DID[lk]} ${L.m}분만 적었습니다.` : '1분이 안 되어 적지 않았습니다.'}${pgs}${gs}${L.ga ? ` 같은 책의 ${gs ? '다른 ' : ''}쪽 몫 ${L.ga}개${gs ? '도' : '를'} 끝냈습니다.` : ''}${L.tfin ? ' 할일을 끝낸 일로 보냈습니다.' : ''}</p><a class="link" href="pomo-sijak.html">포모 시작으로</a></div>`
     : `<div class="card"><h2>하는 중인 포모도로가 없습니다</h2><p>「포모 시작」에서 작품이나 책, 할일을 골라 시작합니다.</p><a class="link" href="pomo-sijak.html">포모 시작으로</a></div>`);
 }
 function end(){
@@ -323,7 +325,9 @@ function end(){
     if (!(tp >= 1 && tp <= 9999) || (tot && tp > tot)){ said = tot && tp > tot ? `전체 ${tot}쪽보다 큽니다. 쪽을 다시 적어 주세요.` : '쪽을 숫자로 적어 주세요.'; $('#msg').textContent = said; return; }
   }
   const gv = !G ? -1 : G.u === 'p' ? (tp || -1) : ch >= 0 ? maeOf(ch) : -1, gfin = !!G && !!c.tid && gv >= G.n;   // 적은 쪽 · 매수가 목표에 닿았다 — 이 몫의 끝냄 쪽지
-  const tds = (td && TFIN && c.tid && !finOf(c).includes(String(c.tid))) || gfin ? [String(c.tid)] : null;   // 「이 할일을 끝냈다」 · 숫자 몫 — 방점의 끝냄 쪽지
+  /* 12/28 밤(작가가 정함): 같은 책에 매달린 다른 쪽 몫도, 적은 쪽이 넘었으면 함께 끝낸다 — 판이 어느 몫으로 시작했든 */
+  const also = rd && tp && c.bid && TS ? arrT(TS).filter(t => { if (!t || t.done || !t.pj || String(t.id) === String(c.tid)) return false; const p = pjT(TS, t), g = p && isReadT(p) && String(p.ref.id) === String(c.bid) ? goalT(TS, t) : null; return !!g && g.u === 'p' && g.n <= tp; }).map(t => String(t.id)) : [];
+  const tdf = !!(td && TFIN && c.tid && !finOf(c).includes(String(c.tid))), tds0 = [...(tdf || gfin ? [String(c.tid)] : []), ...also], tds = tds0.length ? tds0 : null;   // 「이 할일을 끝냈다」 · 숫자 몫 — 방점의 끝냄 쪽지
   const fin = Date.now(), raw = Math.round((fin - c.at) / 60000), full = isFull(c), m = raw > POMO + OVER ? POMO : raw, old = S.run || {};
   const nth = fullToday(kind) + (full ? 1 : 0), rt = RT && RT[kind];
   const run = { v: 1, cur: null, at: Math.max(fin, (+old.at || 0) + 1), lim: old.lim || { pen: 54, gungri: 73 }, limAt: +old.limAt || 0 };
@@ -338,14 +342,14 @@ function end(){
   const page = rd && tp && c.bid ? { bid: c.bid, to: tp, date: keyOf(new Date()), at: new Date(fin).toISOString() } : null;
   const st = rd && line && c.bid ? { bid: c.bid, id: line.id, p: Math.round(m / POMO * 100) / 100, g: tp > fp ? tp - fp : 0 } : null;
   pendAdd(Object.assign({ run }, line ? { line } : {}, act ? { act } : {}, page ? { page } : {}, st ? { st } : {}, tds ? { tds } : {}));
-  if (tds) tdoneAdd(tds[0]);
+  if (tds) tds.forEach(tdoneAdd);
   const mon = logMon(c.at), it = Object.assign({}, S.log[mon] || {}); if (line) it[line.id] = line;
   const pr = page && P ? pageRows(P.book, P.day, page) : null;
-  Promise.all([ sbPut(RUN_ROW, run, true), line ? sbPut(LOG_ROW(mon), { v: 1, it }, true) : null, act ? actPut(act, true) : null, tds ? actPut({ target: tds[0] }, true) : null,
+  Promise.all([ sbPut(RUN_ROW, run, true), line ? sbPut(LOG_ROW(mon), { v: 1, it }, true) : null, act ? actPut(act, true) : null, ...(tds || []).map(id => actPut({ target: id }, true)),
       page ? (P ? (pr ? pageSend(pr, true) : null) : pagePut(page)) : null, st ? stPut(st, P ? P.st : null, true) : null ])
     .then(() => { const p = lsJson(PEND); if (p && p.run && p.run.at === run.at) lsDel(PEND); }, () => { said = '아직 올리지 못했습니다. 인터넷이 닿으면 다시 올립니다.'; draw(); });
   if (act) rt.on = true;
-  lsSet(LAST, { kind, n: (line && line.n) || c.n || '', m: line ? m : 0, full, nth, chk: !!act, end: fin, day: dayOf(fin), fp, tp, tfin: !!tds && !gfin, gl: G, gv, gfin, mk: c.mk || '' });
+  lsSet(LAST, { kind, n: (line && line.n) || c.n || '', m: line ? m : 0, full, nth, chk: !!act, end: fin, day: dayOf(fin), fp, tp, tfin: tdf, gl: G, gv, gfin, ga: also.length, mk: c.mk || '' });
   PGV = ''; PRE = null; TFIN = false; CHV = ''; CHFOR = 0;
   S.run = run; S.log[mon] = it; S.at = Date.now(); draw();
   runSc(SC.rest);
