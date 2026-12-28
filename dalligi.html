@@ -429,6 +429,41 @@ async function pull(){
   }
 }
 
+/* ═════════ 기본 루틴 「15분 달리기」 체크 (2026년 12월 28일 밤, 작가가 정함) ═════════
+   오늘 「달리기」로 적힌 기록의 러닝 시간 합이 30분(RT_SEC) 이상이면 방점에 끝냄 쪽지(표 bangjeom_act, kind 'done', target = 그 반복 일의 id)를 보낸다 —
+   모닝이 「일일리뷰」를, 포모 끝이 「독서」를 체크하는 것과 같은 모양. 방점이 쪽지를 받아 그 일을 끝내고, 마당은 방점의 목록에서 체크를 본다.
+   · 「섞어서」 · 걷기는 세지 않는다(그 안의 달리기 시간은 가를 수 없다). 지난 날의 기록을 뒤늦게 적어도 체크하지 않는다 — 오늘 것만.
+   · 하루 한 번: 이 기기가 보낸 날(dalligi.rt) · 방점에서 이미 끝낸 날(repLast) · 오늘 보낸 쪽지가 있으면 다시 보내지 않는다. 기록을 지워도 풀지 않는다.
+   · 이름은 마당 AM의 re와 같다 — 루틴의 이름을 바꾸면 여기도. 방점의 표는 run_log와 같은 미래 프로젝트에 있다 */
+const RT_RE=/^\s*(?:15\s*분\s*달리기|호수\s*한\s*바퀴)\s*$/, RT_SEC=30*60, RT_KEY='dalligi.rt';
+let rtBusy=false, rtFailAt=0;
+function rtList(){ const nm=o=>(o&&o.list?String(o.list).trim():''); return nm(lsGet('bangjeom.cfg',null))||nm(lsGet('madang.keys',null))||'bangjeom'; }
+async function rtCheck(live){
+  const k=keyOf(new Date());
+  if(lsGet(RT_KEY,'')===k||rtBusy||Date.now()-rtFailAt<60000||!sbOn()) return;
+  const d=dayMap()[k]; if(!d||!(d.runSec>=RT_SEC)) return;
+  rtBusy=true;
+  try{
+    const list=rtList();
+    const j=await rest('bangjeom?id=eq.'+enc(list)+'&select=tasks:data->tasks');
+    const T=j&&j[0]&&j[0].tasks;
+    const t=(Array.isArray(T)?T:[]).find(x=>x&&x.rep&&!x.done&&!x.echo&&RT_RE.test(String(x.text||'')));
+    if(!t){ rtFailAt=Date.now(); return; }   /* 방점에 그 반복 일이 없다 — 보내지 않는다(일 분 뒤에 다시 본다) */
+    let did=t.repLast===k;
+    if(!did){
+      const d0=new Date(); d0.setHours(0,0,0,0);
+      const sent=await rest('bangjeom_act?select=id&list=eq.'+enc(list)+'&kind=eq.done&target=eq.'+enc(String(t.id))+'&created_at=gte.'+enc(d0.toISOString())+'&limit=1');
+      did=!!(sent&&sent.length);
+    }
+    if(!did){
+      await rest('bangjeom_act',{method:'POST', headers:{Prefer:'return=minimal'}, body:JSON.stringify({list, kind:'done', target:String(t.id), text:null, device:'dalligi'})});
+      if(live) setTimeout(()=>toast('달리기 '+fmtDurK(d.runSec)+' · 기본 루틴 「15분 달리기」를 체크했습니다'),live===true?0:3000);
+    }
+    lsSet(RT_KEY,k);
+  }catch(er){ rtFailAt=Date.now(); }   /* 닿지 않으면 조용히 — 다음에 열 때 다시 */
+  finally{ rtBusy=false; }
+}
+
 /* ═════════ Claude가 돌려준 글 읽기 ═════════
    운동기록 v1
    날짜: 2026-08-08 / 시작: 05:24 / … / 구간: 다음 줄부터 '거리 페이스 고도' */
@@ -679,6 +714,7 @@ function saveAct(){
   toast(old?'고쳤습니다':kLabel(r.day)+' '+KIND[r.kind]+' '+fmtKm(r.km)+'km를 적었습니다');
   $('vWrite').innerHTML='';   /* 화면을 떠날 때 옛 칸 값을 새 칸으로 다시 읽어 들이지 않게 */
   openOne(r.id);
+  rtCheck(3000);   /* 12/28 밤: 오늘 달리기가 30분을 넘었으면 「15분 달리기」 체크 — 적었다는 알림 뒤에 알린다 */
 }
 function editAct(id){
   const a=ST.rows[id]; if(!a) return;
@@ -1315,6 +1351,7 @@ let lastPull=0;
 async function refresh(force){
   if(!force&&Date.now()-lastPull<1500) return; lastPull=Date.now();
   const ch=await pull(); push(); if(ch) render();
+  rtCheck(true);   /* 12/28 밤: 다른 기기에서 적은 기록으로도 */
 }
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden) refresh(); });
 window.addEventListener('focus',()=>refresh());
