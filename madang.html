@@ -1019,7 +1019,7 @@ async function pullBang(force){
   bjBusy = true;
   try{
     const r = await fetch(K.mr.url + '/rest/v1/bangjeom?id=eq.' + encodeURIComponent((K.list || '').trim() || 'bangjeom') + '&select=tasks:data->tasks,amOff:data->amOff,rev:data->rev,upd:data->updatedAt', { headers:{ apikey: K.mr.key, Authorization:'Bearer ' + K.mr.key }, cache:'no-store' });
-    if (r.ok){ const j = await r.json(), t = j && j[0] && j[0].tasks; if (Array.isArray(t)){ jakLearn(t, j[0].rev); BJV = { tasks: t, amOff: Array.isArray(j[0].amOff) ? j[0].amOff : [], at: Date.now(), upd: j[0].upd || '' }; drawCounts(); drawAm(); drawSai(); drawNov(); } }
+    if (r.ok){ const j = await r.json(), t = j && j[0] && j[0].tasks; if (Array.isArray(t)){ jakLearn(t, j[0].rev); BJV = { tasks: t, amOff: Array.isArray(j[0].amOff) ? j[0].amOff : [], at: Date.now(), upd: j[0].upd || '' }; mokAuto(); drawCounts(); drawAm(); drawSai(); drawNov(); } }
   }catch(e){ /* 끊겼으면 다음에 */ }
   finally{ bjBusy = false; bjTried = true; drawAm(); }
 }
@@ -2548,7 +2548,9 @@ const nfmt = n => Math.round(n).toLocaleString('ko-KR');
    NOV.tab은 이제 탭이 아니라 「지금 고른 것의 갈래」 — 칩을 누르면 바뀌고, 그 갈래의 화면(drawNovIn · drawRd · drawTd)을 그린다. 칩은 odItems()가 한 줄로(마감이 가까운 차례, 같으면 글쓰기 → 독서 → 할일) */
 const NEAR_DAYS = 3;
 const bjNear = t => { const d = String((t && t.due) || '').slice(0, 10); if (!d) return false; const t0 = new Date(); t0.setHours(12, 0, 0, 0); return Math.round((new Date(d + 'T12:00:00') - t0) / 864e5) <= NEAR_DAYS; };
-const isToday = t => !!t && !t.done && !t.rep && !t.hold && t.kind !== 'free' && (!!t.today || (!t.noToday && bjNear(t)));
+const MOKUP_KEY = 'madang.mokup';
+const mokUpOn = t => { const v = MOKUP[String(t.id)]; return !!v && !v[1]; };   // 집계로 「오늘」에 올린 몫 — 방점이 쪽지를 받기 전(아래 「매수 몫을 집계로」)
+const isToday = t => !!t && !t.done && !t.rep && !t.hold && t.kind !== 'free' && (!!t.today || mokUpOn(t) || (!t.noToday && bjNear(t)));
 const isPenT = t => /^(write|bon|gae|rev)$/.test(t.kind || '') && !!jakCode(t.url);
 const isReadT = t => t.kind === 'read' && !!(t.ref && t.ref.id);
 /* 몫(2026-12-26 저녁, 작가가 정함) — 「오늘」에는 프로젝트(작품 · 책 · 일이 매달렸던 일 · 프로젝트로 넣은 일)가 아니라 거기서 떼어 낸 오늘의 몫(프로젝트에 매단 일)과 단발성 일만 오른다.
@@ -2571,6 +2573,44 @@ const goalOfTid = tid => { const { T } = amTasks(), t = tid && T ? T.find(x => x
 const goalRun = c => { if (!c || !c.pomo || c.k === 'todo' || c.k === 'jak') return null; const u = c.k === 'read' ? 'p' : 'm', g = goalOfTid(c.tid) || (c.gl && +c.gl.n >= 1 ? { u: c.gl.u, n: Math.floor(+c.gl.n) } : null); return g && g.u === u ? g : null; };
 const maeOf = ch => Math.floor((+ch || 0) / 200);
 let RUN_CHT = 0;   // 글자 수 칸을 미리 채운 판(cur.at) — 한 번만 채운다
+/* 매수 몫을 집계로(2026년 12월 29일, 작가가 정함) — 판을 끝낼 때만 보던 것을, 집계(맥의 scrivcount가 올린 원고 폴더의 글자 수)를 읽을 때마다 본다.
+   ① 그 작품의 원고 매수(글자 ÷ 200, 소수 버림)가 넘은 「○매까지」 몫은 「오늘」이 아니어도 모두 끝냄 쪽지(done). 미결(hold)은 건드리지 않는다.
+   ② 그 작품의 매수 몫이 어제 · 오늘 끝났는데 「오늘」인 매수 몫이 남지 않았으면, 남은 매수 몫 가운데 숫자가 가장 작은 것에 「오늘」을 붙여 달라는 쪽지(tag 'today'). 방점에 다음 몫이 없으면 아무것도 하지 않는다(지어내지 않는다).
+   한 번 올린 몫은 다시 올리지 않는다(작가가 방점에서 「오늘」을 떼면 그대로 둔다). 방점이 쪽지를 받기 전에도 오늘 칸에 보이게 이 기기의 MOKUP에 적어 둔다 — {id: [올린 날, 방점이 받았는가 0|1]}, 14일 뒤 지운다.
+   마당 · 포모 시작이 같은 셈(바꾸면 함께). 쪽 몫(독서)은 전처럼 판을 끝낼 때만 */
+const mokUpLoad = () => { const o = lsJson(MOKUP_KEY) || {}, lim = keyOf(new Date(Date.now() - 14 * 864e5)); return Object.fromEntries(Object.entries(o).filter(([, v]) => Array.isArray(v) && String(v[0]) >= lim)); };
+let MOKUP = mokUpLoad();
+function mokPlan(T, charsOf, fin){   // → {fin:[끝낼 몫], up:[오늘로 올릴 몫], mae:{몫 id: 지금 매수}}
+  const out = { fin: [], up: [], mae: {} }, since = keyOf(new Date(Date.now() - 864e5)), dayOf = v => { const d = new Date(v); return isNaN(d) ? '' : keyOf(d); };
+  T.filter(p => p && !p.done && isPenT(p)).forEach(p => {
+    const ch = charsOf(jakCode(p.url)); if (ch == null) return;
+    const mae = maeOf(ch), ms = T.filter(t => t && String(t.pj || '') === String(p.id) && !t.echo && !t.gam && !t.rep).map(t => ({ t, id: String(t.id), g: goalT(T, t) })).filter(x => x.g && x.g.u === 'm');
+    const live = ms.filter(x => !x.t.done && !fin.has(x.id)), hit = live.filter(x => !x.t.hold && x.g.n <= mae), rest = live.filter(x => !hit.includes(x));
+    hit.forEach(x => { out.fin.push(x.id); out.mae[x.id] = mae; });
+    const recent = hit.length > 0 || ms.some(x => fin.has(x.id) || (x.t.done && x.t.doneAt && dayOf(x.t.doneAt) >= since));
+    if (!recent || rest.some(x => isToday(x.t))) return;
+    const nx = rest.filter(x => !x.t.hold && !x.t.noToday && !MOKUP[x.id]).sort((a, b) => a.g.n - b.g.n)[0];
+    if (nx){ out.up.push(nx.id); out.mae[nx.id] = mae; }
+  });
+  return out;
+}
+const mokSeen = T => { let ch = false; Object.keys(MOKUP).forEach(id => { const t = T.find(x => x && String(x.id) === id); if (t && !MOKUP[id][1] && (t.today || t.done)){ MOKUP[id][1] = 1; ch = true; } }); if (ch) lsSet(MOKUP_KEY, MOKUP); };   // 방점이 받았으면 그 뒤로는 방점의 「오늘」을 따른다
+function mokAuto(){   // 방점 목록이나 집계를 새로 받았을 때
+  try{
+    const { T } = amTasks(); if (!Array.isArray(T) || !(NOV.sc && NOV.sc.projs)) return;
+    mokSeen(T); if (!canSend()) return;
+    const r = mokPlan(T, code => { const p = novProj(code); return p ? (+p.chars || 0) : null; }, new Set(tdFin()));
+    if (!r.fin.length && !r.up.length) return;
+    const nm = id => { const t = T.find(x => x && String(x.id) === id); return t ? oneLine(t.text) : ''; };
+    r.fin.forEach(id => amSend('done', id, null));
+    if (r.fin.length) lsSet(TDF_KEY, { day: keyOf(new Date()), ids: [...new Set([...tdFin(), ...r.fin])] });
+    r.up.forEach(id => { amSend('tag', id, 'today'); MOKUP[id] = [keyOf(new Date()), 0]; });
+    if (r.up.length) lsSet(MOKUP_KEY, MOKUP);
+    const a = r.fin.length ? `「${nm(r.fin[0])}」${r.fin.length > 1 ? ` 등 ${r.fin.length}개` : ''}를 끝냈습니다(지금 ${r.mae[r.fin[0]]}매)` : '', b = r.up.length ? `다음 몫 「${nm(r.up[0])}」를 오늘에 올렸습니다` : r.fin.length ? '방점에 다음 매수 몫이 없습니다' : '';
+    toast([a, b].filter(Boolean).join(' · '));
+    setTimeout(() => pullBang(true), 5000);
+  }catch(e){ /* 셈이 틀려도 마당은 그대로 */ }
+}
 const OD_LAB = { nov: '글쓰기', rd: '독서', td: '할일' };
 function odItems(){
   const a = (novList() || []).map(x => ({ k: 'nov', id: x.id, name: x.mk, due: x.due || '' })), b = (rdList() || []).map(x => ({ k: 'rd', id: x.id, name: x.mk, due: x.due })), c = (tdList() || []).map(x => ({ k: 'td', id: x.id, name: x.name, due: x.due }));
@@ -3345,7 +3385,7 @@ async function novSync(force){
       if (r.ok){ const j = await r.json(), d = j && j[0] && j[0].data; if (d && d.projs){ const ks = Object.keys(d.by || {}).sort().slice(-2); NOV.sc = { projs: d.projs, by: Object.fromEntries(ks.map(x => [x, d.by[x]])) }; NOV.scAt = Date.now(); } }
     }
   }catch(e){ /* 끊겼으면 지난번 것으로 — 고른 것(dirty)은 다음에 올린다 */ }
-  finally{ novBusy = false; novSave(); drawNov(); }
+  finally{ novBusy = false; novSave(); mokAuto(); drawNov(); }
 }
 window.addEventListener('online', () => novSync(true));
 

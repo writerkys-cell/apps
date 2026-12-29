@@ -111,7 +111,7 @@ async function sbPut(id, data, quick){
 const enc = encodeURIComponent, day0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString(); };
 async function actPut(a, quick){
   const r = await fetch(K.url + '/rest/v1/bangjeom_act', { method: 'POST', headers: { ...hdr(), 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-    body: JSON.stringify({ list: K.list, kind: 'done', target: String(a.target), text: null, device: 'pomo' }), keepalive: !!quick });
+    body: JSON.stringify({ list: K.list, kind: a.kind || 'done', target: String(a.target), text: a.text || null, device: 'pomo' }), keepalive: !!quick });   // 12/29: kind 'tag' · text 'today'도(매수 몫을 집계로)
   if (!r.ok) throw new Error('쓰기 ' + r.status);
 }
 const actSent = async target => (await sbGet('bangjeom_act?select=id&list=eq.' + enc(K.list) + '&kind=eq.done&target=eq.' + enc(target) + '&created_at=gte.' + enc(day0()) + '&limit=1')).length > 0;
@@ -206,7 +206,9 @@ const TD_KEY = 'pomo.tdone';
    갈래는 그대로 셋으로 센다: 스크리브너 링크가 붙은 쓰기 · 개정 일 = 글쓰기, 서가의 책이 걸린 읽기 일 = 독서, 그 밖 = 할일(이름표가 무엇이든). 방점 · 마당의 isToday와 같은 셈(바꾸면 함께) */
 const NEAR_DAYS = 3;
 const nearDue = t => { const d = String((t && t.due) || '').slice(0, 10); if (!d) return false; const t0 = new Date(); t0.setHours(12, 0, 0, 0); return Math.round((new Date(d + 'T12:00:00') - t0) / 864e5) <= NEAR_DAYS; };
-const isToday = t => !!t && !t.done && !t.rep && !t.hold && t.kind !== 'free' && (!!t.today || (!t.noToday && nearDue(t)));
+const MOKUP_KEY = 'pomo.mokup';
+const mokUpOn = t => { const v = MOKUP[String(t.id)]; return !!v && !v[1]; };   // 집계로 「오늘」에 올린 몫 — 방점이 쪽지를 받기 전(아래 「매수 몫을 집계로」)
+const isToday = t => !!t && !t.done && !t.rep && !t.hold && t.kind !== 'free' && (!!t.today || mokUpOn(t) || (!t.noToday && nearDue(t)));
 const scvOk = u => { if (!/^(x-scrivener-item|scrivener):/i.test(String(u || '').trim())) return false; let s = String(u); try{ s = decodeURIComponent(s); }catch(e){} const m = /([^\/]+)\.scriv(?=[\/?#]|$)/i.exec(s.normalize('NFC')), c = m ? m[1].trim() : ''; return !!c && c !== 'writerKYS' && c !== '템플릿'; };
 const isPenT = t => /^(write|bon|gae|rev)$/.test(t.kind || '') && scvOk(t.url);
 const isReadT = t => t.kind === 'read' && !!(t.ref && t.ref.id);
@@ -266,8 +268,45 @@ const wkOf = (T, t, bk) => { if (!t) return ''; const f = id => (id ? arrT(T).fi
   if (isW(p)) return jakCode(p.url) || oneLine(p.text);
   if (isW(q)) return jakCode(q.url) || oneLine(q.text);
   const w = bk && bk.wk; return w && w.name ? oneLine(w.name) : ''; };
+/* 매수 몫을 집계로(2026년 12월 29일, 작가가 정함) — 판을 끝낼 때만 보던 것을, 집계(맥의 scrivcount가 올린 원고 폴더의 글자 수)를 읽을 때마다 본다.
+   ① 그 작품의 원고 매수(글자 ÷ 200, 소수 버림)가 넘은 「○매까지」 몫은 「오늘」이 아니어도 모두 끝냄 쪽지(done). 미결(hold)은 건드리지 않는다.
+   ② 그 작품의 매수 몫이 어제 · 오늘 끝났는데 「오늘」인 매수 몫이 남지 않았으면, 남은 매수 몫 가운데 숫자가 가장 작은 것에 「오늘」을 붙여 달라는 쪽지(tag 'today'). 방점에 다음 몫이 없으면 아무것도 하지 않는다(지어내지 않는다).
+   한 번 올린 몫은 다시 올리지 않는다(작가가 방점에서 「오늘」을 떼면 그대로 둔다). 방점이 쪽지를 받기 전에도 오늘 칸에 보이게 이 기기의 MOKUP에 적어 둔다 — {id: [올린 날, 방점이 받았는가 0|1]}, 14일 뒤 지운다.
+   마당 · 포모 시작이 같은 셈(바꾸면 함께). 쪽 몫(독서)은 전처럼 판을 끝낼 때만 */
+const mokUpLoad = () => { const o = lsJson(MOKUP_KEY) || {}, lim = keyOf(new Date(Date.now() - 14 * 864e5)); return Object.fromEntries(Object.entries(o).filter(([, v]) => Array.isArray(v) && String(v[0]) >= lim)); };
+let MOKUP = mokUpLoad();
+function mokPlan(T, charsOf, fin){   // → {fin:[끝낼 몫], up:[오늘로 올릴 몫], mae:{몫 id: 지금 매수}}
+  const out = { fin: [], up: [], mae: {} }, since = keyOf(new Date(Date.now() - 864e5)), dayOf = v => { const d = new Date(v); return isNaN(d) ? '' : keyOf(d); };
+  T.filter(p => p && !p.done && isPenT(p)).forEach(p => {
+    const ch = charsOf(jakCode(p.url)); if (ch == null) return;
+    const mae = maeOf(ch), ms = T.filter(t => t && String(t.pj || '') === String(p.id) && !t.echo && !t.gam && !t.rep).map(t => ({ t, id: String(t.id), g: goalT(T, t) })).filter(x => x.g && x.g.u === 'm');
+    const live = ms.filter(x => !x.t.done && !fin.has(x.id)), hit = live.filter(x => !x.t.hold && x.g.n <= mae), rest = live.filter(x => !hit.includes(x));
+    hit.forEach(x => { out.fin.push(x.id); out.mae[x.id] = mae; });
+    const recent = hit.length > 0 || ms.some(x => fin.has(x.id) || (x.t.done && x.t.doneAt && dayOf(x.t.doneAt) >= since));
+    if (!recent || rest.some(x => isToday(x.t))) return;
+    const nx = rest.filter(x => !x.t.hold && !x.t.noToday && !MOKUP[x.id]).sort((a, b) => a.g.n - b.g.n)[0];
+    if (nx){ out.up.push(nx.id); out.mae[nx.id] = mae; }
+  });
+  return out;
+}
+const mokSeen = T => { let ch = false; Object.keys(MOKUP).forEach(id => { const t = T.find(x => x && String(x.id) === id); if (t && !MOKUP[id][1] && (t.today || t.done)){ MOKUP[id][1] = 1; ch = true; } }); if (ch) lsSet(MOKUP_KEY, MOKUP); };   // 방점이 받았으면 그 뒤로는 방점의 「오늘」을 따른다
+function mokAuto(T, P){   // 방점 목록과 집계를 받았을 때. 못 보낸 쪽지는 적어 둔 것을 물려 다음에 열 때 다시 본다
+  try{
+    if (!Array.isArray(T) || !P) return;
+    mokSeen(T);
+    const r = mokPlan(T, code => scvChars(P, code), new Set(tdone()));
+    if (!r.fin.length && !r.up.length) return;
+    const nm = id => { const t = T.find(x => x && String(x.id) === id); return t ? oneLine(t.text) : ''; };
+    r.fin.forEach(id => { tdoneAdd(id); actPut({ target: id }).catch(() => { lsSet(TD_KEY, { day: keyOf(new Date()), ids: tdone().filter(v => v !== id) }); }); });
+    r.up.forEach(id => { MOKUP[id] = [keyOf(new Date()), 0]; actPut({ kind: 'tag', target: id, text: 'today' }).catch(() => { delete MOKUP[id]; lsSet(MOKUP_KEY, MOKUP); }); });
+    if (r.up.length) lsSet(MOKUP_KEY, MOKUP);
+    const a = r.fin.length ? `「${nm(r.fin[0])}」${r.fin.length > 1 ? ` 등 ${r.fin.length}개` : ''}를 끝냈습니다(지금 ${r.mae[r.fin[0]]}매).` : '', b = r.up.length ? `다음 몫 「${nm(r.up[0])}」를 오늘에 올렸습니다.` : r.fin.length ? '방점에 다음 매수 몫이 없습니다.' : '';
+    said = [a, b].filter(Boolean).join(' ');
+  }catch(e){ /* 셈이 틀려도 목록은 그대로 */ }
+}
 function gotExtra(x){
-  const T = x && x[0] && x[0][0] && x[0][0].tasks, rows = {}; ((x && x[1]) || []).forEach(r => { rows[r.id] = r.data; });
+  const T = x && x[0] && x[0][0] && x[0][0].tasks, rows = {};
+  mokAuto(T, x && x[4]); ((x && x[1]) || []).forEach(r => { rows[r.id] = r.data; });
   const d = rows.soseol; SEL = d && d.id ? d : null; RSEL = rows[SEL_ROW] && rows[SEL_ROW].id ? rows[SEL_ROW] : null; ST = rows[ST_ROW] || null;
   const off0 = new Set(tdone());
   W = arrT(T).filter(t => mokOk(T, t) && laneT(T, t) === 'pen' && !off0.has(String(t.id)))
