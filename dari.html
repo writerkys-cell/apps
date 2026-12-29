@@ -1229,6 +1229,31 @@ function cgNotes(m, t){
   function ann(head, body){ return [head].concat(String(body).split("\n").map(function(x){ return x.trim().replace(/\(\(|\)\)/g, function(k){ return k[0]; }); }).filter(Boolean)).join("\n\n"); }   /* (( ))는 스크리브너가 주석으로 읽으므로 하나로. 12/26 밤(작가가 정함): 이름 줄과 줄마다 한 줄씩 띄운다(전에는 붙여 썼다) */
   return [first ? ann("처음 글감", first) : "", src ? ann("출처 · 조사", src) : ""].filter(Boolean).join("\n\n");
 }
+/* ---- 꼭지의 자리(2026년 12월 29일, 작가가 정함) ----
+   대시보드에서 넣은 「써야 할 글」 꼭지(씨앗의 첫 줄이 「번호. 이름」이고 「놓이는 자리」 줄이 있는 글감)는 「초고로」 보낼 때
+   · 문서의 제목 = 꼭지의 이름(「5. 노트를 받아 와 …」 — 서버가 앞에 「초고 · 」를 붙인다)
+   · 본문 아래 = 구분 줄 KK_SEP, 꼭지의 이름, 「놓이는 자리」, 「때와 곳」. 스크리브너에서 그 글이 어디에 놓일 글인지 알게.
+   구분 줄 아래는 Dramatica의 읽는 코드(dramatica.py cut_jari)가 읽지 않는다 — 구분 줄의 글자를 바꾸면 그쪽도 함께.
+   꼭지가 아닌 글감 · 새 글(nwChogo)은 전과 같다(쓴 글만 간다). 여덟 항목을 모두 싣지 않는다(초고에 섞이는 것을 줄이려고) */
+var KK_SEP = "— 꼭지의 자리 —";
+var KK_LABS = ["놓이는 자리", "때와 곳", "일어나는 일", "있어야 보이는 것", "드러나야 할 속마음", "쓸 만한 아이디어", "써야 하는 까닭", "쓰기 전에 정할 것"];
+function kkInfo(m){
+  var L = normal(String((m && m.seed) || "")).split("\n"), head = String(L[0] || "").replace(/^#{1,6}\s*/, "").replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+  if(!/^\d{1,2}\.\s+\S/.test(head)) return null;
+  function plain(x){ return String(x).replace(/\*\*/g, "").replace(/^\s*[*\-•]\s+/, "").trim(); }
+  function lab(x){ var q = plain(x); for(var i = 0; i < KK_LABS.length; i++) if(q.indexOf(KK_LABS[i]) === 0) return KK_LABS[i]; return ""; }
+  function field(k){
+    for(var i = 1; i < L.length; i++) if(lab(L[i]) === k){
+      var out = [plain(L[i]).slice(k.length).replace(/^\s*(\([^)]*\))?\s*[—–\-:：]?\s*/, "")];
+      for(i++; i < L.length && !lab(L[i]); i++) if(plain(L[i])) out.push(plain(L[i]));
+      return out.filter(Boolean).join(" ");
+    }
+    return "";
+  }
+  var jari = field("놓이는 자리"); if(!jari) return null;
+  return { name:head, jari:jari, ttae:field("때와 곳") };
+}
+function kkTail(k){ return [KK_SEP, k.name, "놓이는 자리 — " + k.jari, k.ttae ? "때와 곳 — " + k.ttae : ""].filter(Boolean).join("\n\n"); }
 function cgSetupMsg(j, work, what){ return j.wongo ? "‘" + work + "’의 동기화 폴더에 원고 칸이 아직 없습니다 — 그 작품의 스크리브너에서 「파일 › 동기화 › 외부 폴더와」를 열어 「원고 폴더의 내용 동기화」를 켜고 동기화한 뒤 다시 누르세요. " + what + " 그대로 있습니다" : "‘" + work + "’의 초고 폴더(writerKYS/초고/" + work + "/스크리브너)가 아직 스크리브너와 이어지지 않았습니다 — 그 작품의 스크리브너에서 「파일 › 동기화 › 외부 폴더와」로 이은 뒤 다시 누르세요. " + what + " 그대로 있습니다"; }
 function cgPost(o){
   var bases = mbBases(), i = 0;
@@ -1249,12 +1274,13 @@ function cgPick(m){ var p = jrPick(m); return p && len(p.t) >= CG_MIN ? p : null
 function chogoNote(m, p){
   if(cgBusy) return;
   var t = normal(p.t).trim(), work = cgWorkName(m), notes = cgNotes(m, t);
-  var title = String(m.title || "").replace(/\s+/g, " ").trim() || (m.tw && m.tw.title ? String(m.tw.title).trim() : "") || defTitle(t);
+  var kk = kkInfo(m), body = kk ? t + "\n\n" + kkTail(kk) : t;   /* 12/29: 꼭지면 본문 아래에 꼭지의 자리 */
+  var title = String(m.title || "").replace(/\s+/g, " ").trim() || (kk ? kk.name : "") || (m.tw && m.tw.title ? String(m.tw.title).trim() : "") || defTitle(t);
   var c = hrCfg();
   if(!c){ toast("연결 설정이 없어 보내지 못했습니다 — 글감은 그대로 있습니다", 5000); return; }
   cgBusy = true; tpEl.stop.disabled = true; tpEl.stop.textContent = "보내는 중…";
   fetch(c.url + "/rest/v1/bangjeom_act", { method:"POST", headers:{ apikey:c.key, Authorization:"Bearer " + c.key, "Content-Type":"application/json", Prefer:"return=minimal" },
-    body:JSON.stringify([{ list:c.list, kind:"chogo", target:"dr" + m.id, device:"dari", text:JSON.stringify({ at:Date.now(), work:work, id:cgId(m), title:title, t:t, to:"chogo" }) }]) })
+    body:JSON.stringify([{ list:c.list, kind:"chogo", target:"dr" + m.id, device:"dari", text:JSON.stringify({ at:Date.now(), work:work, id:cgId(m), title:title, t:body, to:"chogo" }) }]) })
     .then(function(r){ if(!r.ok) throw new Error("HTTP " + r.status);
       cgBusy = false; m.cgs = { at:Date.now(), id:cgId(m), work:work, note:1 };
       outDone(m, p.t, true); save(); flushSoon(); renderHead(); showView("list");
@@ -1265,8 +1291,9 @@ function chogoSend(m, p){
   if(!mqHere()){ toast("초고로 보내는 것은 맥에서 합니다", 3200); return; }
   if(cgBusy) return;
   var t = normal(p.t).trim(), work = cgWorkName(m), notes = cgNotes(m, t);
-  var title = String(m.title || "").replace(/\s+/g, " ").trim() || (m.tw && m.tw.title ? String(m.tw.title).trim() : "") || defTitle(t);
-  var o = { work:work, id:cgId(m), title:title, text:t, to:"chogo" };   /* 초고로(2026-12-27 한밤, 작가가 정함): 다리에서 다시 쓴 글은 내 말로 쓴 초고 — 초고 폴더로. 처음 글감 · 출처 · 조사는 붙이지 않는다(초고에 섞이지 않게) */
+  var kk = kkInfo(m), body = kk ? t + "\n\n" + kkTail(kk) : t;   /* 12/29: 꼭지면 본문 아래에 꼭지의 자리 */
+  var title = String(m.title || "").replace(/\s+/g, " ").trim() || (kk ? kk.name : "") || (m.tw && m.tw.title ? String(m.tw.title).trim() : "") || defTitle(t);
+  var o = { work:work, id:cgId(m), title:title, text:body, to:"chogo" };   /* 초고로(2026-12-27 한밤, 작가가 정함): 다리에서 다시 쓴 글은 내 말로 쓴 초고 — 초고 폴더로. 처음 글감 · 출처 · 조사는 붙이지 않는다(초고에 섞이지 않게) */
   cgBusy = true; tpEl.stop.disabled = true; tpEl.stop.textContent = "보내는 중…";
   cgPost(o).then(function(j){
     cgBusy = false;
