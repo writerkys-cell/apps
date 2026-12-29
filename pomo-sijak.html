@@ -88,7 +88,7 @@ const lsDel = k => { try{ localStorage.removeItem(k); }catch(e){} };
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
 const pad = n => String(n).padStart(2, '0');
 const oneLine = s => String(s || '').replace(/\s+/g, ' ').trim();
-const POMO = 25, OVER = 10, CHECK = 4, RCHECK = 2, TCHECK = 2, STALE = 18 * 3600000;   // 25분 · 10분 넘게 넘기면 25분으로 · 채운 것이 넷째에 기본 루틴 「글쓰기」, 독서는 둘째에 「독서」 체크 · 18시간 지난 「하는 중」은 잊은 것(마당과 같다)
+const POMO = 25, OVER = 10, CHECK = 5, T1_N = 2, T2_AFTER = 3, RCHECK = 2, TCHECK = 2, STALE = 18 * 3600000;   // 25분 · 10분 넘게 넘기면 25분으로 · 글쓰기는 채운 것이 둘이면 「오전 타이핑 1」, 다섯이면 「오전 타이핑 2」(책상에서 타이핑 1을 한 날은 셋 — 12/30, 작가가 정함), 독서는 둘째에 「독서」 체크 · 18시간 지난 「하는 중」은 잊은 것(마당과 같다)
 const SC = { go:'포모도로', rest:'휴식' };
 const NEED = { pen: CHECK, read: RCHECK, todo: TCHECK }, KLAB = { pen: '글쓰기', read: '독서', todo: '할일' }, RTLAB = { pen: '글쓰기', read: '독서', todo: '작가의 일' }, DID = { pen: '쓴', read: '읽은', todo: '한' };   // 체크까지의 수 · 탭의 이름 · 체크되는 기본 루틴 · 「○ 만큼만 적고」의 말
 const RUN_ROW = 'soseol-run', LOG_ROW = m => 'runlog-' + m, PEND = 'pomo.pend', ST_ROW = 'dokseo-st', SEL_ROW = 'dokseo';
@@ -167,6 +167,7 @@ async function flush(){
       if (!d || (+d.at || 0) < (+p.run.at || 0)) await sbPut(RUN_ROW, p.run);
     }
     if (p.act && p.act.day === keyOf(new Date()) && !(await actSent(p.act.target))) await actPut(p.act);
+    for (const a of (Array.isArray(p.acts) ? p.acts : [])){ if (a && a.day === keyOf(new Date()) && !(await actSent(a.target))) await actPut(a); }   // 12/30: 오전 타이핑 1 · 2의 끝냄 쪽지
     for (const id of (Array.isArray(p.tds) ? p.tds : [])){ if (!(await actSent(id))) await actPut({ target: id }); }   // 끝낸 할일의 끝냄 쪽지
     if (p.page) await pagePut(p.page);
     if (p.st) await stPut(p.st);
@@ -188,7 +189,7 @@ async function load(extra){
   }catch(e){ S.ok = false; said = '읽지 못했습니다. 인터넷을 확인하고 「다시」를 눌러 주세요.'; }
   finally{ busy = false; draw(); }
 }
-function dots(n, kind){ const N = NEED[kind] || CHECK; return '<div class="dots">' + Array.from({ length: N }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('') + `<span>${n ? `오늘 ${n}번` : '오늘은 아직'}</span></div>`; }   // 점은 체크까지의 수(글쓰기 넷 · 독서 둘 · 할일 둘)
+function dots(n, kind){ const N = NEED[kind] || CHECK; return '<div class="dots">' + Array.from({ length: N }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('') + `<span>${n ? `오늘 ${n}번` : '오늘은 아직'}</span></div>`; }   // 점은 체크까지의 수(글쓰기 다섯 · 독서 둘 · 할일 둘)
 function head(){ const a = fullToday('pen'), b = fullToday('read'), t = fullToday('todo'); $('#cnt').textContent = S.ok ? (b || t ? `글쓰기 ${a} · 독서 ${b} · 할일 ${t}` : `오늘 ${a}번`) : ''; }
 function keyBox(){ return `<div class="card"><h2>열쇠가 없습니다</h2><p>이 브라우저에서 마당을 한 번 열어 두면 저절로 읽습니다. 마당을 쓰지 않는 브라우저라면, 마당의 열쇠 꾸러미에서 「내보내기」로 복사한 글을 아래에 붙여 주세요.</p><textarea id="kin" placeholder="마당열쇠 {…}"></textarea><button class="sm" id="kok">넣기</button></div>`; }
 function keyWire(){ const b = $('#kok'); if (!b) return; b.onclick = () => { let j = null; try{ j = JSON.parse($('#kin').value.trim().replace(/^마당열쇠\s*/, '')); }catch(e){} if (!j || !j.mr || !j.mr.url || !j.mr.key){ $('#msg').textContent = '마당에서 내보낸 글이 아닙니다.'; return; } lsSet('pomo.keys', Object.assign({ mr: j.mr, list: j.list || '' }, j.bt ? { bt: j.bt } : {})); K = keys(); boot(); }; }

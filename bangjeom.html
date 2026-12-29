@@ -1280,6 +1280,24 @@ function fillKindUrls(){
   return changed;
 }
 // 2026년 11월 3일 전의 상태(사슬·고정 블록·문·바퀴)가 남긴 표시를 치운다
+/* 「쓰기」 몫(2026년 12월 30일, 작가가 정함) — 쓰기 이름표의 프로젝트(작품)에는 끝이 없는 몫 「쓰기」가 저절로 하나 있다(t.ever).
+   오전 타이핑처럼 「○매까지」 같은 목표 없이 정해진 시간만큼 그 작품에 몰두하는 몫이다. 「오늘」을 붙이면 포모 시작 · 마당의 오늘 칸에 나오고, 뗄 때까지 날마다 남는다.
+   끝나지 않는다: 「끝」이 와도(방점 · 마당 · 쪽지) 「오늘」만 뗀다. 지우면 다시 생긴다. 끝낸 작품 · 미결 · 개정 일에는 만들지 않는다.
+   포모 시작 · 포모 끝 · 마당은 이 몫을 보통의 글쓰기 몫으로 읽는다(숫자가 없어 저절로 끝나지 않는다) */
+const EVER_TEXT = '쓰기';
+const everWant = p => !!p && !p.done && !p.pj && !p.rep && !p.echo && !p.gam && !p.hold && (p.kind === 'write' || p.kind === 'bon' || p.kind === 'gae');
+function everFix(){
+  let had = false;
+  if(!S || !Array.isArray(S.tasks)) return false;
+  const gone = S.tasks.filter(x => { if(!x || !x.ever || x.done) return false; const p = x.pj ? S.tasks.find(y => y && y.id === x.pj) : null; return !p || p.done; });   // 프로젝트가 없어졌거나 끝난 작품의 「쓰기」 몫은 걷는다
+  if(gone.length){ S.tasks = S.tasks.filter(x => !gone.includes(x)); had = true; }
+  S.tasks.filter(everWant).forEach(p => {
+    const ev = S.tasks.filter(x => x && x.pj === p.id && x.ever && !x.done);
+    if(ev.length > 1){ const keep = ev.find(x => x.today) || ev[0]; S.tasks = S.tasks.filter(x => !(x && x.pj === p.id && x.ever && !x.done && x !== keep)); had = true; }
+    if(!ev.length){ S.tasks.splice(S.tasks.indexOf(p) + 1, 0, {id:uid(), text:EVER_TEXT, url:'', note:'', kind:'', done:false, doneAt:null, createdAt:now(), pj:p.id, ever:1}); had = true; }
+  });
+  return had;
+}
 function dropOldKeys(){
   let had = false;
   ['chain','cursor','laps','dueLap','fixed','fixedDate','gateSeeded','gateOff','gateRescan'].forEach(k => { if(k in S){ delete S[k]; had = true; } });
@@ -2194,6 +2212,7 @@ function setGam(on){
 // quiet: 목록·페이지에서 끝낼 때. 그 일이 지금 할 일이 아니면 다시 고르지 않는다
 function finish(taskId, reentryText, quiet){
   const t = byId(taskId); if(!t) return;
+  if(t.ever){ const had = !!t.today; delete t.today; commit(); if(!quiet) toast(had ? '「쓰기」 몫은 끝나지 않습니다 — 「오늘」에서만 뗐습니다' : '「쓰기」 몫은 끝나지 않습니다'); return; }   // 12/30: 끝이 없는 몫
   if(t.gam){ carryOn(taskId, '', ''); return; }     // 글감 처리하기는 끝나지 않는다. final·fomo·페이지에서 「끝」이 와도 계속으로 받는다
   const onStage = !!(S.pick && S.pick.id === taskId && pickTask());
   const still = quiet && !onStage;
@@ -2485,6 +2504,7 @@ function syncFrees(){
   }
 }
 function commit(local){
+  try{ everFix(); }catch(e){}   // 12/30: 쓰기 프로젝트에 「쓰기」 몫이 없으면 만든다
   S.updatedAt = now();
   try{ syncFrees(); }catch(e){}
   LS.set('bangjeom.state', JSON.stringify(S));
@@ -2514,7 +2534,7 @@ const grow = ta => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight
 
 function render(){
   if(rootDot()){ commit(); return; }        // 맨 위의 점이 옮겨졌으면 저장(서버에도)하고 다시 그린다. 두 번째에는 바뀔 것이 없다
-  if(dropOldKeys() | fillKindUrls()) LS.set('bangjeom.state', JSON.stringify(S));
+  if(dropOldKeys() | fillKindUrls() | everFix()) LS.set('bangjeom.state', JSON.stringify(S));
   if(!S.frees){ try{ syncFrees(); LS.set('bangjeom.state', JSON.stringify(S)); }catch(e){} }   // 프리 대장을 처음 만든다(저장만 — 올리기는 다음 commit 때 함께)
   renderAmOff();
   renderGoals();
@@ -3124,7 +3144,8 @@ document.addEventListener('click', e => {
   if((id = q('data-mkdn'))){ mkStep(id, 1); return; }
   if((id = q('data-mklane'))){ const t = byId(id); if(t){ if(mokLane(t) === 'todo') delete t.lane; else t.lane = 'todo'; commit(); } return; }
   if((id = q('data-mktoday'))){ const t = byId(id); if(t){ if(isToday(t)){ if(nearDue(t)) t.noToday = true; delete t.today; } else { delete t.noToday; t.today = true; delete S.skip[id]; } commit(); } return; }
-  if((id = q('data-mkdone'))){ const t = byId(id); if(t){ const nm = t.text; rlPull(true).then(() => { finish(id, '', true); toast(`「${nm}」 끝냄 · 「끝낸 일」에 남겼습니다`); }); } return; }
+  if((id = q('data-mkdone'))){ const t = byId(id); if(t && t.ever){ finish(id, ''); return; }   // 12/30: 「쓰기」 몫은 끝나지 않는다 — 「오늘」만 뗀다
+    if(t){ const nm = t.text; rlPull(true).then(() => { finish(id, '', true); toast(`「${nm}」 끝냄 · 「끝낸 일」에 남겼습니다`); }); } return; }
 });
 document.addEventListener('keydown', e => {
   if(!sheet || !e.target || e.isComposing) return;
