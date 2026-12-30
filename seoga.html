@@ -419,10 +419,10 @@ async function bjFlush(){
 function askDue(b){
   return new Promise(ok=>{
     const d=document.createElement('dialog'); d.className='duedlg';
-    d.innerHTML=`<form method="dialog"><h2>방점으로</h2><p class="bk">${esc(b.title)}</p>
+    d.innerHTML=`<form method="dialog"><h2>${isReading(b)?'언제까지':'읽기'}</h2><p class="bk">${esc(b.title)}</p>
       <label for="due-in">언제까지</label><input type="date" id="due-in" min="${today()}">
       <p class="note">장편을 위한 책에만, 한 번에 한 권만 날짜를 적습니다. 그냥 읽는 책은 비워 둡니다.${b.bjAt?` ${esc(mdLabel(b.bjAt))}에 보낸 책입니다. 방점에 읽기 일이 남아 있으면 날짜만 바꿉니다. 비워 두면 전의 날짜가 그대로 남습니다.`:''}</p>
-      <div class="rowbtns"><button class="ghost" value="ok">방점으로</button><button class="linkish" type="button" data-x>그만</button></div></form>`;
+      <div class="rowbtns"><button class="ghost" value="ok">${isReading(b)?'적기':'읽기'}</button><button class="linkish" type="button" data-x>그만</button></div></form>`;
     document.body.appendChild(d);
     d.querySelector('[data-x]').onclick=()=>d.close('');
     d.addEventListener('close',()=>{ const v=d.querySelector('#due-in').value; d.remove(); ok(d.returnValue==='ok'?(/^\d{4}-\d{2}-\d{2}$/.test(v)?v:''):null); });
@@ -437,14 +437,15 @@ async function toBang(id){
   if(b.category!=='next'&&b.category!=='best'&&!isReading(b)){
     removeFromOrder(id); b.category='next'; b.ref=false; if(b.keep) b.keep=false; S.order.next.push(id); moved=true;
   }
-  if(b.category==='best'&&!isReading(b)) b.reread=true;   // 다시 읽기 — 읽기 대기 맨 위에(rereadBooks)
+  const fresh=!isReading(b);
+  if(fresh){ b.rdOn=today(); delete b.fin; if(b.reread) delete b.reread; }   // 12/30: 「읽기」 — 누르는 순간 읽는 중(다시 읽는 책도 읽는 중에 바로 놓인다)
   b.bjAt=today(); touch(b); save();
   const tid='sg'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   let q=[]; try{ q=JSON.parse(localStorage.getItem(BJOUT)||'[]')||[]; }catch(e){ q=[]; }
   q.push({list:bjList(),target:tid,text:JSON.stringify({t:b.title,k:'read',b:b.id,...(due?{d:due}:{})})});
   try{ localStorage.setItem(BJOUT,JSON.stringify(q)); }catch(e){}
   const left=await bjFlush();
-  toast((left?'방점에 보낼 쪽지를 남겼습니다 · 연결되면 보냅니다':'방점에 읽기 일로 보냈습니다'+(due?' · '+mdLabel(due)+'까지':'')+' · 방점이 열리면 들어갑니다')+(moved?' · 읽을 책의 맨 뒤로 옮겼습니다':b.reread?' · 읽기 대기 맨 위에 다시 읽기로 놓았습니다':''));
+  toast((fresh?'읽는 중에 놓았습니다 · ':'')+(left?'방점에 보낼 쪽지를 남겼습니다 · 연결되면 보냅니다':'방점에 보냈습니다'+(due?' · '+mdLabel(due)+'까지':'')+' · 포모 시작에 나옵니다'));
   render();
 }
 window.addEventListener('online',()=>{ bjFlush(); });
@@ -1471,7 +1472,7 @@ function detailHTML(b){
       <button onclick="askPage('${b.id}')">${b.page?'쪽 고치기':'쪽 적기'}</button>
       ${b.category!=='best'?`<button onclick="moveTo('${b.id}','best')">읽은 책으로</button>`:''}
       ${b.category!=='next'?`<button onclick="moveTo('${b.id}','next')">읽을 책으로</button>`:''}
-      ${!b.borrowed||borrowedNow(b)?`<button onclick="toBang('${b.id}')" title="방점에 이 책을 건 읽기 일을 만듭니다 · 언제까지 읽을지 함께 적을 수 있습니다">방점으로${b.bjAt?' · '+esc(mdLabel(b.bjAt))+' 보냄':''}</button>`:''}
+      ${!b.borrowed||borrowedNow(b)?`<button onclick="toBang('${b.id}')" title="읽는 중에 놓고 방점에 이 책을 보냅니다 · 언제까지 읽을지 함께 적을 수 있습니다 · 포모 시작에 나옵니다">읽기${b.bjAt?' · '+esc(mdLabel(b.bjAt))+' 보냄':''}</button>`:''}
       ${b.category?`<button onclick="moveTo('${b.id}','')">분류 미루기</button>`:''}
       ${borrowedNow(b)&&(b.category==='best'||hasLibs(b))?`<button onclick="returnBook('${b.id}')">반납했다</button>`:''}
       <button onclick="toggleLibs('${b.id}')" title="이 책이 있는 도서관과 청구기호">${libFor===b.id?'도서관 자리 접기':'도서관 자리'+(hasLibs(b)?' '+b.libs.length:'')}</button>
@@ -2013,7 +2014,13 @@ function takeScanLink(){
    같은 날 같은 책은 한 줄을 덮어쓴다(from은 그대로 — 잘못 적은 쪽을 같은 날 고치면 바로잡힌다).
    하루 읽은 쪽수 = 그날 줄들의 (page-from) 합이고 0 아래로는 내려가지 않는다. 옛 읽기 기록(kind:'read')은 지우지 않고, toPage-fromPage로 함께 센다.
    시작·방점이 이 줄들을 읽는다(서가_시작연결.md). 필드 이름을 바꾸면 두 앱도 고친다. */
-function isReading(b){ return !!b&&!b.jar&&!b.discarded&&!b.held&&!b.binAt&&b.page>0; }
+/* 12/30(작가가 정함): 「읽기」를 누른 책(b.rdOn)은 쪽을 적기 전에도 읽는 중이다. 쪽은 포모 끝이 적는다. 포모 끝이 다 읽었다고 적은 책은 b.fin(날짜) — 읽기 탭 맨 위에서 「읽은 책으로」를 기다린다(finBooks) */
+function isReading(b){ return !!b&&!b.jar&&!b.discarded&&!b.held&&!b.binAt&&(b.page>0||!!b.rdOn); }
+function finBooks(){ return S.books.filter(b=>b&&b.fin&&!b.jar&&!b.discarded&&!b.held&&!b.binAt&&!(b.page>0)&&!b.rdOn); }
+function finGo(id){ const b=book(id); if(!b) return;
+  if(b.borrowed){ delete b.fin; touch(b); toBest(b,borrowedNow(b)?' · 도서관에 갖다주면 ‘반납했다’를 누르세요':''); return; }
+  if(b.category==='best'&&!isRef(b)){ delete b.fin; touch(b); toBest(b,''); return; }
+  leaveAsk={id:b.id,kind:'fin',step:'ask'}; render(); }
 function logPage(b,to,end){
   const d=today(), now=new Date().toISOString();
   let x=R.reads.find(r=>r.kind==='page'&&r.bookId===b.id&&r.date===d&&!r.end&&!r.gone);
@@ -2031,7 +2038,7 @@ function closeOut(b,kind){
   let x=R.reads.find(r=>r.kind==='page'&&r.bookId===b.id&&r.date===d&&!r.end&&!r.gone);
   if(!x){ x={id:'pg-'+b.id+'-'+d+'-'+uid(),kind:'page',bookId:b.id,title:b.title,date:d,from:b.page||0,page:b.page||0}; R.reads.push(x); }
   x.end=kind; x.at=now; x.updated=now;
-  b.page=0; b.pageAt=''; if(b.reread) delete b.reread; touch(b);
+  b.page=0; b.pageAt=''; if(b.reread) delete b.reread; delete b.rdOn; delete b.fin; touch(b);
   if(kind==='done') bjBookDone(b);
 }
 /* 완독을 방점에(2026년 12월 11일, 작가가 정함): 책은 방점에서 독립된 프로젝트(그 책을 건 읽기 일)이고, 끝은 서가의 완독이다.
@@ -2062,19 +2069,21 @@ function readingBooks(){ const m=lastActs(), k=b=>m.get(b.id)||b.pageAt||'';
 /* 읽기 대기: 읽을 책 가운데 아직 쪽이 없는 책. 읽고 싶은 책 견주기의 순위대로. */
 /* 다시 읽기(2026년 12월 4일, 작가가 정함) — 「방점으로」 보낸 읽은 책(베스트)은 첫 쪽을 적기 전까지 읽기 대기의 맨 위에 「다시 읽기」로 보인다(b.reread).
    방점의 읽기 일을 눌러도(#읽기=) 서가가 펼칠 수 있게. 첫 쪽을 적으면 읽는 중으로, 완독 · 그만 읽기(closeOut)에서 표시를 뗀다. 견주기 · 베스트 순위는 건드리지 않는다 */
-function rereadBooks(){ return S.books.filter(b=>b&&b.reread&&b.category==='best'&&!(b.page>0)&&!b.jar&&!b.discarded&&!b.held&&!b.binAt); }
-function waitBooks(){ return rereadBooks().concat(ordered('next').filter(b=>!(b.page>0)&&!isRef(b))); }
+function rereadBooks(){ return S.books.filter(b=>b&&b.reread&&b.category==='best'&&!(b.page>0)&&!b.rdOn&&!b.jar&&!b.discarded&&!b.held&&!b.binAt); }
+function waitBooks(){ return rereadBooks().concat(ordered('next').filter(b=>!(b.page>0)&&!b.rdOn&&!b.fin&&!isRef(b))); }
 function stopReread(id){ const b=book(id); if(!b) return; delete b.reread; touch(b); save(); if(readOpen===id) readOpen=null; toast('다시 읽기에서 뺐습니다 · 방점의 읽기 일은 방점에서 지우세요'); render(); }
 
 let readOpen=null, readScan=null, readQuote=false, waitShown=20, leaveAsk=null; /* leaveAsk: 완독·그만 읽기 시트 {id, kind:'done'|'quit', step:'ask'|'loc'|'ref'} */
 function vRead(){
-  const rs=readingBooks(), ws=waitBooks();
+  const rs=readingBooks(), ws=waitBooks(), fs=finBooks();
   let out=soloSbHTML();
-  if(!rs.length&&!ws.length) return out+`<div class="empty" style="border:none;padding-top:0"><b>읽는 책이 없습니다.</b><br>읽을 책을 담고 쪽수를 적으면 여기에 놓입니다.
+  if(!rs.length&&!ws.length&&!fs.length) return out+`<div class="empty" style="border:none;padding-top:0"><b>읽는 책이 없습니다.</b><br>읽을 책을 담고 쪽수를 적으면 여기에 놓입니다.
       <div class="rowbtns"><button class="primary" onclick="go('add')">읽을 책 담기</button></div></div>`+tailHTML();
   out+=`<p class="avgline">하루 평균<b>${avgPages()}</b>쪽</p>`;
-  out+=`<section><h2 class="sec"><span class="tagdot d-next"></span>읽는 중${rs.length?' · '+rs.length+'권':''}</h2>
-      ${rs.length?`<ul class="plain rlist">${rs.map(b=>readLI(b,true)).join('')}</ul>`:`<div class="empty">쪽수를 적기 시작한 책이 여기에 놓입니다.</div>`}</section>`;
+  if(fs.length) out+=`<section><h2 class="sec"><span class="tagdot d-best"></span>다 읽은 책 · ${fs.length}권</h2>
+      <ul class="plain rlist">${fs.map(b=>`<li onclick="finGo('${b.id}')" title="포모 끝에서 다 읽었다고 적은 책입니다 · 남길지 처분할지 고르고 베스트 견주기에 올립니다"><span>${esc(b.title)}</span><span class="m">읽은 책으로</span></li>`).join('')}</ul></section>`;
+  out+=`<section${fs.length?' class="para"':''}><h2 class="sec"><span class="tagdot d-next"></span>읽는 중${rs.length?' · '+rs.length+'권':''}</h2>
+      ${rs.length?`<ul class="plain rlist">${rs.map(b=>readLI(b,true)).join('')}</ul>`:`<div class="empty">「읽기」를 누른 책이 여기에 놓입니다.</div>`}</section>`;
   if(ws.length){ const part=ws.slice(0,waitShown);
     out+=`<section class="para"><h2 class="sec"><span class="tagdot d-none"></span>읽기 대기 · ${ws.length}권</h2>
       <ul class="plain rlist">${part.map(b=>readLI(b,false)).join('')}</ul>
@@ -2102,7 +2111,7 @@ function readPanel(b,reading){
       <div class="markscan"><button class="toggle${readScanWanted(b)?' on':''}" onclick="toggleReadScan('${b.id}')"><span class="box"></span>이 쪽을 스캔한다${borrowedNow(b)?' · 빌린 책':''}</button>${vflatBtn()}</div></div>
     ${docHTML(b)}${wkSel(b)}
     ${reading?`<div class="acts"><button onclick="toBang('${b.id}')" title="언제까지 읽을지 적어 방점의 읽기 일로 보냅니다 · 이미 있으면 날짜만 바꿉니다">언제까지</button><button onclick="finishRead('${b.id}')">완독</button><button onclick="quitRead('${b.id}')">그만 읽기</button></div>`
-      :`<div class="acts"><button onclick="toBang('${b.id}')" title="방점에 이 책을 건 읽기 일을 만듭니다 · 언제까지 읽을지 함께 적을 수 있습니다 · 한 쪽이라도 적으면 읽는 중이 됩니다">방점으로${b.bjAt?' · '+esc(mdLabel(b.bjAt))+' 보냄':''}</button>${b.reread?`<button onclick="stopReread('${b.id}')">다시 읽기 그만</button>`:''}${b.location?`<span class="m" style="margin-left:8px">자리 ${esc(b.location)}</span>`:''}</div>`}
+      :`<div class="acts"><button onclick="toBang('${b.id}')" title="읽는 중에 놓고 방점에 이 책을 보냅니다 · 언제까지 읽을지 함께 적을 수 있습니다 · 포모 시작에 나옵니다">읽기${b.bjAt?' · '+esc(mdLabel(b.bjAt))+' 보냄':''}</button>${b.reread?`<button onclick="stopReread('${b.id}')">다시 읽기 그만</button>`:''}${b.location?`<span class="m" style="margin-left:8px">자리 ${esc(b.location)}</span>`:''}</div>`}
   </li>`;
 }
 function toggleRead(id){ readOpen=readOpen===id?null:id; readScan=null; readQuote=false; render(); }
@@ -2157,7 +2166,7 @@ function leaveStart(b,kind){
 }
 function leaveHTML(){
   const a=leaveAsk, b=book(a.id); if(!b) return '';
-  const head=`<h2 class="sec">${a.kind==='done'?'완독':'그만 읽기'}</h2><p class="ask" style="margin:0 0 6px">${esc(b.title)}</p>`;
+  const head=`<h2 class="sec">${a.kind==='done'?'완독':a.kind==='fin'?'다 읽은 책':'그만 읽기'}</h2><p class="ask" style="margin:0 0 6px">${esc(b.title)}</p>`;
   const cancel=`<button class="linkish" onclick="leaveAsk=null;render()">그만두기</button>`;
   let body;
   if(a.step==='loc'){ const rec=recentLocations();
@@ -2172,7 +2181,7 @@ function leaveHTML(){
         <button class="ghost" onclick="leaveDo('best')">견주기에 올린다</button>
         <button class="linkish" onclick="leaveAsk.step='ask';render()">뒤로</button>${cancel}</div>`; }
   else {
-    body=`<p class="note" style="margin:0 0 18px">${a.kind==='done'?b.total+'쪽까지 읽은 것으로 적고 ':''}읽는 중 목록에서 뺍니다.${a.kind==='quit'?' 지금까지 적은 쪽수는 평균에 그대로 남습니다.':''} 이 책을 남길지 처분할지 고릅니다.</p>
+    body=`<p class="note" style="margin:0 0 18px">${a.kind==='fin'?'포모 끝에서 다 읽었다고 적은 책입니다.':(a.kind==='done'?b.total+'쪽까지 읽은 것으로 적고 ':'')+'읽는 중 목록에서 뺍니다.'}${a.kind==='quit'?' 지금까지 적은 쪽수는 평균에 그대로 남습니다.':''} 이 책을 남길지 처분할지 고릅니다.</p>
       <div class="rowbtns"><button class="primary" onclick="leavePick('keep')">남기기</button>
         <button class="ghost" onclick="leavePick('bin')">처분</button>${cancel}</div>
       <p class="hint">남기면 ${isRef(b)?'자료로 둘지 견주기에 올릴지 묻습니다':b.location?'지금 자리('+esc(b.location)+') 그대로 베스트 견주기에 올립니다':'자리를 정해 베스트 견주기에 올립니다'}. 처분하면 폐기 서가로 가고 7일 뒤 내놓으라고 알립니다. 코멘트는 그대로 남습니다.</p>`; }
@@ -2182,6 +2191,7 @@ function leavePick(w){
   const a=leaveAsk, b=a&&book(a.id); if(!b){ leaveAsk=null; render(); return; }
   if(w==='bin'){ leaveAsk=null; readOpen=null;
     if(a.kind==='done'&&b.total&&b.page!==b.total){ logPage(b,b.total); save(); saveR(); }
+    if(a.kind==='fin'){ delete b.fin; touch(b); save(); }
     toBin(b.id); return; }
   if(isRef(b)){ a.step='ref'; render(); return; }
   if(!b.location){ a.step='loc'; render(); return; }
@@ -2194,7 +2204,7 @@ function leaveKeep(){
 }
 function leaveDo(w){
   const a=leaveAsk, b=a&&book(a.id); leaveAsk=null; if(!b){ render(); return; }
-  readOpen=null; closeOut(b,a.kind); saveR();
+  readOpen=null; if(a.kind==='fin'){ delete b.fin; touch(b); } else { closeOut(b,a.kind); saveR(); }
   if(w==='ref'){ save(); toast('자료로 두었습니다'+(b.location?' · '+b.location:'')); render(); return; }
   toBest(b,'');
 }

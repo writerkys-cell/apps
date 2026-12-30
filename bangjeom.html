@@ -1284,8 +1284,10 @@ function fillKindUrls(){
    오전 타이핑처럼 「○매까지」 같은 목표 없이 정해진 시간만큼 그 작품에 몰두하는 몫이다. 「오늘」을 붙이면 포모 시작 · 마당의 오늘 칸에 나오고, 뗄 때까지 날마다 남는다.
    끝나지 않는다: 「끝」이 와도(방점 · 마당 · 쪽지) 「오늘」만 뗀다. 지우면 다시 생긴다. 끝낸 작품 · 미결 · 개정 일에는 만들지 않는다.
    포모 시작 · 포모 끝 · 마당은 이 몫을 보통의 글쓰기 몫으로 읽는다(숫자가 없어 저절로 끝나지 않는다) */
-const EVER_TEXT = '쓰기';
-const everWant = p => !!p && !p.done && !p.pj && !p.rep && !p.echo && !p.gam && !p.hold && (p.kind === 'write' || p.kind === 'bon' || p.kind === 'gae');
+/* 「읽기」 몫(12월 30일 밤, 작가가 정함) — 책(읽기 일, 서가 책을 건 것)에도 끝이 없는 몫 「읽기」가 저절로 하나 있다. 만들 때 「오늘」을 붙인다(서가에서 「읽기」를 누른 것이 고른 것이다 — 떼는 것은 작가가).
+   목표 쪽은 적지 않는다 — 포모 시작 · 마당이 그때그때 셈한다. 책을 다 읽으면(쪽지 bookdone) 책이 끝나고 이 몫은 걷힌다 */
+const EVER_TEXT = '쓰기', EVER_READ = '읽기';
+const everWant = p => !!p && !p.done && !p.pj && !p.rep && !p.echo && !p.gam && !p.hold && (p.kind === 'write' || p.kind === 'bon' || p.kind === 'gae' || (p.kind === 'read' && !!p.ref && !!p.ref.id));
 function everFix(){
   let had = false;
   if(!S || !Array.isArray(S.tasks)) return false;
@@ -1294,7 +1296,7 @@ function everFix(){
   S.tasks.filter(everWant).forEach(p => {
     const ev = S.tasks.filter(x => x && x.pj === p.id && x.ever && !x.done);
     if(ev.length > 1){ const keep = ev.find(x => x.today) || ev[0]; S.tasks = S.tasks.filter(x => !(x && x.pj === p.id && x.ever && !x.done && x !== keep)); had = true; }
-    if(!ev.length){ S.tasks.splice(S.tasks.indexOf(p) + 1, 0, {id:uid(), text:EVER_TEXT, url:'', note:'', kind:'', done:false, doneAt:null, createdAt:now(), pj:p.id, ever:1}); had = true; }
+    if(!ev.length){ S.tasks.splice(S.tasks.indexOf(p) + 1, 0, {id:uid(), text:p.kind === 'read' ? EVER_READ : EVER_TEXT, url:'', note:'', kind:'', done:false, doneAt:null, createdAt:now(), pj:p.id, ever:1, ...(p.kind === 'read' ? {today:true} : {})}); had = true; }
   });
   return had;
 }
@@ -2212,7 +2214,7 @@ function setGam(on){
 // quiet: 목록·페이지에서 끝낼 때. 그 일이 지금 할 일이 아니면 다시 고르지 않는다
 function finish(taskId, reentryText, quiet){
   const t = byId(taskId); if(!t) return;
-  if(t.ever){ const had = !!t.today; delete t.today; commit(); if(!quiet) toast(had ? '「쓰기」 몫은 끝나지 않습니다 — 「오늘」에서만 뗐습니다' : '「쓰기」 몫은 끝나지 않습니다'); return; }   // 12/30: 끝이 없는 몫
+  if(t.ever){ const had = !!t.today; delete t.today; commit(); if(!quiet) toast(`「${t.text}」 몫은 끝나지 않습니다` + (had ? ' — 「오늘」에서만 뗐습니다' : '')); return; }   // 12/30: 끝이 없는 몫
   if(t.gam){ carryOn(taskId, '', ''); return; }     // 글감 처리하기는 끝나지 않는다. final·fomo·페이지에서 「끝」이 와도 계속으로 받는다
   const onStage = !!(S.pick && S.pick.id === taskId && pickTask());
   const still = quiet && !onStage;

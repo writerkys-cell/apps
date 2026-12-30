@@ -319,7 +319,7 @@ function gotExtra(x){
   W.sort(byDue);
   const BK = {}; ((x && x[2]) || []).forEach(r => { if (r && r.data) BK[String(r.id)] = r.data; });
   const first = {}; ((x && x[3]) || []).forEach(r => { const p = r && r.data; if (!p || p.gone || !p.bookId) return; const f = +p.from || 0; if (first[p.bookId] == null || f < first[p.bookId]) first[p.bookId] = f; });   // 오늘 그 책을 읽기 시작한 쪽
-  B = readTasks(T).filter(t => !off0.has(String(t.id))).map(t => { const p = pjT(T, t), bid = String(p.ref.id), b = BK[bid] || {}; return { id: String(t.id), pid: String(p.id), mk: oneLine(t.text), goal: goalT(T, t), bid, wk: wkOf(T, p, b), name: oneLine(b.title || p.ref.name || p.text), due: String(t.due || '').slice(0, 10), page: +b.page || 0, total: +b.total || 0, start: first[bid] != null ? first[bid] : +b.page || 0, known: !!BK[bid] }; });
+  B = readTasks(T).filter(t => !off0.has(String(t.id))).map(t => { const p = pjT(T, t), bid = String(p.ref.id), b = BK[bid] || {}; return { id: String(t.id), pid: String(p.id), mk: oneLine(t.text), goal: goalT(T, t), ever: !!t.ever, bid, wk: wkOf(T, p, b), name: oneLine(b.title || p.ref.name || p.text), due: String(t.due || (t.ever ? p.due : '') || '').slice(0, 10), page: +b.page || 0, total: +b.total || 0, start: first[bid] != null ? first[bid] : +b.page || 0, known: !!BK[bid] }; });
   B.forEach(b => { b.sel = !!RSEL && b.id === String(RSEL.id); });
   if (B.filter(b => b.sel).length > 1){ const one = B.find(b => b.id === String(RSEL.id)) || B.find(b => b.sel); B.forEach(b => { b.sel = b === one; }); }
   B.sort(byDue);
@@ -330,6 +330,16 @@ function gotExtra(x){
 }
 const tdShown = c => { const off = new Set([...tdone(), ...finOf(c), ...(c && c.k === 'todo' ? [String(c.tid)] : [])]); return (TD || []).filter(t => !off.has(t.id)); };
 const tdSmall = t => { const a = []; if (t.due) a.push(`~${+t.due.slice(5, 7)}/${+t.due.slice(8, 10)}`); if (t.pj) a.push(esc(t.pj)); return a.length ? `<small>${a.join(' · ')}</small>` : ''; };
+/* 「읽기」 몫의 목표 쪽(12/30 밤, 작가가 정함 — 셈은 클로드가 말한 쪽): 「언제까지」가 있으면 남은 쪽 ÷ 남은 날로 나눈 오늘의 쪽, 그것을 이미 읽었거나 날짜가 없으면 지금 쪽 + 포모도로 하나에 읽은 쪽(그 책 · 없으면 모든 책의 평균).
+   전체 쪽을 넘지 않는다. 모르면 0(이름은 「읽기」 그대로). 마당의 rdEverTgt와 같은 셈(바꾸면 함께) */
+function everTgt(b){
+  if (!b || !b.ever || !b.known) return 0;
+  const s = bookStat(ST, b.bid), rate = s.rate || s.avg; let d = 0;
+  if (b.due && b.total && b.total > b.page){ const t0 = new Date(); t0.setHours(12, 0, 0, 0); const days = Math.max(1, Math.round((new Date(b.due + 'T12:00:00') - t0) / 864e5) + 1); d = Math.min(b.total, b.start + Math.ceil((b.total - b.start) / days)); }
+  let t = d > b.page ? d : rate ? b.page + Math.max(1, Math.round(rate)) : 0; if (b.total && t > b.total) t = b.total;
+  return t > b.page ? t : 0;
+}
+const bookMk = b => { const t = everTgt(b); return t ? `${t}쪽까지 읽기` : b.mk; };
 /* 책 줄의 작은 글 — 마당의 「독서」 탭(rdInfo)과 같은 셈(바꾸면 함께) */
 function bookInfo(b){
   const s = bookStat(ST, b.bid), left = b.total ? Math.max(0, b.total - b.page) : 0, rate = s.rate || s.avg, a = [];
@@ -372,7 +382,7 @@ function draw(){
     return;
   }
   if (ONE){   // 12/26 낮: 탭 없이 한 목록 — 「오늘」인 일을 마감이 가까운 차례로, 줄마다 갈래를 작은 글자로
-    const L = [...(W || []).map((w, i) => ({ k: 'pen', i, due: w.due, name: w.mk, sm: esc(w.name) + goalLine(w.goal, w.chars == null ? null : maeOf(w.chars)) })), ...(B || []).map((b, i) => ({ k: 'read', i, due: b.due, name: b.mk, sm: esc(b.name) + ' · ' + bookInfo(b) + goalLine(b.goal, b.known ? b.page : null) })), ...tdShown(null).map(t => ({ k: 'todo', id: t.id, due: t.due, name: t.name, sm: [t.due ? `~${+t.due.slice(5, 7)}/${+t.due.slice(8, 10)}` : '', t.pj ? esc(t.pj) : ''].filter(Boolean).join(' · ') }))]
+    const L = [...(W || []).map((w, i) => ({ k: 'pen', i, due: w.due, name: w.mk, sm: esc(w.name) + goalLine(w.goal, w.chars == null ? null : maeOf(w.chars)) })), ...(B || []).map((b, i) => ({ k: 'read', i, due: b.due, name: bookMk(b), sm: esc(b.name) + ' · ' + bookInfo(b) + goalLine(b.goal, b.known ? b.page : null) })), ...tdShown(null).map(t => ({ k: 'todo', id: t.id, due: t.due, name: t.name, sm: [t.due ? `~${+t.due.slice(5, 7)}/${+t.due.slice(8, 10)}` : '', t.pj ? esc(t.pj) : ''].filter(Boolean).join(' · ') }))]
       .map((x, j) => (x.j = j, x)).sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : (a.due || '9') > (b.due || '9') ? 1 : a.j - b.j);
     let h = `<div class="d3">${['pen', 'read', 'todo'].map(k => `<div><b>${KLAB[k]}</b>${Array.from({ length: NEED[k] }, (_, i) => `<i class="${i < fullToday(k) ? 'on' : ''}"></i>`).join('')}</div>`).join('')}</div>`;
     if (!L.length) h += '<div class="card"><h2>「오늘」인 일이 없습니다</h2><p>방점에서 작품 · 책 · 프로젝트의 페이지를 열어 「할 일」에 오늘의 몫을 적고 「오늘」을 누르면 여기에 나옵니다. 프로젝트 없는 일은 목록의 줄에서 「오늘」을 누릅니다. 마감이 사흘 안인 일은 저절로 오릅니다.</p><a class="link" href="bangjeom.html">방점 열기</a></div>';
@@ -416,7 +426,7 @@ function startRead(b){
   if (!S.ok || !b || cur()) return;
   const at = Date.now(), sel = b.sel ? null : { v: 1, id: b.id, bid: b.bid, at };
   if (sel){ RSEL = sel; B.forEach(x => { x.sel = x === b; }); }
-  begin({ k: 'read', rid: '', tid: b.id, pj: b.pid || '', mk: b.mk || '', ...(b.goal ? { gl: b.goal } : {}), bid: b.bid, wk: b.wk || '', code: '', n: b.name, rv: false, kd: '', at, dev: DEV, pomo: POMO, fp: b.page }, sel ? { sel } : null);
+  begin({ k: 'read', rid: '', tid: b.id, pj: b.pid || '', mk: b.mk || '', ...(b.goal ? { gl: b.goal } : {}), ...(everTgt(b) ? { tg: everTgt(b) } : {}), bid: b.bid, wk: b.wk || '', code: '', n: b.name, rv: false, kd: '', at, dev: DEV, pomo: POMO, fp: b.page }, sel ? { sel } : null);
 }
 function startTodo(t){
   if (!S.ok || !t || cur()) return;

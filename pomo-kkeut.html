@@ -141,8 +141,26 @@ function pageRows(b, day, p){   // b: 책, day: 그날 그 책의 쪽 줄들, p:
   row.at = p.at; row.updated = now;
   return { row, book: Object.assign({}, b, { page: to, pageAt: p.date, updated: now }), now };
 }
+/* 다 읽었다(12/30 밤, 작가가 정함) — 서가의 closeOut(b,'done')과 같은 규칙: 마지막 쪽까지 적은 그날 줄에 end:'done', 책의 쪽은 0으로, 읽는 중 표시(rdOn · reread)를 떼고 b.fin(날짜)을 남긴다(서가가 「읽은 책으로」를 기다린다).
+   이미 그렇게 적힌 책이면 null(두 번 보내도 한 번만). 마당의 rdFinRows와 같다(바꾸면 함께) */
+function finRows(b, day, p){
+  if (!b || b.purged || (b.fin === p.date && !(+b.page > 0))) return null;
+  if (!(+p.to > 0) && +b.total > 0) p = Object.assign({}, p, { to: +b.total });   // 쪽을 적지 않고 「다 읽었다」만 — 마지막 쪽으로
+  const r = pageRows(b, day, p), now = new Date().toISOString(), was = r ? r.book.page : +b.page || 0;
+  const old = r ? null : day.find(y => y.kind === 'page' && y.bookId === b.id && y.date === p.date && !y.end && !y.gone);
+  const row = r ? r.row : old ? Object.assign({}, old) : { id: 'pg-' + b.id + '-' + p.date + '-' + uid(), kind: 'page', bookId: b.id, title: b.title, date: p.date, from: was, page: was };
+  row.end = 'done'; row.at = p.at; row.updated = now;
+  const book = Object.assign({}, b, { page: 0, pageAt: '', updated: now, fin: p.date }); delete book.rdOn; delete book.reread;
+  return { row, book, now };
+}
+async function bdPut(bid, quick){   // 방점에 완독 쪽지(서가의 bjBookDone과 같은 모양) — 그 책을 건 읽기 일을 끝낸다
+  const r = await fetch(K.url + '/rest/v1/bangjeom_act', { method: 'POST', headers: { ...hdr(), 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+    body: JSON.stringify({ list: K.list, kind: 'bookdone', target: 'bd-' + bid + '-' + keyOf(new Date()), text: JSON.stringify({ b: bid }), device: 'pomo' }), keepalive: !!quick });
+  if (!r.ok) throw new Error('쓰기 ' + r.status);
+}
 const pageSend = (r, quick) => Promise.all([ tPut('seoga_reads', [{ id: r.row.id, data: r.row, updated_at: r.now }], quick), tPut('seoga_books', [{ id: r.book.id, data: r.book, updated_at: r.now }], quick) ]);
-async function pagePut(p){ const b = await bookGet(p.bid); if (!b) return; const r = pageRows(b, await pgDay(p.bid, p.date), p); if (r) await pageSend(r); }
+async function pagePut(p){ const b = await bookGet(p.bid); if (!b) return; if (!p.fin && +b.total > 0 && +p.to === +b.total){ p = Object.assign({}, p, { fin: 1 }); await bdPut(p.bid); }   // 끝낼 때 전체 쪽을 몰랐던 판 — 받아 보니 마지막 쪽이다
+  const day = await pgDay(p.bid, p.date), r = p.fin ? finRows(b, day, p) : pageRows(b, day, p); if (r) await pageSend(r); }
 /* 책마다 든 포모도로: s = {bid, id:판 id, p:포모도로, g:쪽}. 판 id로 적어 두 번 보내도 한 번만 */
 async function stPut(s, pre, quick){
   let d = pre; if (!d){ const j = await sbGet('madang?select=data&id=eq.' + ST_ROW); d = (j[0] && j[0].data) || null; }
@@ -172,6 +190,7 @@ async function flush(){
     for (const a of (Array.isArray(p.acts) ? p.acts : [])){ if (a && a.day === keyOf(new Date()) && !(await actSent(a.target))) await actPut(a); }   // 12/30: 오전 타이핑 1 · 2의 끝냄 쪽지
     for (const id of (Array.isArray(p.tds) ? p.tds : [])){ if (!(await actSent(id))) await actPut({ target: id }); }   // 끝낸 할일의 끝냄 쪽지
     if (p.page) await pagePut(p.page);
+    if (p.bd) await bdPut(p.bd);
     if (p.st) await stPut(p.st);
     if (p.sel){ const j = await sbGet('madang?select=data&id=eq.' + SEL_ROW), d = (j[0] && j[0].data) || null; if (!d || (+d.at || 0) < (+p.sel.at || 0)) await sbPut(SEL_ROW, p.sel); }
     lsDel(PEND); return true;
@@ -257,6 +276,7 @@ const penDue = nth => !RT ? [] : [['t1', '오전 타이핑 1', T1_N], ['t2', '�
 const PEN_RE = /(?!)/;   // 12/28 밤(작가가 정함): 기본 루틴의 글쓰기가 「오전 타이핑 1 · 2」(음반으로 재고 마당이 체크)가 됐다 — 글쓰기 포모도로는 넷을 채워도 루틴을 체크하지 않는다(아무 일과도 맞지 않는 식). 시간은 전처럼 적는다. 그 전의 식: /^\s*(?:글\s*쓰기|(?:원고\s*)?타이핑|소설\s*쓰기\s*1|오전\s*2\s*시간|몰입\s*1)\s*$/
 const READ_RE = /^\s*(?:자기\s*전\s*(?:읽기|독서)|30\s*분\s*읽기|독서)\s*$/;
 const TODO_RE = /^\s*(?:작가의\s*일|저녁\s*2\s*시간)\s*$/;   // 할일 포모도로 둘째에 「작가의 일」 체크(12/26, 작가가 정함) — 마당 AM의 re와 같다
+let BFIN = false;   // 독서 판의 「이 책을 다 읽었다」 체크
 let RT = null, PRE = null, PGV = '', TFIN = false, TS = null, SCV = null, CHV = '', CHFOR = 0;   // TS: 방점의 일들 · SCV: 맥이 센 글자 수 · CHV: 글자 수 칸에 적은 것 · CHFOR: 그 칸을 미리 채운 판(cur.at)   // TFIN: 할일 판의 「이 할일을 끝냈다」 체크
 const extra = async () => {
   const [j, sc] = await Promise.all([ sbGet('bangjeom?id=eq.' + enc(K.list) + '&select=tasks:data->tasks'), scvGet() ]), T = j[0] && j[0].tasks, o = {};
@@ -300,18 +320,20 @@ function draw(){
       ? `누르면 오늘 ${kl}${nth}번째입니다.${kind === 'pen' ? (penDue(nth).length ? ` 기본 루틴의 ${penDue(nth).map(a => a[1]).join(' · ')}${penDue(nth).slice(-1)[0][0] === 't1' ? '이' : '가'} 체크됩니다.` : '') : nth >= chk && rt && !rt.on ? ` 기본 루틴의 ${RTLAB[kind]}${kind === 'read' ? '가' : '이'} 체크됩니다.` : ''}`
       : `아직 ${POMO}분 전입니다. 지금 누르면 ${DID[kind]} 만큼만 적고 오늘의 수에는 세지 않습니다.`}</p>${td && c.tid ? `<div class="row"><a class="link" href="${bangUrl(c.tid)}">방점의 페이지</a><a class="link" href="pomo-sijak.html">다른 할일로</a></div>` : ''}</div>`
       + (td && c.tid && !tdDone ? `<label class="ck"><input id="tfin" type="checkbox"${TFIN ? ' checked' : ''}><span>이 할일을 끝냈다<br><small style="color:var(--soft);font-size:13px">체크하고 「끝」을 누르면 방점에서 끝낸 일이 됩니다</small></span></label>` : '')
-      + (rd ? `<label class="pg"><span>어디까지 읽었습니까<br><small style="color:var(--soft);font-size:13px">${fp}쪽부터${tot ? ` · 전체 ${tot}쪽` : ''}${G ? `<br>${G.n}쪽 이상을 적으면 이 몫이 끝납니다` : ''}</small></span><input id="pg" type="number" inputmode="numeric" min="1" value="${esc(PGV)}" aria-label="읽은 데까지의 쪽">쪽</label>` : '')
+      + (rd ? `<label class="pg"><span>어디까지 읽었습니까<br><small style="color:var(--soft);font-size:13px">${fp}쪽부터${tot ? ` · 전체 ${tot}쪽` : ''}${G ? `<br>${G.n}쪽 이상을 적으면 이 몫이 끝납니다` : ''}${+c.tg >= 1 ? `<br>이번 목표 ${Math.floor(+c.tg)}쪽` : ''}</small></span><input id="pg" type="number" inputmode="numeric" min="1" value="${esc(PGV)}" aria-label="읽은 데까지의 쪽">쪽</label>` : '')
+      + (rd && c.bid ? `<label class="ck"><input id="bfin" type="checkbox"${BFIN ? ' checked' : ''}><span>이 책을 다 읽었다<br><small style="color:var(--soft);font-size:13px">${tot ? `${tot}쪽을 적어도 같습니다. ` : ''}읽는 중에서 빠지고, 서가에서 자리를 정합니다</small></span></label>` : '')
       + (G && G.u === 'm' ? `<label class="pg ch"><span>원고 폴더의 전체 글자 수<br><small style="color:var(--soft);font-size:13px">공백 포함 · ${G.n}매(${(G.n * MAE).toLocaleString()}자) 이상이면 이 몫이 끝납니다${sc != null ? '<br>맥이 센 수를 채웠습니다. 다르면 고쳐 적으세요' : ''}</small></span><input id="ch" type="number" inputmode="numeric" min="0" value="${esc(CHV)}" aria-label="원고 폴더의 전체 글자 수">자</label>` : '')
       + `<button class="go" id="end">끝</button>`;
     $('#end').onclick = end;
     const chI = $('#ch'); if (chI){ chI.oninput = () => { CHV = chI.value; }; if (hadC) chI.focus(); }
     const pg = $('#pg'); if (pg){ pg.oninput = () => { PGV = pg.value; }; if (had){ pg.focus(); } }
     const tf = $('#tfin'); if (tf) tf.onchange = () => { TFIN = tf.checked; };
+    const bf = $('#bfin'); if (bf) bf.onchange = () => { BFIN = bf.checked; };
     return;
   }
   if (c){ M.innerHTML = dots(fullToday()) + `<div class="card"><p>하는 중</p><h2>${esc(c.n || (c.k === 'jak' ? '작가의 일' : '글쓰기'))}</h2><div class="big" id="clock">${clock(c)}</div><p>마당에서 시작한 ${c.k === 'jak' ? '「작가의 일」' : '「글쓰기」'}입니다. 마당에서 「중단」이나 「끝」을 눌러 주세요.</p></div>`; return; }
   const L = lsJson(LAST), fresh = L && L.day === dayOf(Date.now()) && Date.now() - L.end < 3600000, rd = fresh && L.kind === 'read', lk = fresh && NEED[L.kind] ? L.kind : 'pen', kl = lk === 'pen' ? '' : KLAB[lk] + ' ';
-  const pgs = rd ? (L.tp ? ` ${L.fp}쪽에서 ${L.tp}쪽까지.` : L.m ? ' 쪽은 적지 않았습니다. 서가의 쪽 적기에 적을 수 있습니다.' : '') : '';
+  const pgs = rd ? (L.tp ? ` ${L.fp}쪽에서 ${L.tp}쪽까지.` : L.m ? ' 쪽은 적지 않았습니다.' : '') + (L.bfin ? ' 이 책을 다 읽었습니다. 서가의 읽기 탭에서 「읽은 책으로」를 눌러 자리를 정해 주세요.' : '') : '';
   const gs = !fresh || !L.gl ? '' : L.gfin ? ` ${L.gl.u === 'm' ? `원고 ${L.gv}매. ` : ''}「${esc(L.mk || (L.gl.n + unitOf(L.gl) + '까지'))}」 몫을 끝냈습니다.` : L.gv >= 0 ? ` ${L.gl.u === 'm' ? `원고 ${L.gv}매. ` : ''}${L.gl.n}${unitOf(L.gl)}까지 ${L.gl.n - L.gv}${unitOf(L.gl)} 남았습니다.` : L.gl.u === 'm' ? ' 글자 수를 적지 않아 몫은 그대로 둡니다.' : ' 몫은 그대로 둡니다.';
   M.innerHTML = dots(fullToday(lk), lk) + (fresh
     ? `<div class="card"><p>끝${L.m ? ` · ${L.m}분` : ''}</p><h2>${esc(L.n || (rd ? '책 없이' : lk === 'todo' ? '할일' : '작품 없이'))}</h2><p>${L.full ? `오늘 ${kl}${L.nth}번째. ${L.chkN ? `기본 루틴의 ${esc(L.chkN)}${/1$/.test(L.chkN) ? '을' : '를'} 체크했습니다. ` : L.chk ? `기본 루틴의 ${RTLAB[lk]}${lk === 'todo' ? '을' : '를'} 체크했습니다. ` : ''}5분 쉬세요.` : L.m ? `${POMO}분 전에 끝냈습니다. ${DID[lk]} ${L.m}분만 적었습니다.` : '1분이 안 되어 적지 않았습니다.'}${pgs}${gs}${L.ga ? ` 같은 책의 ${gs ? '다른 ' : ''}쪽 몫 ${L.ga}개${gs ? '도' : '를'} 끝냈습니다.` : ''}${L.tfin ? ' 할일을 끝낸 일로 보냈습니다.' : ''}</p><a class="link" href="pomo-sijak.html">포모 시작으로</a></div>`
@@ -331,6 +353,8 @@ function end(){
     const tot = P ? +P.book.total || 0 : 0;
     if (!(tp >= 1 && tp <= 9999) || (tot && tp > tot)){ said = tot && tp > tot ? `전체 ${tot}쪽보다 큽니다. 쪽을 다시 적어 주세요.` : '쪽을 숫자로 적어 주세요.'; $('#msg').textContent = said; return; }
   }
+  const totB = rd && P ? +P.book.total || 0 : 0; if (rd && BFIN && !tp && totB) tp = totB;   // 「다 읽었다」만 체크하면 마지막 쪽으로
+  const bfin = rd && !!c.bid && (BFIN || (totB > 0 && tp === totB));   // 12/30 밤: 다 읽었다 — 체크했거나 마지막 쪽을 적었다
   const gv = !G ? -1 : G.u === 'p' ? (tp || -1) : ch >= 0 ? maeOf(ch) : -1, gfin = !!G && !!c.tid && gv >= G.n;   // 적은 쪽 · 매수가 목표에 닿았다 — 이 몫의 끝냄 쪽지
   /* 12/28 밤(작가가 정함): 같은 책에 매달린 다른 쪽 몫도, 적은 쪽이 넘었으면 함께 끝낸다 — 판이 어느 몫으로 시작했든 */
   const also = rd && tp && c.bid && TS ? arrT(TS).filter(t => { if (!t || t.done || !t.pj || String(t.id) === String(c.tid)) return false; const p = pjT(TS, t), g = p && isReadT(p) && String(p.ref.id) === String(c.bid) ? goalT(TS, t) : null; return !!g && g.u === 'p' && g.n <= tp; }).map(t => String(t.id)) : [];
@@ -347,19 +371,19 @@ function end(){
     if ((rd || td) && c.wk) line.wk = c.wk; }   // 작품 표시(12/26 밤) — 이 판이 어느 작품의 일인지. 대시보드가 그 작품에 든 포모도로로 센다
   const due = full && kind === 'pen' ? penDue(nth) : [], acts = due.map(a => ({ target: RT[a[0]].id, day: keyOf(new Date()) }));   // 12/30: 글쓰기 포모도로 둘 · 다섯에 오전 타이핑 1 · 2
   const act = kind !== 'pen' && full && nth >= NEED[kind] && rt && !rt.on ? { target: rt.id, day: keyOf(new Date()) } : null;
-  const page = rd && tp && c.bid ? { bid: c.bid, to: tp, date: keyOf(new Date()), at: new Date(fin).toISOString() } : null;
+  const page = rd && (tp || bfin) && c.bid ? { bid: c.bid, to: tp, date: keyOf(new Date()), at: new Date(fin).toISOString(), ...(bfin ? { fin: 1 } : {}) } : null;
   const st = rd && line && c.bid ? { bid: c.bid, id: line.id, p: Math.round(m / POMO * 100) / 100, g: tp > fp ? tp - fp : 0 } : null;
-  pendAdd(Object.assign({ run }, line ? { line } : {}, act ? { act } : {}, acts.length ? { acts } : {}, page ? { page } : {}, st ? { st } : {}, tds ? { tds } : {}));
+  pendAdd(Object.assign({ run }, line ? { line } : {}, act ? { act } : {}, acts.length ? { acts } : {}, page ? { page } : {}, st ? { st } : {}, tds ? { tds } : {}, bfin ? { bd: c.bid } : {}));
   if (tds) tds.forEach(tdoneAdd);
   const mon = logMon(c.at), it = Object.assign({}, S.log[mon] || {}); if (line) it[line.id] = line;
-  const pr = page && P ? pageRows(P.book, P.day, page) : null;
+  const pr = page && P ? (page.fin ? finRows(P.book, P.day, page) : pageRows(P.book, P.day, page)) : null;
   Promise.all([ sbPut(RUN_ROW, run, true), line ? sbPut(LOG_ROW(mon), { v: 1, it }, true) : null, act ? actPut(act, true) : null, ...acts.map(a => actPut(a, true)), ...(tds || []).map(id => actPut({ target: id }, true)),
-      page ? (P ? (pr ? pageSend(pr, true) : null) : pagePut(page)) : null, st ? stPut(st, P ? P.st : null, true) : null ])
+      page ? (P ? (pr ? pageSend(pr, true) : null) : pagePut(page)) : null, st ? stPut(st, P ? P.st : null, true) : null, bfin ? bdPut(c.bid, true) : null ])
     .then(() => { const p = lsJson(PEND); if (p && p.run && p.run.at === run.at) lsDel(PEND); }, () => { said = '아직 올리지 못했습니다. 인터넷이 닿으면 다시 올립니다.'; draw(); });
   if (act) rt.on = true;
   due.forEach(a => { RT[a[0]].on = true; });
-  lsSet(LAST, { kind, n: (line && line.n) || c.n || '', m: line ? m : 0, full, nth, chk: !!act, chkN: due.map(a => a[1]).join(' · '), end: fin, day: dayOf(fin), fp, tp, tfin: tdf, gl: G, gv, gfin, ga: also.length, mk: c.mk || '' });
-  PGV = ''; PRE = null; TFIN = false; CHV = ''; CHFOR = 0;
+  lsSet(LAST, { kind, n: (line && line.n) || c.n || '', m: line ? m : 0, full, nth, chk: !!act, chkN: due.map(a => a[1]).join(' · '), end: fin, day: dayOf(fin), fp, tp, bfin, tfin: tdf, gl: G, gv, gfin, ga: also.length, mk: c.mk || '' });
+  PGV = ''; PRE = null; TFIN = false; BFIN = false; CHV = ''; CHFOR = 0;
   S.run = run; S.log[mon] = it; S.at = Date.now(); draw();
   runSc(SC.rest);
 }
