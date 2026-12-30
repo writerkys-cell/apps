@@ -39,6 +39,8 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .work small .pb{display:block;height:4px;border-radius:2px;background:rgba(0,0,0,.13);margin-top:8px;overflow:hidden}.work small .pb i{display:block;height:100%;background:var(--ink)}
 .work small .gl{display:block;font-weight:400;font-size:13.5px;color:var(--ink);margin-top:2px}
 .work.sel{box-shadow:inset 6px 0 0 var(--red);padding-left:22px}
+.wrow{display:flex;gap:8px;align-items:stretch;margin:0 0 10px}.wrow .work{flex:1;min-width:0;margin:0}
+.star{flex:none;width:48px;min-height:58px;border:1.5px solid var(--ink);border-radius:12px;background:var(--paper);font-size:22px;line-height:1;color:var(--soft);padding:0}.star[aria-pressed="true"]{color:var(--red);box-shadow:inset 0 0 0 1.5px var(--red);border-color:var(--red)}
 .work:active,.go:active{transform:translateY(1px)}
 .go{display:block;width:100%;border:0;border-radius:14px;background:var(--ink);color:var(--paper);font-family:"Gowun Batang",serif;font-weight:700;font-size:30px;letter-spacing:.3em;padding:26px 0 26px .3em;margin:12px 0 10px}
 .go[disabled]{opacity:.45}
@@ -95,7 +97,7 @@ const oneLine = s => String(s || '').replace(/\s+/g, ' ').trim();
 const POMO = 25, OVER = 10, CHECK = 5, T1_N = 2, T2_AFTER = 3, RCHECK = 2, TCHECK = 2, STALE = 18 * 3600000;   // 25분 · 10분 넘게 넘기면 25분으로 · 글쓰기는 채운 것이 둘이면 「오전 타이핑 1」, 다섯이면 「오전 타이핑 2」(책상에서 타이핑 1을 한 날은 셋 — 12/30, 작가가 정함), 독서는 둘째에 「독서」 체크 · 18시간 지난 「하는 중」은 잊은 것(마당과 같다)
 const SC = { go:'포모도로', rest:'휴식' };
 const NEED = { pen: CHECK, read: RCHECK, todo: TCHECK }, KLAB = { pen: '글쓰기', read: '독서', todo: '할일' }, RTLAB = { pen: '글쓰기', read: '독서', todo: '작가의 일' }, DID = { pen: '쓴', read: '읽은', todo: '한' };   // 체크까지의 수 · 탭의 이름 · 체크되는 기본 루틴 · 「○ 만큼만 적고」의 말
-const RUN_ROW = 'soseol-run', LOG_ROW = m => 'runlog-' + m, PEND = 'pomo.pend', ST_ROW = 'dokseo-st', SEL_ROW = 'dokseo';
+const RUN_ROW = 'soseol-run', LOG_ROW = m => 'runlog-' + m, PEND = 'pomo.pend', ST_ROW = 'dokseo-st', SEL_ROW = 'dokseo', STAR_ROW = 'pomo-star';
 const DEV = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'ipad'
   : /iPhone|iPod/.test(navigator.userAgent) ? 'iphone' : /Android/.test(navigator.userAgent) ? 'phone' : 'mac';   // 마당의 HARU_DEV와 같다
 const keyOf = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
@@ -264,7 +266,7 @@ const jakCode = u => {
 };
 const readTasks = T => arrT(T).filter(t => mokOk(T, t) && laneT(T, t) === 'read');   // 12/26 저녁: 책의 몫
 const extra = async () => {
-  const x = await Promise.all([ sbGet('bangjeom?id=eq.' + enc(K.list) + '&select=tasks:data->tasks'), sbGet('madang?select=id,data&id=in.(soseol,' + SEL_ROW + ',' + ST_ROW + ')'), scvGet() ]);
+  const x = await Promise.all([ sbGet('bangjeom?id=eq.' + enc(K.list) + '&select=tasks:data->tasks'), sbGet('madang?select=id,data&id=in.(soseol,' + SEL_ROW + ',' + ST_ROW + ',' + STAR_ROW + ')'), scvGet() ]);
   const T0 = x[0] && x[0][0] && x[0][0].tasks, ids = [...new Set(readTasks(T0).map(t => String(pjT(T0, t).ref.id)))];
   const y = ids.length ? await Promise.all([ sbGet('seoga_books?select=id,data&id=in.(' + ids.map(enc).join(',') + ')'), sbGet('seoga_reads?select=data&data->>kind=eq.page&data->>date=eq.' + enc(keyOf(new Date()))) ]) : [[], []];
   return [x[0], x[1], y[0], y[1], x[2]];
@@ -317,6 +319,7 @@ function gotExtra(x){
   const T = x && x[0] && x[0][0] && x[0][0].tasks, rows = {};
   mokAuto(T, x && x[4]); ((x && x[1]) || []).forEach(r => { rows[r.id] = r.data; });
   const d = rows.soseol; SEL = d && d.id ? d : null; RSEL = rows[SEL_ROW] && rows[SEL_ROW].id ? rows[SEL_ROW] : null; ST = rows[ST_ROW] || null;
+  starTake(rows[STAR_ROW]);
   const off0 = new Set(tdone());
   W = arrT(T).filter(t => mokOk(T, t) && laneT(T, t) === 'pen' && !off0.has(String(t.id)))
     .map(t => { const p = pjT(T, t); return { id: String(t.id), pid: String(p.id), mk: oneLine(t.text), ever: !!t.ever, goal: goalT(T, t), chars: scvChars(x && x[4], jakCode(p.url)), gch: scvGoal(x && x[4], jakCode(p.url)), code: jakCode(p.url), due: String(t.due || '').slice(0, 10), name: oneLine(p.text) + (p.kind === 'rev' && !/개정/.test(p.text) ? ' (개정)' : ''), rev: /^(rev|gae)$/.test(p.kind || '') }; });
@@ -374,6 +377,20 @@ function bookInfo(b){
 /* 숫자 몫의 줄(12/27): 「지금 182쪽 → 200쪽까지」 · 「지금 17매 → 20매까지」(지금을 모르면 목표만) */
 const goalLine = (g, now) => !g ? '' : `<b class="gl">${now == null ? '' : `지금 ${now}${g.u === 'p' ? '쪽' : '매'} → `}${g.n}${g.u === 'p' ? '쪽' : '매'}까지</b>`;
 const boot = () => load(extra);
+/* 별(2026년 12월 30일 밤 4, 작가가 정함) — 줄 오른쪽의 별을 누르면 그 일이 탭의 맨 위로 올라간다. 방점의 「오늘」 · 점과는 따로, 포모 시작 안에서만 쓰는 표시다.
+   별끼리 · 별 없는 것끼리의 차례는 전과 같다(최근에 포모도로를 한 것, 그 아래 마감). 적는 곳: 이 기기의 'pomo.star' {at, v:{몫 id: 붙인 때}}와 표 madang의 'pomo-star' 줄(아이폰 · 맥이 같이 본다 — at이 뒤인 쪽).
+   목록에서 사라진 일(끝낸 할일 · 다 읽은 책)의 별은 다음에 별을 누를 때 걷는다 */
+let STAR = (() => { const d = lsJson('pomo.star'); return d && d.v && typeof d.v === 'object' ? d : { at: 0, v: {} }; })();
+const starOn = id => !!STAR.v[String(id)];
+function starTake(row){ if (row && row.v && typeof row.v === 'object' && (+row.at || 0) > (+STAR.at || 0)){ STAR = { at: +row.at, v: row.v }; lsSet('pomo.star', STAR); } }
+function starTog(id){
+  id = String(id); const v = Object.assign({}, STAR.v);
+  if (v[id]) delete v[id]; else v[id] = Date.now();
+  if (W && B && TD){ const live = new Set([...W.map(w => w.id), ...B.map(b => b.id), ...TD.map(t => t.id), id].map(String)); Object.keys(v).forEach(k => { if (!live.has(k)) delete v[k]; }); }
+  STAR = { at: Date.now(), v }; lsSet('pomo.star', STAR);
+  sbPut(STAR_ROW, STAR, true).catch(() => {});
+  draw();
+}
 const ONE = true;   // 12/26 낮(작가가 정함): 탭 없이 한 목록. 아래의 탭 그리기는 쓰지 않는다
 const tabs = () => `<div class="tabs" role="group" aria-label="글쓰기 · 독서 · 할일 가운데 고르기">${['pen', 'read', 'todo'].map(k => `<button type="button" data-tab="${k}" aria-pressed="${TAB === k}">${KLAB[k]}</button>`).join('')}</div>`;
 function draw(){
@@ -405,14 +422,15 @@ function draw(){
        한 적이 없는 것은 그 아래에 마감이 가까운 차례. 고른 탭은 pomo.tab에 남는다 */
     const last = {}; lines().forEach(x => { if (!x.pomo) return; const t = +x.end || +x.at || 0; [x.tid ? 't:' + x.tid : '', x.bid ? 'b:' + x.bid : ''].forEach(k => { if (k && t > (last[k] || 0)) last[k] = t; }); });
     const when = x => Math.max(last['t:' + x.tid] || 0, x.bid ? last['b:' + x.bid] || 0 : 0);
-    const a = L.filter(x => x.k === TAB).sort((p, q) => when(q) - when(p));   // L은 이미 마감 차례 — 같은 때(한 적 없음)는 그 차례 그대로
+    const a = L.filter(x => x.k === TAB).sort((p, q) => when(q) - when(p)).sort((p, q) => +starOn(q.tid) - +starOn(p.tid));   // 12/30 밤 4: 별을 붙인 것이 맨 위(그 안의 차례는 그대로)   // L은 이미 마감 차례 — 같은 때(한 적 없음)는 그 차례 그대로
     let h = tabs() + dots(fullToday(TAB), TAB);
     if (!a.length) h += `<div class="card"><h2>${KLAB[TAB]}의 오늘 몫이 없습니다</h2><p>${TAB === 'read' ? '서가에서 책을 펼쳐 「읽기」를 누르면 여기에 나옵니다.' : TAB === 'pen' ? '방점에서 작품의 페이지를 열어 「쓰기」 몫에 「오늘」을 누르면 여기에 나옵니다.' : '방점에서 「할일」 이름표의 일에 「오늘」을 누르면 여기에 나옵니다. 마감이 사흘 안인 일은 저절로 오릅니다.'}</p><a class="link" href="bangjeom.html">방점 열기</a></div>`;
-    else h += `<p class="lead">누르면 ${POMO}분이 시작됩니다.</p>` + a.map(x => `<button class="work" ${x.k === 'pen' ? `data-i="${x.i}"` : x.k === 'read' ? `data-b="${x.i}"` : `data-t="${esc(x.id)}"`}>${esc(x.name)}${x.sm ? `<small>${x.sm}</small>` : ''}</button>`).join('');
+    else h += `<p class="lead">누르면 ${POMO}분이 시작됩니다. 별을 누르면 맨 위로 올라갑니다.</p>` + a.map(x => `<div class="wrow"><button class="work" ${x.k === 'pen' ? `data-i="${x.i}"` : x.k === 'read' ? `data-b="${x.i}"` : `data-t="${esc(x.id)}"`}>${esc(x.name)}${x.sm ? `<small>${x.sm}</small>` : ''}</button><button type="button" class="star" data-star="${esc(x.tid)}" aria-pressed="${starOn(x.tid)}" aria-label="${starOn(x.tid) ? '별 떼기' : '별 붙이기 — 맨 위로'}">${starOn(x.tid) ? '★' : '☆'}</button></div>`).join('');
     if (TAB === 'pen' && SCVST === 'nokey' && a.length) h += '<button class="sm" id="kask">열쇠 넣기</button>';
     M.innerHTML = h;
     { const ka = $('#kask'); if (ka) ka.onclick = () => { KEYASK = true; said = ''; KSAID = ''; draw(); }; }
     M.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => { TAB = KLAB[b.dataset.tab] ? b.dataset.tab : 'pen'; lsSet('pomo.tab', TAB); draw(); }; });
+    M.querySelectorAll('[data-star]').forEach(b => { b.onclick = () => starTog(b.dataset.star); });
     M.querySelectorAll('.work[data-t]').forEach(b => { b.onclick = () => startTodo(TD.find(t => t.id === b.dataset.t)); });
     M.querySelectorAll('.work[data-i]').forEach(b => { b.onclick = () => start(W[+b.dataset.i]); });
     M.querySelectorAll('.work[data-b]').forEach(b => { b.onclick = () => startRead(B[+b.dataset.b]); });
