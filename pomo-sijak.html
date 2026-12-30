@@ -260,6 +260,10 @@ const scvChars = (P, code) => { const nm = v => String(v || '').normalize('NFC')
    작품 = 마당의 「소설」 칸과 같은 법(방점의 쓰기 · 개정 일 가운데 스크리브너 링크가 있고 끝내지 않은 것 — 마당 novList. 바꾸면 함께). 마당이 고른 작품(줄 'soseol')을 맨 위에 — 읽기만 한다.
    책 = 방점의 읽기 일(kind 'read') 가운데 끝내지 않았고 서가의 책(ref.id)이 붙은 것 — 마당의 「독서」 탭(rdList)과 같은 법. 고른 책(줄 'dokseo')을 맨 위에, 다른 책으로 시작하면 그 책을 고른 것으로 적는다.
    책 줄: 지금 쪽 / 전체 쪽 · 든 포모도로 · 남은 포모도로(남은 쪽 ÷ 이 책에서 포모도로 하나에 읽은 쪽, 아직 없으면 다른 책들의 평균) · 「언제까지」가 있으면 오늘 어디까지 */
+/* 글감 다듬기(2026년 12월 30일 밤, 작가가 정함) — 글쓰기 탭에 늘 있는 한 줄. 방점의 일이 아니라 여기서 지어 넣는다(끝나지 않는다 · 작품이 없다).
+   누르면 글쓰기 포모도로(k 'pen', code '', 판에 gg:1) — 오늘의 글쓰기 포모도로로 세고, 어느 작품의 시간에도 들지 않는다.
+   판의 gg를 맥의 글감통 서버(server.py pomo_check)가 보고 그 맥에 글감 다듬기 앱(localhost:8790/dadeumgi)을 연다. 마당의 오늘 칸에도 같은 줄(GG_ID · GG_NAME — 바꾸면 함께) */
+const GG_ID = 'gg', GG_NAME = '글감 다듬기';
 let W = null, SEL = null, B = null, RSEL = null, ST = null, TD = null, TAB = ['read', 'todo'].includes(lsJson('pomo.tab')) ? lsJson('pomo.tab') : 'pen';   // 탭 셋(12/26): 글쓰기 · 독서 · 할일
 const jakNorm = v => String(v || '').normalize('NFC').replace(/\s+/g, '').toLowerCase();
 const jakCode = u => {
@@ -332,6 +336,7 @@ function gotExtra(x){
   if (W.filter(w => w.sel).length > 1){ const one = W.find(w => w.id === String(SEL.id)) || W.find(w => w.sel); W.forEach(w => { w.sel = w === one; }); }
   const byDue = (a, b) => (b.sel - a.sel) || ((a.due || '9') < (b.due || '9') ? -1 : (a.due || '9') > (b.due || '9') ? 1 : 0);
   W.sort(byDue);
+  W.push({ id: GG_ID, pid: '', mk: '', ever: true, gg: 1, goal: null, chars: null, gch: 0, code: '', due: '', name: GG_NAME, rev: false, sel: false });   // 글감 다듬기 — 늘 있다(아래 GG_ID)
   const BK = {}; ((x && x[2]) || []).forEach(r => { if (r && r.data) BK[String(r.id)] = r.data; });
   const first = {}; ((x && x[3]) || []).forEach(r => { const p = r && r.data; if (!p || p.gone || !p.bookId) return; const f = +p.from || 0; if (first[p.bookId] == null || f < first[p.bookId]) first[p.bookId] = f; });   // 오늘 그 책을 읽기 시작한 쪽
   B = readTasks(T).filter(t => !off0.has(String(t.id))).map(t => { const p = pjT(T, t), bid = String(p.ref.id), b = BK[bid] || {}; return { id: String(t.id), pid: String(p.id), mk: oneLine(t.text), goal: goalT(T, t), ever: !!t.ever, bid, wk: wkOf(T, p, b), name: oneLine(b.title || p.ref.name || p.text), due: String(t.due || (t.ever ? p.due : '') || '').slice(0, 10), page: +b.page || 0, total: +b.total || 0, start: first[bid] != null ? first[bid] : +b.page || 0, known: !!BK[bid] }; });
@@ -416,12 +421,12 @@ function draw(){
   if (c){
     const rd = c.k === 'read';
     M.innerHTML = dots(fullToday(kindOf(c)), kindOf(c)) + (c.pomo
-      ? `<div class="card"><p>${rd ? '읽는 중' : '하는 중'}</p><h2>${esc(c.mk || c.n || (rd ? '책 없이' : '작품 없이'))}</h2>${c.mk && c.n ? `<p>${esc(c.n)}</p>` : ''}<div class="big" id="clock">${clock(c)}</div><p>${rd && c.fp ? `${c.fp}쪽부터. ` : ''}${POMO}분 알람이 울리면 「포모 끝」을 누르세요.</p><a class="link" href="pomo-kkeut.html">포모 끝으로</a></div>`
+      ? `<div class="card"><p>${rd ? '읽는 중' : '하는 중'}</p><h2>${esc(c.mk || c.n || (rd ? '책 없이' : '작품 없이'))}</h2>${c.mk && c.n ? `<p>${esc(c.n)}</p>` : ''}<div class="big" id="clock">${clock(c)}</div><p>${rd && c.fp ? `${c.fp}쪽부터. ` : ''}${c.gg ? '맥에 글감 다듬기가 열립니다. ' : ''}${POMO}분 알람이 울리면 「포모 끝」을 누르세요.</p><a class="link" href="pomo-kkeut.html">포모 끝으로</a></div>`
       : `<div class="card"><p>하는 중</p><h2>${esc(c.n || (c.k === 'jak' ? '작가의 일' : '글쓰기'))}</h2><div class="big" id="clock">${clock(c)}</div><p>마당에서 시작한 ${c.k === 'jak' ? '「작가의 일」' : '「글쓰기」'}입니다. 마당에서 먼저 「중단」이나 「끝」을 눌러 주세요.</p></div>`);
     return;
   }
   if (ONE){   // 12/26 낮: 탭 없이 한 목록 — 「오늘」인 일을 마감이 가까운 차례로, 줄마다 갈래를 작은 글자로
-    const L = [...(W || []).map((w, i) => ({ k: 'pen', i, tid: w.id, due: w.due, name: w.ever ? w.name : w.mk, sm: w.ever ? penInfo(w) : esc(w.name) + goalLine(w.goal, w.chars == null ? null : maeOf(w.chars)) })), ...(B || []).map((b, i) => ({ k: 'read', i, tid: b.id, bid: b.bid, due: b.due, name: bookMk(b), sm: (b.ever ? '' : esc(b.name) + ' · ') + bookInfo(b) + goalLine(b.goal, b.known ? b.page : null) + bookBar(b) })), ...tdShown(null).map(t => ({ k: 'todo', id: t.id, tid: t.id, due: t.due, name: t.name, sm: [t.due ? `~${+t.due.slice(5, 7)}/${+t.due.slice(8, 10)}` : '', t.pj ? esc(t.pj) : ''].filter(Boolean).join(' · ') }))]
+    const L = [...(W || []).map((w, i) => ({ k: 'pen', i, tid: w.id, due: w.due, name: w.ever ? w.name : w.mk, sm: w.gg ? '쪽글을 골라 프롬프트로 · 맥에 앱이 열립니다' : w.ever ? penInfo(w) : esc(w.name) + goalLine(w.goal, w.chars == null ? null : maeOf(w.chars)) })), ...(B || []).map((b, i) => ({ k: 'read', i, tid: b.id, bid: b.bid, due: b.due, name: bookMk(b), sm: (b.ever ? '' : esc(b.name) + ' · ') + bookInfo(b) + goalLine(b.goal, b.known ? b.page : null) + bookBar(b) })), ...tdShown(null).map(t => ({ k: 'todo', id: t.id, tid: t.id, due: t.due, name: t.name, sm: [t.due ? `~${+t.due.slice(5, 7)}/${+t.due.slice(8, 10)}` : '', t.pj ? esc(t.pj) : ''].filter(Boolean).join(' · ') }))]
       .map((x, j) => (x.j = j, x)).sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : (a.due || '9') > (b.due || '9') ? 1 : a.j - b.j);
     /* 12/30 밤 2(작가가 정함): 탭 셋 — 글쓰기 · 독서 · 할일(한 화면 세 묶음은 한 시간 갔다). 탭 안에서는 가장 최근에 포모도로를 한 것이 위에(판 줄의 tid · 책은 bid로도 본다 — 받아 둔 이번 달 · 어제의 달 줄에서).
        한 적이 없는 것은 그 아래에 마감이 가까운 차례. 고른 탭은 pomo.tab에 남는다 */
@@ -468,7 +473,7 @@ function begin(c, more){
 }
 function start(w){
   if (!S.ok || !w || cur()) return;
-  begin({ k: 'pen', rid: '', tid: w.id, pj: w.pid || '', mk: w.ever ? '' : w.mk || '', ...(w.goal ? { gl: w.goal } : {}), code: w.code, n: w.name, rv: !!w.rev, kd: '', at: Date.now(), dev: DEV, pomo: POMO });
+  begin({ k: 'pen', rid: '', tid: w.id, pj: w.pid || '', mk: w.ever ? '' : w.mk || '', ...(w.goal ? { gl: w.goal } : {}), code: w.code, n: w.name, rv: !!w.rev, kd: '', at: Date.now(), dev: DEV, pomo: POMO, ...(w.gg ? { gg: 1 } : {}) });
 }
 function startRead(b){
   if (!S.ok || !b || cur()) return;
