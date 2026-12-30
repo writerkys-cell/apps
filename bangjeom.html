@@ -1196,6 +1196,7 @@ const foldedFree = t => !!writeOfFree(t);
 /* 프리는 책상에서만(2026년 12월 4일, 작가가 정함) — 방점의 목록 · 오늘 · 고르기 · 맨 위의 점에 프리 일이 나오지 않는다. 태그 단추에도 프리가 없다.
    자료는 그대로 방점에 있다: 책상(새 프리 · 끝 · 지움은 받은편지함으로), 타자기(프리 대장), 노트(시간 끊기), 쓰기 일 페이지의 「프리 — 문제」가 이것을 쓴다 */
 const deskFree = t => !!t && t.kind === 'free';
+const isEver = t => !!t && !!t.ever && !t.done;   // 12/30 밤 3: 저절로 생기는 몫(「쓰기」 · 「읽기」) — 방점 화면에는 보이지 않는다. 늘 「오늘」이고 끝나지 않는다
 // 이름만 걸어 둔 글({id:'', name})에 타이핑의 글이 생겼으면 잇는다. 바뀐 것이 있으면 true
 function linkGeulNames(){
   let had = false; const list = geulList(); if(!list.length) return false;
@@ -1283,6 +1284,8 @@ function fillKindUrls(){
 /* 「쓰기」 몫(2026년 12월 30일, 작가가 정함) — 쓰기 이름표의 프로젝트(작품)에는 끝이 없는 몫 「쓰기」가 저절로 하나 있다(t.ever).
    오전 타이핑처럼 「○매까지」 같은 목표 없이 정해진 시간만큼 그 작품에 몰두하는 몫이다. 「오늘」을 붙이면 포모 시작 · 마당의 오늘 칸에 나오고, 뗄 때까지 날마다 남는다.
    끝나지 않는다: 「끝」이 와도(방점 · 마당 · 쪽지) 「오늘」만 뗀다. 지우면 다시 생긴다. 끝낸 작품 · 미결 · 개정 일에는 만들지 않는다.
+   12/30 밤 3(작가가 정함): 저절로 생기는 몫(「쓰기」 · 「읽기」)은 프로젝트가 끝날 때까지 끝나지 않고 「오늘」도 떨어지지 않는다 — 「끝」이 와도 아무것도 하지 않고, 열 때마다 「오늘」을 다시 붙인다(everFix).
+   방점 화면(목록 · 프로젝트 페이지의 「할 일」 · 고르기 · 점)에는 보이지 않는다(isEver). 포모 시작 · 마당은 전처럼 「오늘」인 몫으로 읽는다. 내리는 길은 작품 · 책을 끝내거나 미결로 돌리는 것
    포모 시작 · 포모 끝 · 마당은 이 몫을 보통의 글쓰기 몫으로 읽는다(숫자가 없어 저절로 끝나지 않는다) */
 /* 「읽기」 몫(12월 30일 밤, 작가가 정함) — 책(읽기 일, 서가 책을 건 것)에도 끝이 없는 몫 「읽기」가 저절로 하나 있다. 만들 때 「오늘」을 붙인다(서가에서 「읽기」를 누른 것이 고른 것이다 — 떼는 것은 작가가).
    목표 쪽은 적지 않는다 — 포모 시작 · 마당이 그때그때 셈한다. 책을 다 읽으면(쪽지 bookdone) 책이 끝나고 이 몫은 걷힌다 */
@@ -1296,7 +1299,12 @@ function everFix(){
   S.tasks.filter(everWant).forEach(p => {
     const ev = S.tasks.filter(x => x && x.pj === p.id && x.ever && !x.done);
     if(ev.length > 1){ const keep = ev.find(x => x.today) || ev[0]; S.tasks = S.tasks.filter(x => !(x && x.pj === p.id && x.ever && !x.done && x !== keep)); had = true; }
-    if(!ev.length){ S.tasks.splice(S.tasks.indexOf(p) + 1, 0, {id:uid(), text:p.kind === 'read' ? EVER_READ : EVER_TEXT, url:'', note:'', kind:'', done:false, doneAt:null, createdAt:now(), pj:p.id, ever:1, ...(p.kind === 'read' ? {today:true} : {})}); had = true; }
+    if(!ev.length){ S.tasks.splice(S.tasks.indexOf(p) + 1, 0, {id:uid(), text:p.kind === 'read' ? EVER_READ : EVER_TEXT, url:'', note:'', kind:'', done:false, doneAt:null, createdAt:now(), pj:p.id, ever:1, today:true}); had = true; }
+  });
+  S.tasks.forEach(x => {   // 12/30 밤 3: 「오늘」은 떨어지지 않는다 · 점은 찍지 않는다. 작품 · 책이 미결인 동안만 「오늘」에서 내려 둔다(풀면 다시 오른다)
+    if(!isEver(x)) return;
+    const p = x.pj ? S.tasks.find(y => y && y.id === x.pj) : null, on = !(p && p.hold);
+    if(!!x.today !== on || x.noToday || x.dot || x.rootDot){ if(on) x.today = true; else delete x.today; delete x.noToday; delete x.dot; delete x.rootDot; had = true; }
   });
   return had;
 }
@@ -1621,7 +1629,7 @@ const scUrl = name => 'shortcuts://run-shortcut?name=' + encodeURIComponent(name
 // 오늘 차례인데 아직 안 한 기본 루틴, 차례표 순. ex·skip한 것은 뺀다(2026년 12월 2일부터 시각을 보지 않는다)
 const amLeft = ex => amOff() ? [] : S.tasks.filter(t => isRep(t) && !t.hold && !noRec(t) && amSlot(t) >= 0 && repDue(t) && !S.skip[t.id] && !(ex && ex.has(t.id)))
   .sort((a, b) => amSlot(a) - amSlot(b) || String(a.text).replace(/\s+/g, '').localeCompare(String(b.text).replace(/\s+/g, ''), 'ko', {numeric:true}));
-const todayBack = () => S.pick.kind !== 'today' && !amLeft().length && S.tasks.some(t => t.today && !t.done && !t.hold && !t.rep && !noRec(t) && !(S.skip[t.id] > Date.now()));
+const todayBack = () => S.pick.kind !== 'today' && !amLeft().length && S.tasks.some(t => t.today && !t.ever && !t.done && !t.hold && !t.rep && !noRec(t) && !(S.skip[t.id] > Date.now()));
 // 차례표의 맨 앞 일이 지금 추천이 아니면 슬롯을 기다리지 않고 다시 고른다(앞 차례를 끝냈거나, 뺀 것이 돌아왔을 때)
 const amBack = () => { const v = amLeft(); return v.length > 0 && v[0].id !== (S.pick && S.pick.id); };
 const pickStale = () => !pickTask() || Date.now() - (S.pick.at || 0) >= SLOT || amBack();   // 12월 4일부터 시간대가 바뀌어도 다시 고르지 않는다(시간대 없음)   // todayBack은 2026년 11월 27일부터 보지 않는다(오늘 일을 추천하지 않으니)
@@ -1693,7 +1701,7 @@ setInterval(() => { if(!document.hidden) isLeader(); }, 20*1000);
 
 /* ══════════ 점 · 미결 · 계속 (2026년 11월 22일, final FV 4.0의 방식) ══════════ */
 // 점: 목록을 훑으며 하고 싶은 일에 찍는다. 마지막에 찍은 것부터 오늘 탭의 추천 자리에 뜬다. 시작(#embed) 안에서도 지금 할 일 하나는 뜬다(2026년 12월 1일, 작가가 정함). 다음 점 찍은 일·점 풀기는 시작에 없다
-const dotted = () => S.tasks.filter(t => t.dot && !t.done && !t.hold && !deskFree(t)).sort((a, b) => b.dot - a.dot);
+const dotted = () => S.tasks.filter(t => t.dot && !t.done && !t.hold && !deskFree(t) && !isEver(t)).sort((a, b) => b.dot - a.dot);
 /* 맨 위의 일에는 늘 점(2026년 11월 27일, 작가가 정함 — Final Version의 첫 표시). 목록에서 루틴·미결·새 표시·글감이 아닌 첫 일에
    dot = 1(가장 먼저 찍은 점이라 차례의 맨 끝)과 rootDot 표시를 저장한다. 포모·다녀올게는 따로 규칙을 몰라도 점 찍은 일로 본다.
    그 일을 끝내거나 계속(맨 아래로)하면 다음 맨 위의 일에 옮겨 찍힌다. 풀어도 다시 찍힌다. 시작(EMBED)과 서버를 받기 전에는 건드리지 않는다 */
@@ -1701,7 +1709,7 @@ const dotted = () => S.tasks.filter(t => t.dot && !t.done && !t.hold && !deskFre
 const isWrite = t => !!t && (t.kind === 'write' || t.kind === 'bon' || t.kind === 'gae');
 // 돈을 받는 일(같은 날, 작가가 정함): 쓰기·개정·강연·기타. 티켓에서 표를 끊어 하는 일이라 맨 위의 점도, 고르기도 내놓지 않는다 — 방점의 고르기는 돈과 관련된 일을 뺀다
 const isPaid = t => isWrite(t) || (!!t && t.kind === 'rev');   // 행사 · 회의 · 기타는 2026년 12월 26일에 없앴다
-const rootOk = t => !deskFree(t) && !t.done && !t.hold && !t.rep && !t.fresh && !t.gam && t.kind !== 'idea' && t.kind !== 'memo' && !isPaid(t);
+const rootOk = t => !deskFree(t) && !isEver(t) && !t.done && !t.hold && !t.rep && !t.fresh && !t.gam && t.kind !== 'idea' && t.kind !== 'memo' && !isPaid(t);
 function rootDot(){
   if(EMBED || !(synced || !(cfg.url && cfg.key))) return false;
   const root = S.tasks.find(rootOk);
@@ -2214,7 +2222,7 @@ function setGam(on){
 // quiet: 목록·페이지에서 끝낼 때. 그 일이 지금 할 일이 아니면 다시 고르지 않는다
 function finish(taskId, reentryText, quiet){
   const t = byId(taskId); if(!t) return;
-  if(t.ever){ const had = !!t.today; delete t.today; commit(); if(!quiet) toast(`「${t.text}」 몫은 끝나지 않습니다` + (had ? ' — 「오늘」에서만 뗐습니다' : '')); return; }   // 12/30: 끝이 없는 몫
+  if(t.ever){ if(!quiet) toast(`「${t.text}」 몫은 작품 · 책을 끝낼 때까지 끝나지 않습니다`); return; }   // 12/30 밤 3: 끝이 없는 몫 — 「오늘」도 떼지 않는다
   if(t.gam){ carryOn(taskId, '', ''); return; }     // 글감 처리하기는 끝나지 않는다. final·fomo·페이지에서 「끝」이 와도 계속으로 받는다
   const onStage = !!(S.pick && S.pick.id === taskId && pickTask());
   const still = quiet && !onStage;
@@ -2363,7 +2371,7 @@ function takeLines(text, pj){
     if(pj && canHang(t)) t.pj = pj.id;   // 목록을 프로젝트로 걸러 두고 붙여 넣었으면 그 프로젝트에 매단다(2026년 12월 13일)
     S.tasks.splice(added, 0, t); have.add(normTitle(p.text)); added++;   // 맨 위에, 적은 차례대로(2026년 12월 11일)
   });
-  if(added){ commit(); const c = pickTask(); if(!c || (S.tasks.some(t => t.today && !t.done) && !c.today)) repick(true); }
+  if(added){ commit(); const c = pickTask(); if(!c || (S.tasks.some(t => t.today && !t.done && !t.ever) && !c.today)) repick(true); }
   const parts = [`${added}개를 받았습니다${pj && added ? ` · 「${pj.text}」에 매달았습니다` : ''}`];
   if(skipped) parts.push(`${skipped}개는 이미 있어 건너뜀`);
   toast(parts.join(' · '));
@@ -2634,7 +2642,7 @@ function renderStage(){
     // 이 시간대의 루틴을 다 했고 점 찍은 일도 없다 → 목록에서 점을 찍으라고 안내한다. 점 찍을 후보(마감·오늘 표)를 함께 보인다
     if(noPick !== blk && !repickBusy) repick(true);          // 아직 골라 보지 않았으면 한 번 골라 본다(루틴이 있으면 그것이 뜬다)
     const live = S.tasks.filter(t => !t.done && !t.hold && !t.rep && !noRec(t));
-    const over = live.filter(t => t.due && dueDays(t) <= 0).length, near = live.filter(t => t.due && dueDays(t) >= 1 && dueDays(t) <= 3).length, tod = live.filter(t => t.today).length;
+    const over = live.filter(t => t.due && dueDays(t) <= 0).length, near = live.filter(t => t.due && dueDays(t) >= 1 && dueDays(t) <= 3).length, tod = live.filter(t => t.today && !t.ever).length;
     const cands = [over ? `마감 오늘·지남 ${over}` : '', near ? `마감 3일 안 ${near}` : '', tod ? `오늘 표 ${tod}` : ''].filter(Boolean).join(' · ');
     const hadRep = S.tasks.some(t => isRep(t) && !t.hold && amSlot(t) >= 0 && (repDue(t) || repDoneToday(t)));
     box.innerHTML = `<div class="empty"><strong>${amOff() ? '기본 루틴을 쉬는 중입니다' : hadRep ? '기본 루틴을 다 했습니다' : '기본 루틴이 없습니다'}</strong>${EMBED
@@ -2841,7 +2849,7 @@ function wireCont(){
    · 시간은 앱마다 잰다 — 쓰기는 티켓(표의 tid가 프로젝트나 매달린 일), 조사는 대출증(매달린 읽기 일의 tid). 프로젝트 페이지 위에 합해 보인다(pjTimes, 읽기만).
    · 목록 맨 위의 거르기 줄: 이름표별 · 프로젝트별. 고른 것은 이 기기의 bangjeom.lf */
 const pjOf = t => t && t.pj ? byId(t.pj) : null;
-const kidsOf = (p, all) => p ? S.tasks.filter(x => x.pj === p.id && (all || !x.done)) : [];
+const kidsOf = (p, all) => p ? S.tasks.filter(x => x.pj === p.id && (all || (!x.done && !x.ever))) : [];   // 12/30 밤 3: 남은 일에는 저절로 생기는 몫을 세지 않는다(all이면 든다 — 시간 셈)
 const hasKids = p => !!p && S.tasks.some(x => x.pj === p.id);
 const canProj = x => !!x && !x.done && !x.rep && !x.gam && !deskFree(x) && !x.pj;
 const canHang = t => !!t && !t.rep && !t.gam && !deskFree(t) && t.kind !== 'read' && !S.tasks.some(x => x.pj === t.id && !x.done);   // 읽기 일(책)은 매달지 않는다(2026년 12월 11일) — 글과는 forPj로만 잇는다
@@ -3044,7 +3052,7 @@ function mokRow(x, p){
 function pjSheetCore(t){
   if(isProj(t)){
     const gu = goalUnit(t), gn = gu ? goalNow(t) : null;   // 12/27: 책 · 작품이면 숫자 몫
-    const kids = kidsOf(t, true), live = kids.filter(x => !x.done), dn = kids.filter(x => x.done).sort((a, b) => String(b.doneAt || '') < String(a.doneAt || '') ? -1 : 1);
+    const kids = kidsOf(t, true), live = kids.filter(x => !x.done && !x.ever), dn = kids.filter(x => x.done).sort((a, b) => String(b.doneAt || '') < String(a.doneAt || '') ? -1 : 1);
     return `<div class="pjstat" id="pjStat">${esc(pjTimeText(t))}</div><div class="mks"><h4>할 일 ${live.length}</h4>${live.map(x => mokRow(x, t)).join('')}<div class="new"><input id="mkNew" type="text" placeholder="${gu === 'p' ? '몇 쪽까지 읽을지 숫자만 적고 엔터' : gu === 'm' ? '바퀴나 매수를 숫자만 적고 엔터' : live.length ? '새 일을 적고 엔터 — 맨 아래에 섭니다' : '오늘 할 몫부터 차례로 적습니다 — 적고 엔터'}" autocomplete="off" enterkeyhint="done"></div>${gu ? `<div class="gnow" id="mkPrev" hidden></div><div class="gnow">${gu === 'p' ? '200을 적으면 「200쪽까지 읽기」' : '3을 적으면 「3바퀴까지 쓰기」 · 20을 적으면 「20매까지 쓰기」'} · 글로 적어도 됩니다${gn ? ` · 지금 ${gn.now}${gu === 'p' ? '쪽' : '매'}${gn.tot ? ` · 전체 ${gn.tot}쪽` : ''}` : ''}</div>` : ''}`
       + (dn.length ? `<h4 style="margin-top:.5rem">끝낸 일 ${dn.length}</h4>` + (sheet.kidsOpen ? dn.map(x => mokRow(x, t)).join('') + `<button type="button" class="more" data-pkopen>접기</button>` : dn.slice(0, 2).map(x => mokRow(x, t)).join('') + (dn.length > 2 ? `<button type="button" class="more" data-pkopen>모두 보기</button>` : '')) : '') + `</div>`;
   }
@@ -3185,20 +3193,20 @@ function lfHead(live, info){
   const top = live.filter(t => !isKid(t));   // 몫은 프로젝트 아래에서만 센다(12/26 저녁)
   const n = k => top.filter(t => lfBucket(t) === k).length;
   const b = (v, lab, c, cls) => `<button type="button" data-lf="${v}" class="${LF === v || (LFPK && v === 'k:' + LFPK) ? 'sel' : ''}${!c && v ? ' zero' : ''}${cls || ''}">${esc(lab)}<i>${c}</i></button>`;
-  return `<span class="flt">${b('', '모두', top.length)}${b('today', '오늘', live.filter(isToday).length, ' tdf')}${LF_K.map(([k, lab]) => b('k:' + k, lab, n(k))).join('')}</span>`
+  return `<span class="flt">${b('', '모두', top.length)}${b('today', '오늘', live.filter(t => isToday(t) && !isEver(t)).length, ' tdf')}${LF_K.map(([k, lab]) => b('k:' + k, lab, n(k))).join('')}</span>`
     + (prosS.length ? `<span class="flt pj"><span class="lab">${LFPK && KINDS[LFPK] ? esc(KINDS[LFPK]) + ' 프로젝트' : '프로젝트'}</span>${prosS.map(p => b('p:' + p.id, p.text, kidsOf(p).length).replace(' zero', '')).join('')}</span>` : '')
     + (info ? `<span class="info">${info}</span>` : '');
 }
 
 function renderList(){
-  const live = S.tasks.filter(t => !t.done);
+  const live = S.tasks.filter(t => !t.done && !t.ever);   // 12/30 밤 3: 저절로 생기는 몫은 세지 않는다
   const n = k => live.filter(t => (t.kind || '') === k).length;
   const repN = live.filter(t => t.rep).length;
   const dueN = live.filter(t => !t.rep && t.due && dueDays(t) <= 3).length;
   const info = live.length
     ? `쓰기 ${n('write')} · 읽기 ${n('read')} · 그 밖 ${n('') - repN} · 반복 ${repN}${dueN ? ` · 3일 안 마감 ${dueN}` : ''}${EMBED && live.some(t => t.dot && !t.hold) ? ` · 점 ${live.filter(t => t.dot && !t.hold).length}` : ''}${live.some(t => t.hold) ? ` · 미결 ${live.filter(t => t.hold).length}` : ''}`.replace(' · 반복', `${n('lecture') ? ` · 강연 ${n('lecture')}` : ''}${n('idea') ? ` · 글감 ${n('idea')}` : ''}${n('ask') ? ` · 요구 ${n('ask')}` : ''} · 반복`) + (live.some(t => t.fresh) ? ` · 새 ${live.filter(t => t.fresh).length}` : '')
     : '';
-  const liveL = live.filter(t => !deskFree(t));
+  const liveL = live.filter(t => !deskFree(t) && !isEver(t));
   $('#listhead').innerHTML = liveL.length ? lfHead(liveL, info.replace(/^.*?· 반복 \d+( · )?/, '')) : '';
   { const k = LF.startsWith('k:') ? LF.slice(2) : '', pp = lfProj(), ti = $('#taskIn'); if(ti) ti.placeholder = pp ? `할 일을 적습니다 — 「${pp.text}」에 매달립니다` : k === 'rep' ? '할 일을 적습니다 — 매일 반복하는 일로 들어갑니다' : KINDS[k] ? `할 일을 적습니다 — 「${KINDS[k]}」 이름표가 붙습니다` : '할 일을 적습니다'; }   // 걸러 둔 이름표가 새 일에 붙는다(2026년 12월 11일)
   const act = S.pick ? S.pick.id : null;
@@ -3211,7 +3219,7 @@ function renderList(){
   // 쓰기 일이 있는 글에 건 프리는 그 쓰기 일 아래로 접는다(2026년 12월 2일, 작가가 정함) — 쓰기 줄에 "프리 n"만 보이고, 문제들은 책상의 그 글에서 본다. 수정 중인 줄은 접지 않는다
   const freeN = {}, freeKids = {};   // freeOpen: 「프리 n」을 눌러 펼쳐 둔 쓰기 일 — 펼치면 그 글의 프리가 **그 쓰기 줄 바로 아래에** 들여 쓴 줄로 보인다(끝과 지움만)
   const shown = (showResting ? S.tasks : S.tasks.filter(t => !resting.includes(t))).filter(t => !t.done).filter(t => {
-    return !deskFree(t);   // 2026년 12월 4일부터 프리는 목록에 없다(책상에서만). 「프리 n」 접힘도 쓰지 않는다 — freeN이 비어 있다
+    return !deskFree(t) && !isEver(t);   // 2026년 12월 4일부터 프리는 목록에 없다(책상에서만). 「프리 n」 접힘도 쓰지 않는다 — freeN이 비어 있다
   });
   let shown2 = shown;
   const kidSet = new Set();
@@ -3221,7 +3229,7 @@ function renderList(){
   else if(LF.startsWith('p:')){
     const p = byId(LF.slice(2));
     if(p){
-      const tk0 = dayKey(), ks = S.tasks.filter(x => x.pj === p.id && (!x.done || dateOf(x.doneAt) === tk0));
+      const tk0 = dayKey(), ks = S.tasks.filter(x => x.pj === p.id && !isEver(x) && (!x.done || dateOf(x.doneAt) === tk0));
       ks.forEach(x => kidSet.add(x.id));
       shown2 = [p, ...ks.filter(x => !x.done), ...ks.filter(x => x.done)];
     }
@@ -3244,7 +3252,7 @@ function renderList(){
     const ri = isRep(t) ? `<span class="repinfo">${esc(repLabel(t))}${repDoneToday(t) ? ' · 오늘 함' : ''}${repResting(t) ? ' · ' + nextLabel(repNext(t)) : ''}</span>` : '';
     const pjL = !LF.startsWith('p:') && pjOf(t) ? `<button type="button" class="pjt" data-lf="p:${t.pj}" title="누르면 이 프로젝트의 일만 봅니다">${esc(pjOf(t).text)}</button>` : '';
     const pro = !t.done && isProj(t), pjN = pro ? `<button type="button" class="pjn" data-page="${t.id}" title="누르면 페이지가 열립니다 — 「할 일」 칸에서 적고 · 옮기고 · 「오늘」을 누릅니다">남은 일 ${kidsOf(t).length}</button>` : '';
-    const mokL = pro ? (ks => ks.length ? ks.map(x => `<button type="button" class="mokl" data-page="${t.id}" title="오늘의 몫 — 누르면 프로젝트 페이지가 열립니다">오늘 · ${esc(x.text)}</button>`).join('') : `<button type="button" class="mokl no" data-page="${t.id}" title="오늘의 몫이 없습니다 — 누르면 페이지가 열립니다">오늘 없음</button>`)(kidsOf(t).filter(isToday)) : '';
+    const mokL = pro ? (ks => ks.length ? ks.map(x => `<button type="button" class="mokl" data-page="${t.id}" title="오늘의 몫 — 누르면 프로젝트 페이지가 열립니다">오늘 · ${esc(x.text)}</button>`).join('') : S.tasks.some(x => x.pj === t.id && isEver(x)) ? '' : `<button type="button" class="mokl no" data-page="${t.id}" title="오늘의 몫이 없습니다 — 누르면 페이지가 열립니다">오늘 없음</button>`)(kidsOf(t).filter(isToday)) : '';   // 12/30 밤 3: 저절로 생기는 몫이 있는 작품 · 책은 늘 오늘이라 「오늘 없음」을 보이지 않는다
     return `<li class="${t.done?'done':''} ${kidSet.has(t.id)?'kid':''} ${isAsk(t) && !t.done?'asking':''} ${t.id===act && !t.hold?'act':''} ${t.hold && !t.done?'hold':''} ${repResting(t) || (gm && gamIdle(t))?'repdone':''}">
       <span class="gutter">${dot}</span>
       <span class="body">${t.done ? '' : freshTag(t)}${kindTag(t.kind, t)}${repTag(t)}<span class="ttl${goable(t) ? ' go' : ''}"${goable(t) ? ` data-go="${t.id}" title="${amSc(t) ? '누르면 단축어 「' + amSc(t).sc + '」 실행' + (amSc(t).nov ? (isTouchApple ? ' · 타자기를 엽니다' : ' · 고른 작품의 대시보드를 엽니다') : '') : amGo(t) ? (isTouchApple ? '누르면 모닝을 엽니다' : '누르면 음악을 켜고 모닝을 엽니다') : amApp(t) ? '누르면 어느 글의 프리를 할지 고릅니다 — 단축어가 돌고 책상에 그 글이 뜹니다' : tkGo(t) ? '누르면 티켓이 이 일을 고른 채 열립니다' : stepOf(t) ? (stepOf(t).kind === 'read' ? `누르면 서가가 「${String(stepOf(t).text || '').trim()}」의 쪽수 적기를 연 채 열립니다` : `누르면 티켓이 「${String(stepOf(t).text || '').trim()}」 일을 고른 채 열립니다`) : GO_TIP[t.kind || ''] || ''}"` : ''}>${esc(tTxt(t))}</span>${linkTag(t.url)}${pjL}${pjN}${t.ref && !t.done ? `<span class="repinfo">${esc(t.ref.name)}</span>` : ''}${freeN[t.id] ? `<button type="button" class="repinfo" data-frees="${t.id}" style="background:none;border:0;padding:0;font-family:inherit;cursor:pointer;text-decoration:underline dotted" title="이 글에 건 프리 — 누르면 이 줄 아래에 ${freeOpen.has(t.id) ? '접습니다' : '펼칩니다'}. 끝내면 이 일의 페이지에 적힙니다. 문제들은 제목을 눌러 책상에서도 봅니다">프리 ${freeN[t.id]}${freeOpen.has(t.id) ? ' · 접기' : ''}</button>` : ''}${t.done ? '' : dueTag(t)}${ri}${gamInfo(t)}${t.fresh && !t.done
@@ -4710,7 +4718,7 @@ async function pullActs(){
       }else if(r.kind === 'del'){
         // 사이에서 지운 일(2026년 12월 2일). 끝내지 않은 일만 지운다
         const t = byId(r.target);
-        if(t && !t.done){ drop(t.id); n++; }
+        if(t && !t.done && !t.ever){ drop(t.id); n++; }   // 12/30 밤 3: 저절로 생기는 몫은 쪽지로 지우지 않는다
       }else if(r.kind === 'undo'){
         // 사이에서 끝냈다가 되살린 일(같은 날). 반복 일이면 오늘의 기록 사본을 걷고 끝낸 날을 그 전으로 돌린다 — text = {"p": 끝내기 전의 repLast}
         const t = byId(r.target);
@@ -4904,7 +4912,7 @@ window.addEventListener('focus', wake);
      지움: 목록의 「지움」과 같은 drop() — 묻지 않고 바로 지우고, 대신 「되돌리기」로 살린다. 반복 일에는 지움이 없다(반복까지 사라진다).
    · 되돌리기(pk.hist): 이 화면에서 한 것을 거꾸로 하나씩. 지운 일은 있던 자리에 같은 id로 다시 넣는다. 화면을 닫으면 되돌릴 수 없다.
    시작(EMBED) 안에는 없다. pk는 위(sheet 옆)에 둔다 — render가 먼저 읽는다 */
-const pkOk = t => !!t && !deskFree(t) && !t.done && !t.hold && !t.gam && !isPaid(t) && t.kind !== 'offer' && (!t.dot || !!t.rootDot) && (!t.rep || ((amOff() || amSlot(t) < 0) && repDue(t) && !repDoneToday(t)));
+const pkOk = t => !!t && !deskFree(t) && !isEver(t) && !t.done && !t.hold && !t.gam && !isPaid(t) && t.kind !== 'offer' && (!t.dot || !!t.rootDot) && (!t.rep || ((amOff() || amSlot(t) < 0) && repDue(t) && !repDoneToday(t)));
 const pkLive = id => { const t = byId(id); return t && !t.done && !t.hold ? t : null; };
 function pkOpen(){
   if(EMBED) return;
