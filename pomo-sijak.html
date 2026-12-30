@@ -36,6 +36,7 @@ header .cnt{margin-left:auto;font-size:14px;color:var(--soft);white-space:nowrap
 button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .work{display:block;width:100%;text-align:left;background:var(--paper);border:1.5px solid var(--ink);border-radius:12px;padding:15px 16px;margin:0 0 10px;font-size:18px;min-height:58px;word-break:keep-all;overflow-wrap:anywhere}
 .work small{display:block;font-size:12.5px;color:var(--soft);margin-top:2px}
+.work small .pb{display:block;height:4px;border-radius:2px;background:rgba(0,0,0,.13);margin-top:8px;overflow:hidden}.work small .pb i{display:block;height:100%;background:var(--ink)}
 .work small .gl{display:block;font-weight:400;font-size:13.5px;color:var(--ink);margin-top:2px}
 .work.sel{box-shadow:inset 6px 0 0 var(--red);padding-left:22px}
 .work:active,.go:active{transform:translateY(1px)}
@@ -342,14 +343,18 @@ function everTgt(b){
   let t = d > b.page ? d : rate ? b.page + Math.max(1, Math.round(rate)) : 0; if (b.total && t > b.total) t = b.total;
   return t > b.page ? t : 0;
 }
-const bookMk = b => { const t = everTgt(b); return t ? `${t}쪽까지 읽기` : b.mk; };
+/* 12/30 밤 3(작가가 정함): 목표 쪽은 보이지 않는다 — 목표는 25분이다. 「읽기」 몫의 큰 글자는 책 제목, 작은 글자에 포모도로의 자리(○번째 / ○개쯤)와 쪽으로 채운 막대. everTgt는 쓰지 않는다 */
+const bookMk = b => b.ever ? b.name : b.mk;
+const bookBar = b => b.total ? `<span class="pb" aria-hidden="true"><i style="width:${Math.min(100, b.page / b.total * 100).toFixed(1)}%"></i></span>` : '';
 /* 책 줄의 작은 글 — 마당의 「독서」 탭(rdInfo)과 같은 셈(바꾸면 함께) */
 function bookInfo(b){
   const s = bookStat(ST, b.bid), left = b.total ? Math.max(0, b.total - b.page) : 0, rate = s.rate || s.avg, a = [];
   a.push(b.total ? `${b.page} / ${b.total}쪽` : `${b.page}쪽`);
-  if (s.p) a.push(`든 포모도로 ${f1(s.p)}`);
+  /* 포모도로의 자리: 이번이 몇 번째(든 것의 정수 + 1) / 전체 몇 개쯤(든 것 + 남은 것 — 남은 것은 남은 쪽 ÷ 포모도로 하나에 읽은 쪽, 0.5 단위 올림). 읽을수록 달라지는 추측이다. 포모 끝의 posTxt와 같은 셈 */
+  const need = left && rate ? Math.ceil(left / rate * 2) / 2 : 0, nth = Math.floor(s.p) + 1;
   if (b.total && !left) a.push('다 읽었습니다');
-  else if (left && rate) a.push(`남은 ${f1(Math.ceil(left / rate * 2) / 2)}개쯤${s.rate ? '' : '(다른 책 평균)'}`);
+  else if (need) a.push(`포모도로 ${nth}번째 / ${Math.max(nth, Math.ceil(s.p + need))}개쯤${s.rate ? '' : '(다른 책 평균)'}`);
+  else if (s.p) a.push(`든 포모도로 ${f1(s.p)}`);
   let today = '';
   if (b.due && b.total && left){
     const t0 = new Date(); t0.setHours(12, 0, 0, 0); const days = Math.max(1, Math.round((new Date(b.due + 'T12:00:00') - t0) / 864e5) + 1), tgt = Math.min(b.total, b.start + Math.ceil((b.total - b.start) / days));
@@ -385,7 +390,7 @@ function draw(){
     return;
   }
   if (ONE){   // 12/26 낮: 탭 없이 한 목록 — 「오늘」인 일을 마감이 가까운 차례로, 줄마다 갈래를 작은 글자로
-    const L = [...(W || []).map((w, i) => ({ k: 'pen', i, tid: w.id, due: w.due, name: w.mk, sm: esc(w.name) + goalLine(w.goal, w.chars == null ? null : maeOf(w.chars)) })), ...(B || []).map((b, i) => ({ k: 'read', i, tid: b.id, bid: b.bid, due: b.due, name: bookMk(b), sm: esc(b.name) + ' · ' + bookInfo(b) + goalLine(b.goal, b.known ? b.page : null) })), ...tdShown(null).map(t => ({ k: 'todo', id: t.id, tid: t.id, due: t.due, name: t.name, sm: [t.due ? `~${+t.due.slice(5, 7)}/${+t.due.slice(8, 10)}` : '', t.pj ? esc(t.pj) : ''].filter(Boolean).join(' · ') }))]
+    const L = [...(W || []).map((w, i) => ({ k: 'pen', i, tid: w.id, due: w.due, name: w.mk, sm: esc(w.name) + goalLine(w.goal, w.chars == null ? null : maeOf(w.chars)) })), ...(B || []).map((b, i) => ({ k: 'read', i, tid: b.id, bid: b.bid, due: b.due, name: bookMk(b), sm: (b.ever ? '' : esc(b.name) + ' · ') + bookInfo(b) + goalLine(b.goal, b.known ? b.page : null) + bookBar(b) })), ...tdShown(null).map(t => ({ k: 'todo', id: t.id, tid: t.id, due: t.due, name: t.name, sm: [t.due ? `~${+t.due.slice(5, 7)}/${+t.due.slice(8, 10)}` : '', t.pj ? esc(t.pj) : ''].filter(Boolean).join(' · ') }))]
       .map((x, j) => (x.j = j, x)).sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : (a.due || '9') > (b.due || '9') ? 1 : a.j - b.j);
     /* 12/30 밤 2(작가가 정함): 탭 셋 — 글쓰기 · 독서 · 할일(한 화면 세 묶음은 한 시간 갔다). 탭 안에서는 가장 최근에 포모도로를 한 것이 위에(판 줄의 tid · 책은 bid로도 본다 — 받아 둔 이번 달 · 어제의 달 줄에서).
        한 적이 없는 것은 그 아래에 마감이 가까운 차례. 고른 탭은 pomo.tab에 남는다 */
@@ -435,7 +440,7 @@ function startRead(b){
   if (!S.ok || !b || cur()) return;
   const at = Date.now(), sel = b.sel ? null : { v: 1, id: b.id, bid: b.bid, at };
   if (sel){ RSEL = sel; B.forEach(x => { x.sel = x === b; }); }
-  begin({ k: 'read', rid: '', tid: b.id, pj: b.pid || '', mk: b.mk || '', ...(b.goal ? { gl: b.goal } : {}), ...(everTgt(b) ? { tg: everTgt(b) } : {}), bid: b.bid, wk: b.wk || '', code: '', n: b.name, rv: false, kd: '', at, dev: DEV, pomo: POMO, fp: b.page }, sel ? { sel } : null);
+  begin({ k: 'read', rid: '', tid: b.id, pj: b.pid || '', mk: b.ever ? '' : b.mk || '', ...(b.goal ? { gl: b.goal } : {}), bid: b.bid, wk: b.wk || '', code: '', n: b.name, rv: false, kd: '', at, dev: DEV, pomo: POMO, fp: b.page }, sel ? { sel } : null);
 }
 function startTodo(t){
   if (!S.ok || !t || cur()) return;
