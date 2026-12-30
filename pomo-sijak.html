@@ -229,7 +229,10 @@ const arrT = T => (Array.isArray(T) ? T : []);
 const isProjT = (T, t) => !!t && !t.pj && !t.rep && !t.gam && t.kind !== 'free' && (!!t.proj || !!t.wasPj || PJ_K.test(t.kind || '') || arrT(T).some(x => x && String(x.pj || '') === String(t.id)));
 const pjT = (T, t) => (t && t.pj ? arrT(T).find(x => x && String(x.id) === String(t.pj)) : null) || null;
 const laneT = (T, t) => { const p = pjT(T, t); return !p || t.lane === 'todo' ? 'todo' : isPenT(p) ? 'pen' : isReadT(p) ? 'read' : 'todo'; };
-const mokOk = (T, t) => !!t && !t.done && !t.echo && !t.gam && !t.hold && !t.rep && isToday(t) && !isProjT(T, t) && !!oneLine(t.text);
+/* 12/30 밤 5(작가가 정함): 「오늘」을 붙이지 않아도 모두 오른다 — 방점의 끝내지 않은 일은 다 나오고, 급한 것은 별로 올린다. 프로젝트 자체 · 미결 · 반복 · 프리 · 글감은 전처럼 빠지고,
+   미결로 돌린 프로젝트에 건 일도 뺀다(방점이 그 「쓰기」 · 「읽기」 몫의 「오늘」을 떼어 알리던 것을 여기서는 프로젝트의 hold로 본다). 마당의 오늘 칸은 전처럼 「오늘」인 것만 — 이제 셈이 다르다.
+   isToday는 매수 몫을 저절로 올리는 셈(mokAuto)에만 남는다 */
+const mokOk = (T, t) => !!t && !t.done && !t.echo && !t.gam && !t.hold && !t.rep && t.kind !== 'free' && !(pjT(T, t) || {}).hold && !isProjT(T, t) && !!oneLine(t.text);
 const todoTasks = T => arrT(T).filter(t => mokOk(T, t) && laneT(T, t) === 'todo');
 const tdone = () => { const o = lsJson(TD_KEY); return o && o.day === keyOf(new Date()) && Array.isArray(o.ids) ? o.ids.map(String) : []; };
 const tdoneAdd = id => lsSet(TD_KEY, { day: keyOf(new Date()), ids: [...new Set([...tdone(), String(id)])] });
@@ -424,7 +427,7 @@ function draw(){
     const when = x => Math.max(last['t:' + x.tid] || 0, x.bid ? last['b:' + x.bid] || 0 : 0);
     const a = L.filter(x => x.k === TAB).sort((p, q) => when(q) - when(p)).sort((p, q) => +starOn(q.tid) - +starOn(p.tid));   // 12/30 밤 4: 별을 붙인 것이 맨 위(그 안의 차례는 그대로)   // L은 이미 마감 차례 — 같은 때(한 적 없음)는 그 차례 그대로
     let h = tabs() + dots(fullToday(TAB), TAB);
-    if (!a.length) h += `<div class="card"><h2>${KLAB[TAB]}의 오늘 몫이 없습니다</h2><p>${TAB === 'read' ? '서가에서 책을 펼쳐 「읽기」를 누르면 여기에 나옵니다.' : TAB === 'pen' ? '방점에서 작품의 페이지를 열어 「쓰기」 몫에 「오늘」을 누르면 여기에 나옵니다.' : '방점에서 「할일」 이름표의 일에 「오늘」을 누르면 여기에 나옵니다. 마감이 사흘 안인 일은 저절로 오릅니다.'}</p><a class="link" href="bangjeom.html">방점 열기</a></div>`;
+    if (!a.length) h += `<div class="card"><h2>${KLAB[TAB]}${TAB === 'todo' ? '이' : TAB === 'read' ? '할 책이' : '할 작품이'} 없습니다</h2><p>${TAB === 'read' ? '서가에서 책을 펼쳐 「읽기」를 누르면 여기에 나옵니다.' : TAB === 'pen' ? '방점에 스크리브너 링크가 붙은 쓰기 일을 만들면 여기에 나옵니다.' : '방점에 적은 할일이 모두 여기에 나옵니다.'}</p><a class="link" href="bangjeom.html">방점 열기</a></div>`;
     else h += `<p class="lead">누르면 ${POMO}분이 시작됩니다. 별을 누르면 맨 위로 올라갑니다.</p>` + a.map(x => `<div class="wrow"><button class="work" ${x.k === 'pen' ? `data-i="${x.i}"` : x.k === 'read' ? `data-b="${x.i}"` : `data-t="${esc(x.id)}"`}>${esc(x.name)}${x.sm ? `<small>${x.sm}</small>` : ''}</button><button type="button" class="star" data-star="${esc(x.tid)}" aria-pressed="${starOn(x.tid)}" aria-label="${starOn(x.tid) ? '별 떼기' : '별 붙이기 — 맨 위로'}">${starOn(x.tid) ? '★' : '☆'}</button></div>`).join('');
     if (TAB === 'pen' && SCVST === 'nokey' && a.length) h += '<button class="sm" id="kask">열쇠 넣기</button>';
     M.innerHTML = h;
