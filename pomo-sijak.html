@@ -242,7 +242,8 @@ const goalG = t => { const g = t && t.goal; if (g) return g; const m = /^\s*(\d{
 const goalT = (T, t) => { const g = goalG(t), n = g ? Math.floor(+g.n || 0) : 0, l = g ? laneT(T, t) : ''; return n >= 1 && ((g.u === 'p' && l === 'read') || (g.u === 'm' && l === 'pen')) ? { u: g.u, n } : null; };
 const glOk = (c, u) => { const g = c && c.gl; return g && g.u === u && +g.n >= 1 ? { u, n: Math.floor(+g.n) } : null; };
 const btK = () => { const a = lsJson('madang.keys'), b = lsJson('pomo.keys'), k = a && a.bt && a.bt.url && a.bt.key ? a.bt : b && b.bt && b.bt.url && b.bt.key ? b.bt : null; return k ? { url: String(k.url).replace(/\/+$/, ''), key: k.key } : null; };
-async function scvGet(){ const b = btK(); if (!b) return null; try{ const r = await fetch(b.url + '/rest/v1/botaegi_kv?select=data&id=eq.scriv', { headers: { apikey: b.key, Authorization: 'Bearer ' + b.key }, cache: 'no-store' }); if (!r.ok) return null; const j = await r.json(); return (j[0] && j[0].data && j[0].data.projs) || null; }catch(e){ return null; } }
+let SCVST = '';   // 집계를 받은 형편: 'nokey'(다시 열쇠가 없다) · 'fail'(받지 못했다) · 'ok' — 매수가 안 보일 때 까닭을 줄에 적는다(12/30 밤 6)
+async function scvGet(){ const b = btK(); if (!b){ SCVST = 'nokey'; return null; } try{ const r = await fetch(b.url + '/rest/v1/botaegi_kv?select=data&id=eq.scriv', { headers: { apikey: b.key, Authorization: 'Bearer ' + b.key }, cache: 'no-store' }); if (!r.ok){ SCVST = 'fail'; return null; } const j = await r.json(), p = (j[0] && j[0].data && j[0].data.projs) || null; SCVST = p ? 'ok' : 'fail'; return p; }catch(e){ SCVST = 'fail'; return null; } }
 const scvChars = (P, code) => { const nm = v => String(v || '').normalize('NFC').replace(/\s+/g, '').toLowerCase(), k = code && P ? Object.keys(P).find(n => nm(n) === nm(code)) : null; return k ? +P[k].chars || 0 : null; };   // 모르면 null
 /* ── 여기까지 같은 부분 ── */
 
@@ -348,7 +349,8 @@ const bookMk = b => b.ever ? b.name : b.mk;
 /* 「쓰기」 몫의 작은 글자(12/30 밤 5, 작가가 정함 — 책의 「311 / 373쪽」처럼): 「17매 / 800매」와 막대. 지금 = 맥이 센 원고 폴더의 글자 ÷ 200, 목표 = 스크리브너 프로젝트 목표 창의 목표 글자 ÷ 200(집계가 올린 숫자뿐).
    목표를 적지 않은 작품은 지금 매수만, 집계를 모르면 빈 글. 원고를 다시 쓰면 줄어들 수 있다 */
 const scvGoal = (P, code) => { const nm = v => String(v || '').normalize('NFC').replace(/\s+/g, '').toLowerCase(), k = code && P ? Object.keys(P).find(n => nm(n) === nm(code)) : null; return k ? +P[k].goal || 0 : 0; };
-const penInfo = w => w.chars == null ? '' : `${maeOf(w.chars).toLocaleString()}매${w.gch ? ` / ${maeOf(w.gch).toLocaleString()}매` : ''}` + (w.gch ? `<span class="pb" aria-hidden="true"><i style="width:${Math.min(100, w.chars / w.gch * 100).toFixed(1)}%"></i></span>` : '');
+const penWhy = w => SCVST === 'nokey' ? '매수를 받을 열쇠(다시)가 이 화면에 없습니다 · 마당의 열쇠 꾸러미에서 「내보내기」' : SCVST === 'fail' ? '맥이 센 매수를 받지 못했습니다' : SCVST === 'ok' ? (w.code ? `집계에 「${esc(w.code)}」 프로젝트가 없습니다` : '스크리브너 링크가 없는 작품입니다') : '';
+const penInfo = w => w.chars == null ? penWhy(w) : `${maeOf(w.chars).toLocaleString()}매${w.gch ? ` / ${maeOf(w.gch).toLocaleString()}매` : ''}` + (w.gch ? `<span class="pb" aria-hidden="true"><i style="width:${Math.min(100, w.chars / w.gch * 100).toFixed(1)}%"></i></span>` : '');
 const bookBar = b => b.total ? `<span class="pb" aria-hidden="true"><i style="width:${Math.min(100, b.page / b.total * 100).toFixed(1)}%"></i></span>` : '';
 /* 책 줄의 작은 글 — 마당의 「독서」 탭(rdInfo)과 같은 셈(바꾸면 함께) */
 function bookInfo(b){
