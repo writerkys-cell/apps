@@ -144,7 +144,7 @@ dialog .acts button{border:1px solid var(--ink);border-radius:8px;padding:.35rem
      다리의 「초고로」가 아이패드에서 올리는 쪽지와 같은 모양이다. 맥의 글감통 서버(chogo_take, 3분마다)가 읽어 writerKYS/초고/<작품>/스크리브너/Notes/에 글 파일로 두고,
      스크리브너가 「외부 폴더와 동기화」로 들여온다. 쪽지의 모양을 바꾸면 server.py의 chogo_take · 다리 · 타자기 · 모닝도 함께.
    · 로그인이 없어도 된다(방점의 공개 열쇠 — jakConf). 표 jeongri(다리의 글감)는 더 읽지도 쓰지도 않는다.
-   · 넣은 것: 이 기기에만 적어 둔다(snap.v1 items, cg:1). 올리기 전(연결이 없을 때)에는 눌러서 고치거나 지운다. 올린 뒤에는 고치지 않는다 — 고치는 것은 스크리브너에서.
+   · 넣은 것: 이 기기에만 적어 둔다(snap.v1 items, cg:1). 올리기 전(연결이 없을 때)에는 눌러서 고치거나 지운다. 올린 뒤에는(12/30 밤부터) 맥이 받기 전 10분 동안 펼쳐 「덧붙이기」로 이어 쓴다(addStart) — 그 뒤에 고치는 것은 스크리브너에서.
      올린 글은 눌러 펼쳐 복사하거나 목록에서 뺀다(초고 폴더의 글은 그대로).
    · 전에 다리로 넣은 줄: 다 올라간 것은 다리에 그대로 있고 이 목록에서만 뺀다. 한 번도 못 올린 것은 초고로 간다(tidy).
    아래 12월 10일의 설명 가운데 다리에 넣는 이야기는 옛말이다(rest · signIn · srTaken · pullOthers는 쓰지 않지만 남겨 두었다) */
@@ -341,7 +341,7 @@ async function srTaken(){ const rs = await srRest('madang?id=eq.tw-work&select=g
 /* ── 넣기 ── */
 let statMsg = '', statErr = false;
 function canGo(){ return !!normal($('#tx').value) || !!nm($('#ti').value); }
-const editing = () => S.edit ? S.items.find(x => x.id === S.edit && !x.del && !x.clash && !x.up) || null : null;
+const editing = () => S.edit ? S.items.find(x => x.id === S.edit && !x.del && !x.clash && (!x.up || x.cg)) || null : null;   // 12/30 밤: 보낸 글도 맥이 받기 전에는 덧붙인다
 const cgWork = x => { const w = x && x.data && x.data.work, id = w ? String(w.id || '') : ''; return id.indexOf('scv:') === 0 ? id.slice(4) : 'writerKYS'; };
 function put(){
   const ti = nm($('#ti').value), tx = normal($('#tx').value);
@@ -362,7 +362,7 @@ function put(){
   const it = ex || S.items[0];
   /* 「오늘 칸에도 올리기」는 2026년 12월 13일에 걷었다(작가가 정함) — 다리의 인박스는 모두 마당 오늘 칸의 「글감」 탭에 뜬다. 고르기(표 sai)에 올리지 않는다 */
   clearForm();
-  toast(!jakConf() ? '적어 두었습니다. 설정에 연결을 적으면 인박스로 갑니다' : navigator.onLine === false ? '적어 두었습니다. 연결되면 인박스로 갑니다' : (ex ? '고쳐 넣습니다' : '「' + cgWork(it) + '」의 인박스로 넣습니다'));
+  toast(!jakConf() ? '적어 두었습니다. 설정에 연결을 적으면 인박스로 갑니다' : navigator.onLine === false ? '적어 두었습니다. 연결되면 인박스로 갑니다' : (ex ? (ex.up ? '덧붙여 넣습니다' : '고쳐 넣습니다') : '「' + cgWork(it) + '」의 인박스로 넣습니다'));
   store();
   flush(); pushPicks();
 }
@@ -371,15 +371,42 @@ function clearForm(){
   store(); drawForm(); drawTags(); drawList(); drawGo();
 }
 function startEdit(id){
-  const x = S.items.find(i => i.id === id); if (!x || x.del || x.clash || x.up) return;
-  S.edit = id; $('#ti').value = ''; $('#tx').value = x.data.base || x.data.seed || '';   /* 12/22: 제목 칸이 없다 — 옛 제목은 고쳐 넣을 때 떨어진다 */
+  const x = S.items.find(i => i.id === id); if (!x || x.del || x.clash || (x.up && !x.cg)) return;
+  S.edit = id; $('#ti').value = ''; $('#tx').value = (x.data.base || x.data.seed || '') + (x.up ? '\n' : '');   /* 12/22: 제목 칸이 없다 — 옛 제목은 고쳐 넣을 때 떨어진다 */
   S.draft = { ti: $('#ti').value, tx: $('#tx').value };
   const wid = x.data.work && x.data.work.id ? String(x.data.work.id) : '';
   if (wid && !S.works.some(w => w.id === wid)) S.works.push({ id: wid, name: nm(x.data.work.name) || '작품' });   // 끝난 작품이어도 그 꼬리표는 보인다
   S.work = wid;
   store(); fit(); drawTags(); drawForm(); drawList(); drawGo();
   window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (x.up){ const t = $('#tx'); try{ t.focus(); t.setSelectionRange(t.value.length, t.value.length); }catch(e){} }
 }
+/* ── 덧붙이기(2026년 12월 30일 밤, 작가가 정함) ──
+   한 줄을 넣고 몇 걸음 더 걷다 보면 덧붙일 것이 생긴다 — 그때마다 새 메모가 생겼다. 이제 맥의 글감통 서버가 스냅의 글을 마지막으로 올린 때부터
+   10분 기다렸다가 받는다(server.py SNAP_HOLD). 그 사이 보낸 글을 펼쳐 「덧붙이기」를 누르면 그 글이 입력 칸에 다시 열리고, 넣으면 같은 target으로
+   한 줄이 더 올라가(마지막 것이 이긴다) 글은 하나로 남는다. 누를 때 먼저 맥이 이미 받았는지 보고(받았으면 목록에서 빼고 알린다), 같은 글을 한 번 더 올려
+   서버의 10분을 다시 세게 한다(hold) — 쓰는 동안에도 4분마다. 연결이 없으면 그대로 열어 준다(늦게 올라가도 서버가 같은 글 파일을 덮어쓴다). */
+const cgRow = (c, x, u) => ({ list: c.list, kind: 'chogo', target: x.id, device: 'snap', text: JSON.stringify({ at: u, work: cgWork(x), id: x.id, title: titleOf(x), t: x.data.base || x.data.seed || '' }) });
+async function hold(x){ const c = jakConf(); if (!c || !x || !x.up || x.up < x.u) return; try{ await srRest('bangjeom_act', { method:'POST', headers:{ Prefer:'return=minimal' }, body: JSON.stringify([cgRow(c, x, x.up)]) }); }catch(e){} }
+let addBusy = false;
+async function addStart(id){
+  const x = S.items.find(i => i.id === id); if (!x || addBusy || x.del || x.clash || !x.cg) return;
+  if (!x.up || x.up < x.u){ startEdit(id); return; }
+  addBusy = true;
+  try{
+    const c = jakConf();
+    if (c && navigator.onLine !== false){
+      const rs = await srRest('bangjeom_act?select=text&list=eq.' + encodeURIComponent(c.list) + '&kind=eq.chogo_got&target=eq.' + encodeURIComponent(x.id) + '&order=created_at.desc&limit=20') || [];
+      if (rs.some(r => { try{ return String(JSON.parse(r.text || '{}').at) === String(x.up); }catch(e){ return false; } })){
+        S.items = S.items.filter(i => i !== x); if (openId === id) openId = ''; gotN++; store(); drawList();
+        toast('맥이 이미 받았습니다. 스크리브너의 인박스에서 고칩니다'); return;
+      }
+    }
+  }catch(e){ /* 알 수 없으면 열어 준다 */ }
+  finally{ addBusy = false; }
+  hold(x); openId = ''; startEdit(id);
+}
+setInterval(() => { const ex = editing(); if (ex && ex.up) hold(ex); }, 240000);
 let flushing = false;
 /* 12/27 밤: 쪽지 'chogo'로 올린다. 고치는 중인 글은 건너뛴다(올린 뒤에는 고치지 않으므로 — 고쳐 넣을 때 올라간다) */
 async function flush(){
@@ -387,7 +414,7 @@ async function flush(){
   if (flushing || !q.length || !c) { stat(); return; }
   flushing = true;
   try{
-    const rows = q.map(([x, u]) => ({ list: c.list, kind: 'chogo', target: x.id, device: 'snap', text: JSON.stringify({ at: u, work: cgWork(x), id: x.id, title: titleOf(x), t: x.data.base || x.data.seed || '' }) }));
+    const rows = q.map(([x, u]) => cgRow(c, x, u));
     await srRest('bangjeom_act', { method:'POST', headers:{ Prefer:'return=minimal' }, body: JSON.stringify(rows) });
     q.forEach(([x, u]) => { x.up = u; x.st = 'cg'; });
     statMsg = '인박스로 보냄 ' + when(Date.now()); statErr = false;
@@ -598,7 +625,7 @@ function drawTags(){
   const w = S.works.find(x => x.id === S.work);
   $('#hint').textContent = (w ? `「${jakName(w.name)}」의 스크리브너 「인박스」 폴더로 바로 갑니다.` : 'writerKYS의 「인박스」 폴더로 바로 갑니다.') + ' 맥이 켜져 있을 때 들어갑니다.';
 }
-const ST = { cg:['보냄 · 맥이 받으면 빠집니다', 'in'], in:['다리에 있음', 'in'], gone:['지움', ''] };
+const ST = { cg:['보냄 · 10분 뒤 맥이 받습니다', 'in'], in:['다리에 있음', 'in'], gone:['지움', ''] };
 const CLASH = { dari:'전에 다리로 넣은 글입니다', taken:'타자기의 서랍에 이미 들어갔습니다', opened:'다리에서 이미 열었습니다', sent:'다리에서 이미 보냈습니다', gone:'다리에서 지웠습니다' };
 let openId = '';
 /* 맥에서만(2026년 12월 19일, 작가가 정함): 「다리에 있음」을 누르면 다리가 그 글감을 400자 화면에 연다(dari.html#글감=<id> — 노트의 「다리 시작」과 같은 길, 다리는 고치지 않았다).
@@ -608,22 +635,22 @@ const dariUrl = id => 'dari.html#' + encodeURIComponent('글감') + '=' + encode
 function drawList(){
   const xs = S.items.filter(x => !x.del);
   $('#list').innerHTML = xs.length ? xs.slice(0, 50).map(x => {
-    const wait = x.up < x.u, sent = !x.clash && !wait, s = x.clash ? ['올리지 못함', 'wait'] : S.edit === x.id ? ['고치는 중', 'in'] : wait ? ['올리는 중', 'wait'] : ST[x.st] || ST.cg;
+    const wait = x.up < x.u, sent = !x.clash && !wait, s = x.clash ? ['올리지 못함', 'wait'] : S.edit === x.id ? [x.up ? '덧붙이는 중' : '고치는 중', 'in'] : wait ? ['올리는 중', 'wait'] : ST[x.st] || ST.cg;
     const d = x.data, w = d.work && d.work.name ? jakName(d.work.name) : 'writerKYS', fold = x.clash || sent, op = fold ? openId === x.id : false;
     return `<li${S.edit === x.id ? ' class="on"' : ''}><button type="button" class="row" ${fold ? 'data-open' : 'data-edit'}="${esc(x.id)}"${fold ? ` aria-expanded="${op}"` : ''}><span class="t">${esc(titleOf(x))}</span><span class="s ${s[1]}">${esc(s[0])}</span></button>
       <div class="m">${esc(w)} · ${esc(when(d.at))}</div>
       ${x.clash ? `<div class="clash">${esc(CLASH[x.clash])} — 여기서 고친 것은 올리지 않았습니다. 눌러 펼쳐 복사하세요.</div>` : ''}
-      ${op ? `<div class="body">${esc(d.base || d.seed)}</div><div class="acts"><button type="button" data-copy="${esc(x.id)}">복사</button><button type="button" data-del="${esc(x.id)}">목록에서 빼기</button></div>` : ''}</li>`;
-  }).join('') : '<li class="empty">' + (gotN ? '보낸 글은 모두 맥이 받았습니다 — 스크리브너의 「인박스」 폴더에 있습니다.' : '넣은 글은 맥이 받을 때까지 여기 남습니다. 보내기 전의 글은 눌러서 고칠 수 있고, 맥이 받은 글은 여기서 빠져 스크리브너의 「인박스」 폴더에서 고칩니다.') + '</li>';
+      ${op ? `<div class="body">${esc(d.base || d.seed)}</div><div class="acts">${sent && x.cg && S.edit !== x.id ? `<button type="button" data-add="${esc(x.id)}">덧붙이기</button>` : ''}<button type="button" data-copy="${esc(x.id)}">복사</button><button type="button" data-del="${esc(x.id)}">목록에서 빼기</button></div>` : ''}</li>`;
+  }).join('') : '<li class="empty">' + (gotN ? '보낸 글은 모두 맥이 받았습니다 — 스크리브너의 「인박스」 폴더에 있습니다.' : '넣은 글은 10분쯤 뒤에 맥이 받습니다. 그 전에는 눌러 펼쳐 「덧붙이기」로 이어 쓸 수 있고, 맥이 받은 글은 여기서 빠져 스크리브너의 「인박스」 폴더에서 고칩니다.') + '</li>';
 }
 function drawGo(){ $('#go').disabled = !canGo(); }
 function drawForm(){
   const ex = editing();
   $('#editing').hidden = !ex;
-  if (ex) $('#editWhat').textContent = '「' + titleOf(ex) + '」 고치는 중';
-  $('#go').textContent = ex ? '고쳐 넣기' : '인박스로 넣기';
+  if (ex) $('#editWhat').textContent = '「' + titleOf(ex) + '」 ' + (ex.up ? '덧붙이는 중' : '고치는 중');
+  $('#go').textContent = ex ? (ex.up ? '덧붙여 넣기' : '고쳐 넣기') : '인박스로 넣기';
   if (ex && !ex.up) $('#editWhat').textContent += ' (아직 올리지 않음)';
-  const del = $('#delOne'); if (del) del.hidden = !ex;
+  const del = $('#delOne'); if (del) del.hidden = !ex || !!ex.up;   // 보낸 글은 여기서 지우지 않는다
 }
 function fit(){ const t = $('#tx'); t.style.height = 'auto'; t.style.height = Math.max(120, t.scrollHeight + 2) + 'px'; }
 function drawLogin(){
@@ -657,6 +684,7 @@ document.addEventListener('click', e => {
   if (b.dataset.mode){ S.mode = b.dataset.mode; store(); drawMode(); if (S.mode === 'pm'){ drawPm(); pmSync(); } return; }
   if (b.id === 'pmGo'){ pmAdd(); return; }
   if (b.dataset.pmdel){ pmDel(b.dataset.pmdel); return; }
+  if (b.dataset.add){ addStart(b.dataset.add); return; }
   if (b.dataset.open){ openId = openId === b.dataset.open ? '' : b.dataset.open; drawList(); return; }
   if (b.dataset.edit){ if (S.edit === b.dataset.edit) clearForm(); else startEdit(b.dataset.edit); return; }
   if (b.id === 'newOne'){ clearForm(); return; }
