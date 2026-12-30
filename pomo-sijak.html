@@ -195,8 +195,11 @@ async function load(extra){
 }
 function dots(n, kind){ const N = NEED[kind] || CHECK; return '<div class="dots">' + Array.from({ length: N }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('') + `<span>${n ? `오늘 ${n}번` : '오늘은 아직'}</span></div>`; }   // 점은 체크까지의 수(글쓰기 다섯 · 독서 둘 · 할일 둘)
 function head(){ const a = fullToday('pen'), b = fullToday('read'), t = fullToday('todo'); $('#cnt').textContent = S.ok ? (b || t ? `글쓰기 ${a} · 독서 ${b} · 할일 ${t}` : `오늘 ${a}번`) : ''; }
-function keyBox(){ return `<div class="card"><h2>열쇠가 없습니다</h2><p>이 브라우저에서 마당을 한 번 열어 두면 저절로 읽습니다. 마당을 쓰지 않는 브라우저라면, 마당의 열쇠 꾸러미에서 「내보내기」로 복사한 글을 아래에 붙여 주세요.</p><textarea id="kin" placeholder="마당열쇠 {…}"></textarea><button class="sm" id="kok">넣기</button></div>`; }
-function keyWire(){ const b = $('#kok'); if (!b) return; b.onclick = () => { let j = null; try{ j = JSON.parse($('#kin').value.trim().replace(/^마당열쇠\s*/, '')); }catch(e){} if (!j || !j.mr || !j.mr.url || !j.mr.key){ $('#msg').textContent = '마당에서 내보낸 글이 아닙니다.'; return; } lsSet('pomo.keys', Object.assign({ mr: j.mr, list: j.list || '' }, j.bt ? { bt: j.bt } : {})); K = keys(); boot(); }; }
+let KSAID = '';   // 넣은 글에 다시 열쇠가 없을 때의 알림 — boot가 said를 비우므로 따로 둔다
+let KEYASK = false;   // 12/30 밤 7: 열쇠는 있으나 다시 열쇠(bt)가 없을 때 — 글쓰기 탭의 「열쇠 넣기」로 붙여 넣는 칸을 다시 연다
+function keyBox(){ if (KEYASK) return `<div class="card"><h2>열쇠 다시 넣기</h2><p>맥의 마당에서 열쇠 꾸러미를 열어 「내보내기」로 복사한 글을 아래에 붙여 주세요. 매수를 받는 열쇠(다시)가 함께 들어옵니다.</p><textarea id="kin" placeholder="마당열쇠 {…}"></textarea><div class="row"><button class="sm" id="kok">넣기</button><button class="sm" id="kno">그만</button></div></div>`;
+  return `<div class="card"><h2>열쇠가 없습니다</h2><p>이 브라우저에서 마당을 한 번 열어 두면 저절로 읽습니다. 마당을 쓰지 않는 브라우저라면, 마당의 열쇠 꾸러미에서 「내보내기」로 복사한 글을 아래에 붙여 주세요.</p><textarea id="kin" placeholder="마당열쇠 {…}"></textarea><button class="sm" id="kok">넣기</button></div>`; }
+function keyWire(){ const b = $('#kok'); if (!b) return; const no = $('#kno'); if (no) no.onclick = () => { KEYASK = false; said = ''; draw(); }; b.onclick = () => { let j = null; try{ j = JSON.parse($('#kin').value.trim().replace(/^마당열쇠\s*/, '')); }catch(e){} if (!j || !j.mr || !j.mr.url || !j.mr.key){ $('#msg').textContent = '마당에서 내보낸 글이 아닙니다.'; return; } lsSet('pomo.keys', Object.assign({ mr: j.mr, list: j.list || '' }, j.bt ? { bt: j.bt } : {})); KSAID = KEYASK && !(j.bt && j.bt.url && j.bt.key) ? '넣었지만 이 글에는 다시 열쇠가 없습니다. 마당의 열쇠 꾸러미에 다시 열쇠를 먼저 넣어 주세요.' : ''; KEYASK = false; K = keys(); boot(); }; }
 const minOf = c => Math.floor((Date.now() - c.at) / 60000);
 const clock = c => { const s = Math.max(0, Math.floor((Date.now() - c.at) / 1000)); return (s >= 3600 ? Math.floor(s / 3600) + ':' + pad(Math.floor(s % 3600 / 60)) : Math.floor(s / 60)) + ':' + pad(s % 60); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) boot(); });
@@ -349,7 +352,7 @@ const bookMk = b => b.ever ? b.name : b.mk;
 /* 「쓰기」 몫의 작은 글자(12/30 밤 5, 작가가 정함 — 책의 「311 / 373쪽」처럼): 「17매 / 800매」와 막대. 지금 = 맥이 센 원고 폴더의 글자 ÷ 200, 목표 = 스크리브너 프로젝트 목표 창의 목표 글자 ÷ 200(집계가 올린 숫자뿐).
    목표를 적지 않은 작품은 지금 매수만, 집계를 모르면 빈 글. 원고를 다시 쓰면 줄어들 수 있다 */
 const scvGoal = (P, code) => { const nm = v => String(v || '').normalize('NFC').replace(/\s+/g, '').toLowerCase(), k = code && P ? Object.keys(P).find(n => nm(n) === nm(code)) : null; return k ? +P[k].goal || 0 : 0; };
-const penWhy = w => SCVST === 'nokey' ? '매수를 받을 열쇠(다시)가 이 화면에 없습니다 · 마당의 열쇠 꾸러미에서 「내보내기」' : SCVST === 'fail' ? '맥이 센 매수를 받지 못했습니다' : SCVST === 'ok' ? (w.code ? `집계에 「${esc(w.code)}」 프로젝트가 없습니다` : '스크리브너 링크가 없는 작품입니다') : '';
+const penWhy = w => SCVST === 'nokey' ? '매수를 받을 열쇠(다시)가 이 화면에 없습니다 · 아래 「열쇠 넣기」' : SCVST === 'fail' ? '맥이 센 매수를 받지 못했습니다' : SCVST === 'ok' ? (w.code ? `집계에 「${esc(w.code)}」 프로젝트가 없습니다` : '스크리브너 링크가 없는 작품입니다') : '';
 const penInfo = w => w.chars == null ? penWhy(w) : `${maeOf(w.chars).toLocaleString()}매${w.gch ? ` / ${maeOf(w.gch).toLocaleString()}매` : ''}` + (w.gch ? `<span class="pb" aria-hidden="true"><i style="width:${Math.min(100, w.chars / w.gch * 100).toFixed(1)}%"></i></span>` : '');
 const bookBar = b => b.total ? `<span class="pb" aria-hidden="true"><i style="width:${Math.min(100, b.page / b.total * 100).toFixed(1)}%"></i></span>` : '';
 /* 책 줄의 작은 글 — 마당의 「독서」 탭(rdInfo)과 같은 셈(바꾸면 함께) */
@@ -374,8 +377,8 @@ const boot = () => load(extra);
 const ONE = true;   // 12/26 낮(작가가 정함): 탭 없이 한 목록. 아래의 탭 그리기는 쓰지 않는다
 const tabs = () => `<div class="tabs" role="group" aria-label="글쓰기 · 독서 · 할일 가운데 고르기">${['pen', 'read', 'todo'].map(k => `<button type="button" data-tab="${k}" aria-pressed="${TAB === k}">${KLAB[k]}</button>`).join('')}</div>`;
 function draw(){
-  head(); const M = $('#main'); $('#msg').textContent = said; $('#msg').className = 'msg';
-  if (!K){ M.innerHTML = keyBox(); keyWire(); return; }
+  head(); const M = $('#main'); $('#msg').textContent = said || KSAID; $('#msg').className = 'msg';
+  if (!K || KEYASK){ M.innerHTML = keyBox(); keyWire(); return; }
   if (!S.ok){ M.innerHTML = '<button class="sm" id="again">다시</button>'; $('#again').onclick = boot; return; }
   const c = cur();
   if (c && c.pomo && c.k === 'todo'){   // 할일 판: 「끝냈다」와 다른 할일로 바꾸기 — 시계는 그대로 간다
@@ -406,7 +409,9 @@ function draw(){
     let h = tabs() + dots(fullToday(TAB), TAB);
     if (!a.length) h += `<div class="card"><h2>${KLAB[TAB]}의 오늘 몫이 없습니다</h2><p>${TAB === 'read' ? '서가에서 책을 펼쳐 「읽기」를 누르면 여기에 나옵니다.' : TAB === 'pen' ? '방점에서 작품의 페이지를 열어 「쓰기」 몫에 「오늘」을 누르면 여기에 나옵니다.' : '방점에서 「할일」 이름표의 일에 「오늘」을 누르면 여기에 나옵니다. 마감이 사흘 안인 일은 저절로 오릅니다.'}</p><a class="link" href="bangjeom.html">방점 열기</a></div>`;
     else h += `<p class="lead">누르면 ${POMO}분이 시작됩니다.</p>` + a.map(x => `<button class="work" ${x.k === 'pen' ? `data-i="${x.i}"` : x.k === 'read' ? `data-b="${x.i}"` : `data-t="${esc(x.id)}"`}>${esc(x.name)}${x.sm ? `<small>${x.sm}</small>` : ''}</button>`).join('');
+    if (TAB === 'pen' && SCVST === 'nokey' && a.length) h += '<button class="sm" id="kask">열쇠 넣기</button>';
     M.innerHTML = h;
+    { const ka = $('#kask'); if (ka) ka.onclick = () => { KEYASK = true; said = ''; KSAID = ''; draw(); }; }
     M.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => { TAB = KLAB[b.dataset.tab] ? b.dataset.tab : 'pen'; lsSet('pomo.tab', TAB); draw(); }; });
     M.querySelectorAll('.work[data-t]').forEach(b => { b.onclick = () => startTodo(TD.find(t => t.id === b.dataset.t)); });
     M.querySelectorAll('.work[data-i]').forEach(b => { b.onclick = () => start(W[+b.dataset.i]); });
